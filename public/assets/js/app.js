@@ -3346,6 +3346,8 @@
     const errorBox = document.getElementById("bulk-error-box");
     const previewTbody = document.getElementById("bulk-preview-tbody");
     const previewSub = document.getElementById("bulk-preview-sub");
+    const rowActionMenu = document.getElementById("bulk-row-action-menu");
+    let openActionMenuUid = null;
 
     const selectedPlatforms = new Set();
     const selectedAccountIds = new Set();
@@ -4674,34 +4676,33 @@
             : `<div class="bulk-preview-thumb" style="display:flex;align-items:center;justify-content:center;font-size:10px;color:var(--muted-text);background:var(--surface-subtle);">...</div>`;
 
           const isPending = it.status === "pending" || it.status === "error";
-          const genBtnClass = isPending ? "btn-primary" : "btn-secondary";
-          const genBtnLabel = isPending ? "Generate" : "Regen";
-          const singlePubBtn = it.status === "ready"
-            ? `<button type="button" class="btn-secondary" style="height:28px;padding:0 9px;font-size:11.5px;color:#047857;border-color:#a7f3d0;background:#ecfdf5;" data-publish-item="${escapeHtml(it.uid)}" ${isBusy ? "disabled" : ""}>Jadwalkan</button>`
-            : "";
 
           const summaryRow = `
-            <tr>
-              <td class="font-mono" style="font-size:12px;">${it.index}</td>
+            <tr class="bulk-summary-row ${isOpen ? "is-expanded" : ""}" data-row-toggle="${escapeHtml(it.uid)}">
+              <td class="font-mono" style="font-size:12px;">
+                <button type="button" class="bulk-collapse-toggle" data-toggle-detail="${escapeHtml(it.uid)}" aria-expanded="${isOpen ? "true" : "false"}" title="${isOpen ? "Tutup detail" : "Lihat detail"}">
+                  <svg class="bulk-collapse-chevron" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
+                  <span>${it.index}</span>
+                </button>
+              </td>
               <td>${targetsHtml}</td>
               <td class="font-mono" style="font-size:11.5px;white-space:nowrap;">${escapeHtml(schedDisplay)}${schedPastBadge}</td>
               <td>
                 <div style="display:flex;align-items:center;gap:8px;">
                   ${thumbHtml}
                   <div style="min-width:0;">
-                    <div class="font-mono" style="font-size:11.5px;color:var(--foreground);max-width:170px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${escapeHtml(it.filename)}">${escapeHtml(it.filename || "-")}</div>
+                    <div class="font-mono" style="font-size:11.5px;color:var(--foreground);max-width:155px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${escapeHtml(it.filename)}">${escapeHtml(it.filename || "-")}</div>
                     <div style="font-size:11px;color:var(--muted-text);">Kata kunci: ${escapeHtml(it.variables.keyword || "-")}</div>
                   </div>
                 </div>
               </td>
-              <td style="max-width:250px;font-size:12px;color:var(--body);">${escapeHtml(shortCaption)}</td>
+              <td style="max-width:210px;font-size:12px;color:var(--body);">${escapeHtml(shortCaption)}</td>
               <td>${statusHtml}</td>
-              <td style="text-align:right;white-space:nowrap;">
-                <button type="button" class="btn-secondary" style="height:28px;padding:0 8px;font-size:11px;" data-toggle-detail="${escapeHtml(it.uid)}">${isOpen ? "Tutup" : "Detail"}</button>
-                <button type="button" class="btn-secondary" style="height:28px;padding:0 8px;font-size:11px;" data-upload-item="${escapeHtml(it.uid)}" ${isBusy || it.status === "published" ? "disabled" : ""} title="Upload gambar sendiri untuk baris ini (tetap direname otomatis)">Upload</button>
-                <button type="button" class="btn-secondary" style="height:28px;padding:0 8px;font-size:11px;" data-gallery-item="${escapeHtml(it.uid)}" ${isBusy || it.status === "published" ? "disabled" : ""} title="Pilih gambar dari Galeri untuk baris ini">Galeri</button>
-                <button type="button" class="${genBtnClass}" style="height:28px;padding:0 8px;font-size:11px;" data-regen-item="${escapeHtml(it.uid)}" ${isBusy || it.status === "published" ? "disabled" : ""}>${genBtnLabel}</button>
-                ${singlePubBtn}
+              <td style="text-align:right;white-space:nowrap;" data-no-row-toggle>
+                <button type="button" class="btn-secondary bulk-action-dd-btn" data-bulk-action-trigger="${escapeHtml(it.uid)}" aria-haspopup="menu" aria-expanded="${openActionMenuUid === it.uid ? "true" : "false"}">
+                  <span>Aksi</span>
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+                </button>
               </td>
             </tr>`;
 
@@ -4741,105 +4742,31 @@
         })
         .join("");
 
+      closeRowActionMenu();
+
+      previewTbody.querySelectorAll("[data-row-toggle]").forEach((rowEl) => {
+        rowEl.addEventListener("click", (e) => {
+          if (e.target.closest("[data-no-row-toggle], button, a, input, textarea, select")) return;
+          toggleBulkRowDetail(rowEl.getAttribute("data-row-toggle"));
+        });
+      });
+
       previewTbody.querySelectorAll("[data-toggle-detail]").forEach((btn) => {
-        btn.addEventListener("click", () => {
-          const uid = btn.getAttribute("data-toggle-detail");
-          if (expandedRows.has(uid)) expandedRows.delete(uid);
-          else expandedRows.add(uid);
-          renderBatchPreviewTable();
+        btn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          toggleBulkRowDetail(btn.getAttribute("data-toggle-detail"));
         });
       });
 
-      previewTbody.querySelectorAll("[data-upload-item]").forEach((btn) => {
-        btn.addEventListener("click", () => {
-          if (isBusy) return;
-          pendingSingleUploadUid = btn.getAttribute("data-upload-item");
-          manualSingleInput?.click();
-        });
-      });
-
-      previewTbody.querySelectorAll("[data-gallery-item]").forEach((btn) => {
-        btn.addEventListener("click", () => {
-          if (isBusy || !galleryPickerController) return;
-          const uid = btn.getAttribute("data-gallery-item");
-          const targetItem = batchItems.find((x) => x.uid === uid);
-          if (!targetItem) return;
-
-          galleryPickerController.open({
-            mode: "single",
-            defaultUsage: "unused",
-            inUseIds: getBatchInUseMediaAssetIds(),
-            title: `Pilih Gambar Galeri — Item #${targetItem.index}`,
-            subtitle: `Pilih 1 gambar untuk akun ${targetItem.account?.display_name || ""} (${targetItem.variables?.keyword || "konten"})`,
-            onConfirm: async (chosen) => {
-              if (!chosen.length) return;
-              await applyGallerySelectionToBatch(chosen, targetItem.uid);
-            }
-          });
-        });
-      });
-
-      previewTbody.querySelectorAll("[data-regen-item]").forEach((btn) => {
-        btn.addEventListener("click", async () => {
-          const uid = btn.getAttribute("data-regen-item");
-          const item = batchItems.find((x) => x.uid === uid);
-          if (!item || isBusy) return;
-          // Regen clears manual file only if user explicitly clicks AI Generate/Regen when reference exists;
-          // if item has no ref image and has manual_file, re-process text & rename on manual_file.
-          showBulkError("");
-          isBusy = true;
-          if (generateBtn) generateBtn.disabled = true;
-          renderBatchPreviewTable();
-
-          try {
-            if (!item.manual_file) {
-              const ready = await ensureAssetsUploaded();
-              if (!ready) {
-                setProgress(false, "", 0, 0);
-                return;
-              }
-            }
-            setProgress(true, `Men-generate satuan item #${item.index} (${item.variables.keyword || "konten"})...`, 0, 1);
-            await generateSingleItem(item);
-            if (item.status === "error" && item.error) {
-              showBulkError(`Item #${item.index}: ${item.error}`);
-            }
-            setProgress(true, item.status === "error" ? `Item #${item.index} gagal digenerate.` : `Generate satuan item #${item.index} selesai.`, 1, 1);
-          } finally {
-            isBusy = false;
-            if (generateBtn) generateBtn.disabled = false;
-            renderBatchPreviewTable();
+      previewTbody.querySelectorAll("[data-bulk-action-trigger]").forEach((btn) => {
+        btn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          const uid = btn.getAttribute("data-bulk-action-trigger");
+          if (openActionMenuUid === uid) {
+            closeRowActionMenu();
+          } else {
+            openRowActionMenu(uid, btn);
           }
-        });
-      });
-
-      previewTbody.querySelectorAll("[data-publish-item]").forEach((btn) => {
-        btn.addEventListener("click", async () => {
-          const uid = btn.getAttribute("data-publish-item");
-          const item = batchItems.find((x) => x.uid === uid);
-          if (!item || isBusy) return;
-          showBulkError("");
-
-          if (isPastSchedule(item.scheduled_at)) {
-            const choice = await promptPastScheduleReschedule([item], item);
-            if (choice.action === "cancel") return;
-            item.scheduled_at = choice.startIso;
-            renderBatchPreviewTable();
-            if (choice.action === "adjust_only") {
-              showToast(`Jadwal item #${item.index} disesuaikan ke ${choice.startIso.replace("T", " ")} WIB.`);
-              return;
-            }
-          }
-
-          isBusy = true;
-          if (generateBtn) generateBtn.disabled = true;
-          setProgress(true, `Mengunggah & menjadwalkan item #${item.index}...`, 0, 1);
-          const ok = await publishSingleItem(item);
-          setProgress(true, ok ? `Item #${item.index} berhasil dijadwalkan.` : `Gagal menjadwalkan item #${item.index}.`, 1, 1);
-          if (ok) showToast(`Item #${item.index} berhasil dijadwalkan ke Tebar.`);
-          isBusy = false;
-          if (generateBtn) generateBtn.disabled = false;
-          renderBatchPreviewTable();
         });
       });
 
@@ -4880,6 +4807,180 @@
         });
       });
     }
+
+    function toggleBulkRowDetail(uid) {
+      if (!uid) return;
+      if (expandedRows.has(uid)) expandedRows.delete(uid);
+      else expandedRows.add(uid);
+      renderBatchPreviewTable();
+    }
+
+    function closeRowActionMenu() {
+      openActionMenuUid = null;
+      if (rowActionMenu) {
+        rowActionMenu.hidden = true;
+        rowActionMenu.innerHTML = "";
+      }
+      previewTbody?.querySelectorAll("[data-bulk-action-trigger]").forEach((b) => {
+        b.setAttribute("aria-expanded", "false");
+      });
+    }
+
+    async function handleBulkRowMenuAction(action, uid) {
+      const item = batchItems.find((x) => x.uid === uid);
+      if (!item) return;
+
+      if (action === "toggle-detail") {
+        toggleBulkRowDetail(uid);
+        return;
+      }
+      if (isBusy || item.status === "published") return;
+
+      if (action === "upload") {
+        pendingSingleUploadUid = uid;
+        manualSingleInput?.click();
+        return;
+      }
+
+      if (action === "gallery") {
+        if (!galleryPickerController) return;
+        galleryPickerController.open({
+          mode: "single",
+          defaultUsage: "unused",
+          inUseIds: getBatchInUseMediaAssetIds(),
+          title: `Pilih Gambar Galeri — Item #${item.index}`,
+          subtitle: `Pilih 1 gambar untuk akun ${item.account?.display_name || ""} (${item.variables?.keyword || "konten"})`,
+          onConfirm: async (chosen) => {
+            if (!chosen.length) return;
+            await applyGallerySelectionToBatch(chosen, item.uid);
+          }
+        });
+        return;
+      }
+
+      if (action === "regen") {
+        showBulkError("");
+        isBusy = true;
+        if (generateBtn) generateBtn.disabled = true;
+        renderBatchPreviewTable();
+
+        try {
+          if (!item.manual_file) {
+            const ready = await ensureAssetsUploaded();
+            if (!ready) {
+              setProgress(false, "", 0, 0);
+              return;
+            }
+          }
+          setProgress(true, `Men-generate satuan item #${item.index} (${item.variables.keyword || "konten"})...`, 0, 1);
+          await generateSingleItem(item);
+          if (item.status === "error" && item.error) {
+            showBulkError(`Item #${item.index}: ${item.error}`);
+          }
+          setProgress(true, item.status === "error" ? `Item #${item.index} gagal digenerate.` : `Generate satuan item #${item.index} selesai.`, 1, 1);
+        } finally {
+          isBusy = false;
+          if (generateBtn) generateBtn.disabled = false;
+          renderBatchPreviewTable();
+        }
+        return;
+      }
+
+      if (action === "publish") {
+        showBulkError("");
+        if (isPastSchedule(item.scheduled_at)) {
+          const choice = await promptPastScheduleReschedule([item], item);
+          if (choice.action === "cancel") return;
+          item.scheduled_at = choice.startIso;
+          renderBatchPreviewTable();
+          if (choice.action === "adjust_only") {
+            showToast(`Jadwal item #${item.index} disesuaikan ke ${choice.startIso.replace("T", " ")} WIB.`);
+            return;
+          }
+        }
+
+        isBusy = true;
+        if (generateBtn) generateBtn.disabled = true;
+        setProgress(true, `Mengunggah & menjadwalkan item #${item.index}...`, 0, 1);
+        const ok = await publishSingleItem(item);
+        setProgress(true, ok ? `Item #${item.index} berhasil dijadwalkan.` : `Gagal menjadwalkan item #${item.index}.`, 1, 1);
+        if (ok) showToast(`Item #${item.index} berhasil dijadwalkan ke Tebar.`);
+        isBusy = false;
+        if (generateBtn) generateBtn.disabled = false;
+        renderBatchPreviewTable();
+      }
+    }
+
+    function openRowActionMenu(uid, triggerBtn) {
+      if (!rowActionMenu || !triggerBtn) return;
+      const item = batchItems.find((x) => x.uid === uid);
+      if (!item) return;
+
+      openActionMenuUid = uid;
+      previewTbody?.querySelectorAll("[data-bulk-action-trigger]").forEach((b) => {
+        b.setAttribute("aria-expanded", b === triggerBtn ? "true" : "false");
+      });
+
+      const isOpen = expandedRows.has(uid);
+      const isPending = item.status === "pending" || item.status === "error";
+      const locked = isBusy || item.status === "published";
+      const genLabel = isPending ? "Generate AI" : "Regen AI";
+
+      rowActionMenu.innerHTML = `
+        <button type="button" class="bulk-action-item" role="menuitem" data-menu-action="toggle-detail">
+          <span>${isOpen ? "Tutup Detail" : "Lihat Detail"}</span>
+        </button>
+        <div class="bulk-action-divider"></div>
+        <button type="button" class="bulk-action-item ${isPending ? "is-primary" : ""}" role="menuitem" data-menu-action="regen" ${locked ? "disabled" : ""}>
+          <span>${genLabel}</span>
+        </button>
+        <button type="button" class="bulk-action-item" role="menuitem" data-menu-action="upload" ${locked ? "disabled" : ""}>
+          <span>Upload Gambar</span>
+        </button>
+        <button type="button" class="bulk-action-item" role="menuitem" data-menu-action="gallery" ${locked ? "disabled" : ""}>
+          <span>Pilih dari Galeri</span>
+        </button>
+        ${item.status === "ready" ? `
+          <div class="bulk-action-divider"></div>
+          <button type="button" class="bulk-action-item is-emerald" role="menuitem" data-menu-action="publish" ${isBusy ? "disabled" : ""}>
+            <span>Jadwalkan ke Tebar</span>
+          </button>
+        ` : ""}
+      `;
+
+      rowActionMenu.querySelectorAll("[data-menu-action]").forEach((mBtn) => {
+        mBtn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          const act = mBtn.getAttribute("data-menu-action");
+          closeRowActionMenu();
+          handleBulkRowMenuAction(act, uid);
+        });
+      });
+
+      rowActionMenu.hidden = false;
+      const rect = triggerBtn.getBoundingClientRect();
+      const menuRect = rowActionMenu.getBoundingClientRect();
+      const spaceBelow = window.innerHeight - rect.bottom;
+      const top = spaceBelow < menuRect.height + 12 && rect.top > menuRect.height + 12
+        ? Math.max(8, rect.top - menuRect.height - 6)
+        : Math.min(window.innerHeight - menuRect.height - 8, rect.bottom + 6);
+      const left = Math.max(8, Math.min(window.innerWidth - menuRect.width - 8, rect.right - menuRect.width));
+
+      rowActionMenu.style.top = `${top}px`;
+      rowActionMenu.style.left = `${left}px`;
+    }
+
+    document.addEventListener("click", (e) => {
+      if (openActionMenuUid && rowActionMenu && !rowActionMenu.contains(e.target) && !e.target.closest("[data-bulk-action-trigger]")) {
+        closeRowActionMenu();
+      }
+    });
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && openActionMenuUid) closeRowActionMenu();
+    });
+    window.addEventListener("scroll", () => {
+      if (openActionMenuUid) closeRowActionMenu();
+    }, true);
 
     async function generateSingleItem(item, opts = {}) {
       item.status = "generating";

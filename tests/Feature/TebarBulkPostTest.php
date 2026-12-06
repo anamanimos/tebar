@@ -46,6 +46,8 @@ class TebarBulkPostTest extends TestCase
             ->assertSee('id="bulk-interval-max"', false)
             ->assertSee('id="btn-bulk-recalc-schedule"', false)
             ->assertSee('id="bulk-past-schedule-modal"', false)
+            ->assertSee('id="bulk-row-action-menu"', false)
+            ->assertSee('>Aksi</th>', false)
             ->assertSee('Pengaturan API &amp; AI', false)
             ->assertSee('id="btn-bulk-prepare"', false)
             ->assertSee('id="btn-bulk-upload-images"', false)

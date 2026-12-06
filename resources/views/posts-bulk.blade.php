@@ -589,7 +589,7 @@
               <th>Media &amp; Nama File</th>
               <th>Ringkasan Caption</th>
               <th>Status</th>
-              <th style="width:240px;text-align:right;">Detail / Aksi</th>
+              <th style="width:92px;text-align:right;">Aksi</th>
             </tr>
           </thead>
           <tbody id="bulk-preview-tbody">
@@ -670,6 +670,9 @@
       </div>
     </div>
   </div>
+
+  <!-- Floating Row Action Dropdown Menu (Step 5) -->
+  <div id="bulk-row-action-menu" class="bulk-action-menu" role="menu" hidden></div>
 
   <script>
     window.__TEBAR_BULK_AI_CONFIG_URL__ = @json(route('api.bulk.ai-config'));
