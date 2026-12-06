@@ -136,6 +136,10 @@
                 <input type="file" id="composer-file-input" multiple accept="image/*,video/*" hidden />
               </label>
 
+              <button type="button" class="composer-tool-icon" id="btn-composer-pick-gallery" title="Pilih Gambar dari Galeri">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 16l4.586-4.586a2 2 0 0 1 2.828 0L16 16"/><path d="M14 14l1.586-1.586a2 2 0 0 1 2.828 0L20 14"/><rect x="3" y="4" width="18" height="14" rx="2"/><path d="M7 21h10"/></svg>
+              </button>
+
               <button type="button" class="composer-tool-icon" id="btn-toggle-url-drawer" title="Tempel URL Media Publik">
                 <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
               </button>
@@ -238,6 +242,7 @@
   <script>
     window.__TEBAR_POST_CREATE_URL__ = @json(route('api.posts.store'));
     window.__TEBAR_MEDIA_UPLOAD_URL__ = @json(route('api.media.upload'));
+    window.__TEBAR_MEDIA_FROM_GALLERY_URL__ = @json(route('api.media.upload-from-gallery'));
     window.__TEBAR_PINTEREST_BOARDS_BASE__ = @json(url('/api/accounts'));
     window.__TEBAR_POSTS_INDEX_URL__ = @json(route('posts.index'));
     window.__TEBAR_DRAFTS_API__ = @json(route('api.drafts.index'));

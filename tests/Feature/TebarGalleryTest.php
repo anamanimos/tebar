@@ -8,6 +8,7 @@ use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
+use ZipArchive;
 
 class TebarGalleryTest extends TestCase
 {
@@ -129,9 +130,91 @@ class TebarGalleryTest extends TestCase
         $this->get(route('gallery.preview', $asset2))
             ->assertOk();
 
-        // 6. Delete unused asset
+        // 6. Verify /api/gallery JSON filtering (used, unused, in_use_ids) and picker buttons on /posts/create & /posts/bulk
+        $this->getJson('/api/gallery?usage=used')
+            ->assertOk()
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('stats.used', 1)
+            ->assertJsonPath('stats.unused', 1)
+            ->assertJsonCount(1, 'items')
+            ->assertJsonPath('items.0.is_used', true);
+
+        $this->getJson('/api/gallery?usage=unused')
+            ->assertOk()
+            ->assertJsonCount(1, 'items')
+            ->assertJsonPath('items.0.id', $secondMediaAssetId)
+            ->assertJsonPath('items.0.is_used', false);
+
+        // Passing unused asset ID in `in_use_ids` marks it as in-use for current queue filtering
+        $this->getJson('/api/gallery?usage=unused&in_use_ids='.$secondMediaAssetId)
+            ->assertOk()
+            ->assertJsonPath('stats.used', 2)
+            ->assertJsonPath('stats.unused', 0)
+            ->assertJsonCount(0, 'items');
+
+        $this->get('/posts/create')
+            ->assertOk()
+            ->assertSee('id="btn-composer-pick-gallery"', false)
+            ->assertSee('id="gallery-picker-modal"', false);
+
+        // 7. Attach gallery image from /posts/create endpoint
+        $this->postJson('/api/media/upload-from-gallery', [
+            'media_asset_id' => $secondMediaAssetId,
+        ])->assertCreated()
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('media.id', 'media-man-99')
+            ->assertJsonPath('media_asset_id', $secondMediaAssetId);
+
+        // 8. Delete unused asset
         $this->delete(route('gallery.destroy', $asset2))
             ->assertRedirect(route('gallery.index'));
         $this->assertDatabaseMissing('media_assets', ['id' => $asset2->id]);
+    }
+
+    public function test_multi_zip_upload_saves_all_images_to_gallery_and_use_gallery_images_prepares_them(): void
+    {
+        $im = imagecreatetruecolor(30, 30);
+        ob_start();
+        imagepng($im);
+        $pngBytes = (string) ob_get_clean();
+        imagedestroy($im);
+
+        $makeZip = function (array $names) use ($pngBytes): UploadedFile {
+            $path = tempnam(sys_get_temp_dir(), 'gal_zip_').'.zip';
+            $z = new ZipArchive();
+            $z->open($path, ZipArchive::CREATE | ZipArchive::OVERWRITE);
+            foreach ($names as $n) {
+                $z->addFromString($n, $pngBytes);
+            }
+            $z->close();
+
+            return new UploadedFile($path, basename($path), 'application/zip', null, true);
+        };
+
+        $zip1 = $makeZip(['a-1.png', 'a-2.png']);
+        $zip2 = $makeZip(['b-1.png', 'b-2.png', 'b-3.png']);
+
+        $up = $this->postJson('/api/bulk-posts/upload-manual-images', [
+            'images' => [$zip1, $zip2],
+        ])->assertOk()
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('from_zip', true)
+            ->assertJsonPath('count', 5);
+
+        @unlink($zip1->getPathname());
+        @unlink($zip2->getPathname());
+
+        $ids = array_values(array_filter(array_map(fn ($it) => $it['media_asset_id'], $up->json('items'))));
+        $this->assertCount(5, $ids);
+        $this->assertSame(5, MediaAsset::query()->count());
+
+        // Prepare selected gallery images for /posts/bulk
+        $this->postJson('/api/bulk-posts/use-gallery-images', [
+            'media_asset_ids' => array_slice($ids, 0, 2),
+        ])->assertOk()
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('count', 2)
+            ->assertJsonPath('items.0.media_asset_id', $ids[0])
+            ->assertJsonPath('items.1.media_asset_id', $ids[1]);
     }
 }

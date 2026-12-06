@@ -42,10 +42,21 @@ class TebarBulkPostTest extends TestCase
             ->assertSee('Format Nama File')
             ->assertSee('Gambar akan digenerate')
             ->assertSee('4. Penjadwalan Bertahap')
+            ->assertSee('id="bulk-interval-val"', false)
+            ->assertSee('id="bulk-interval-max"', false)
+            ->assertSee('id="btn-bulk-recalc-schedule"', false)
+            ->assertSee('id="bulk-past-schedule-modal"', false)
             ->assertSee('Pengaturan API &amp; AI', false)
             ->assertSee('id="btn-bulk-prepare"', false)
             ->assertSee('id="btn-bulk-upload-images"', false)
             ->assertSee('Upload Gambar Bulk')
+            ->assertSee('id="btn-bulk-pick-gallery"', false)
+            ->assertSee('id="gallery-picker-modal"', false)
+            ->assertSee('https://share.gemini.google/zuJ5pBaPPUHt')
+            ->assertSee('id="bulk-gemini-needed-count"', false)
+            ->assertSee('id="bulk-hud-gemini-count"', false)
+            ->assertSee('id="bulk-step5-gemini-count"', false)
+            ->assertSee('accept="image/*,.zip,application/zip"', false)
             ->assertSee('id="bulk-platform-image-mode"', false)
             ->assertSee('Beda platform gambar sama')
             ->assertSee('Beda platform beda gambar')
@@ -499,5 +510,91 @@ class TebarBulkPostTest extends TestCase
             ],
         ])->assertStatus(422)
             ->assertJsonPath('ok', false);
+    }
+
+    public function test_upload_manual_images_extracts_valid_images_from_zip_and_rejects_empty_zip(): void
+    {
+        $im = imagecreatetruecolor(40, 40);
+        ob_start();
+        imagepng($im);
+        $pngBytes = (string) ob_get_clean();
+        imagedestroy($im);
+
+        $zipPath = tempnam(sys_get_temp_dir(), 'gemini_zip_').'.zip';
+        $zip = new ZipArchive();
+        $zip->open($zipPath, ZipArchive::CREATE | ZipArchive::OVERWRITE);
+        $zip->addFromString('__MACOSX/._variasi-1.png', 'junk');
+        $zip->addFromString('variasi/variasi-10.png', $pngBytes);
+        $zip->addFromString('variasi/variasi-2.png', $pngBytes);
+        $zip->addFromString('notes.txt', 'not an image');
+        $zip->close();
+
+        $zipUpload = new UploadedFile($zipPath, 'gemini-canvas.zip', 'application/zip', null, true);
+
+        $res = $this->postJson('/api/bulk-posts/upload-manual-images', [
+            'images' => [$zipUpload],
+        ])->assertOk()
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('from_zip', true)
+            ->assertJsonPath('count', 2)
+            ->assertJsonPath('items.0.original_name', 'variasi-2.png')
+            ->assertJsonPath('items.1.original_name', 'variasi-10.png');
+
+        @unlink($zipPath);
+
+        $assetId = (string) $res->json('asset_id');
+        $firstStored = (string) $res->json('items.0.stored_file');
+        Storage::disk('local')->assertExists('bulk_assets/'.$assetId.'/'.$firstStored);
+        $this->get('/api/bulk-posts/preview/'.$assetId.'/'.$firstStored)->assertOk();
+
+        // Empty / non-image ZIP must return 422
+        $badZipPath = tempnam(sys_get_temp_dir(), 'bad_zip_').'.zip';
+        $badZip = new ZipArchive();
+        $badZip->open($badZipPath, ZipArchive::CREATE | ZipArchive::OVERWRITE);
+        $badZip->addFromString('readme.txt', 'no images here');
+        $badZip->close();
+
+        $badZipUpload = new UploadedFile($badZipPath, 'empty.zip', 'application/zip', null, true);
+        $this->postJson('/api/bulk-posts/upload-manual-images', [
+            'images' => [$badZipUpload],
+        ])->assertStatus(422)
+            ->assertJsonPath('ok', false);
+
+        @unlink($badZipPath);
+    }
+
+    public function test_multi_zip_upload_saves_all_to_gallery_and_use_gallery_images_endpoint_works(): void
+    {
+        $im = imagecreatetruecolor(30, 30);
+        ob_start();
+        imagepng($im);
+        $pngBytes = (string) ob_get_clean();
+        imagedestroy($im);
+
+        $makeZip = function (array $names) use ($pngBytes): UploadedFile {
+            $path = tempnam(sys_get_temp_dir(), 'multi_zip_').'.zip';
+            $z = new ZipArchive();
+            $z->open($path, ZipArchive::CREATE | ZipArchive::OVERWRITE);
+            foreach ($names as $n) {
+                $z->addFromString($n, $pngBytes);
+            }
+            $z->close();
+
+            return new UploadedFile($path, basename($path), 'application/zip', null, true);
+        };
+
+        $zip1 = $makeZip(['a-1.png', 'a-2.png']);
+        $zip2 = $makeZip(['b-1.png', 'b-2.png', 'b-3.png']);
+
+        $this->postJson('/api/bulk-posts/upload-manual-images', [
+            'images' => [$zip1, $zip2],
+        ])->assertOk()
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('from_zip', true)
+            ->assertJsonPath('count', 5)
+            ->assertJsonCount(5, 'items');
+
+        @unlink($zip1->getPathname());
+        @unlink($zip2->getPathname());
     }
 }

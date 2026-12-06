@@ -280,12 +280,15 @@
       </div>
     </div>
 
+    @include('partials.gallery-picker-modal')
+
     <div class="toast" id="app-toast" role="status" aria-live="polite"></div>
   </div>
 
   <script>
     window.__TEBAR_DATA__ = @json($payload);
     window.__TEBAR_API_PROXY__ = @json(route('api.accounts'));
+    window.__TEBAR_GALLERY_API_URL__ = @json(route('api.gallery.index'));
     window.__TEBAR_INITIAL_STATUS__ = @json($initialStatus ?? 'all');
     window.__TEBAR_FLASH__ = @json(session('toast'));
   </script>

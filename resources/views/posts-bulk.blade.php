@@ -128,6 +128,14 @@
             <span class="bulk-hud-label">Rentang Jadwal</span>
             <strong class="bulk-hud-value" id="hud-schedule-window">Per 1 Jam</strong>
           </div>
+          <div class="bulk-hud-chip" style="background:#f5f3ff;border-color:#ddd6fe;">
+            <span class="bulk-hud-label" style="color:#5b21b6;">Generate Gambar (Opsional)</span>
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-top:2px;">
+              <strong class="bulk-hud-value" style="color:#4c1d95;margin-top:0;"><span id="bulk-hud-gemini-count">0</span> gambar</strong>
+              <a href="https://share.gemini.google/zuJ5pBaPPUHt" target="_blank" rel="noopener noreferrer" style="font-size:11px;font-weight:700;color:#6d28d9;text-decoration:underline;white-space:nowrap;">Gemini Canvas &nearr;</a>
+            </div>
+            <span style="display:block;font-size:10.5px;color:#5b21b6;margin-top:3px;line-height:1.35;">Download <code>.ZIP</code> di link ini lalu upload via <strong>Upload Gambar Bulk</strong>.</span>
+          </div>
         </div>
       </div>
     </aside>
@@ -434,6 +442,14 @@
         <span class="badge-type" id="bulk-image-count-hint">Menyesuaikan total konten</span>
       </div>
 
+      <div class="api-notice" style="margin-top:10px;background:#f8fafc;border-color:#cbd5e1;" id="bulk-gemini-canvas-notice">
+        <div class="api-notice-left">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 4.7L18.6 9.6l-4.7 1.9L12 16.2l-1.9-4.7L5.4 9.6l4.7-1.9L12 3z"/><path d="M5 17l.9 2.1L8 20l-2.1.9L5 23l-.9-2.1L2 20l2.1-.9L5 17z"/></svg>
+          <span><strong>Generate Gambar Gratis via Gemini Canvas:</strong> Anda juga bisa membuat variasi gambar promosi (<strong id="bulk-gemini-needed-count">0</strong> gambar sesuai jumlah konten) di <a href="https://share.gemini.google/zuJ5pBaPPUHt" target="_blank" rel="noopener noreferrer" style="font-weight:600;text-decoration:underline;">https://share.gemini.google/zuJ5pBaPPUHt</a>, lalu klik <strong>Download Semua (.ZIP)</strong> (bisa upload 1 atau beberapa file <code>.ZIP</code> sekaligus atau bertahap) di Langkah 5 untuk langsung diterapkan merata ke item yang masih kosong.</span>
+        </div>
+        <a href="https://share.gemini.google/zuJ5pBaPPUHt" target="_blank" rel="noopener noreferrer" class="btn-secondary" style="height:30px;font-size:12px;white-space:nowrap;">Buka Gemini Canvas &nearr;</a>
+      </div>
+
       <div id="bulk-option-b-fields" hidden class="bulk-option-b-box">
         <div style="font-size:12.5px;font-weight:700;color:var(--foreground);margin-bottom:8px;">Pengaturan Overlay Presisi (Khusus Opsi B)</div>
         <div class="bulk-two-col">
@@ -484,27 +500,32 @@
           <input type="datetime-local" id="bulk-start-at" class="field-control" />
         </div>
 
-        <div class="bulk-two-col">
-          <div class="field-group">
-            <label for="bulk-interval-val">Interval Antar Konten</label>
-            <input type="number" id="bulk-interval-val" class="field-control" min="1" max="10080" value="1" />
-          </div>
-          <div class="field-group">
-            <label for="bulk-interval-unit">Satuan Interval</label>
-            <select id="bulk-interval-unit" class="field-control">
-              <option value="hours" selected>Jam (mis. 1 jam 1 konten)</option>
+        <div class="field-group">
+          <label for="bulk-interval-val">Interval Antar Konten (Antara)</label>
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <input type="number" id="bulk-interval-val" class="field-control" style="width:82px;flex:1;min-width:68px;" min="1" max="10080" value="1" aria-label="Interval minimum" />
+            <span style="font-size:12px;color:var(--muted-text);font-weight:600;">s/d</span>
+            <input type="number" id="bulk-interval-max" class="field-control" style="width:82px;flex:1;min-width:68px;" min="1" max="10080" value="1" aria-label="Interval maksimum" />
+            <select id="bulk-interval-unit" class="field-control" style="flex:1.2;min-width:110px;">
+              <option value="hours" selected>Jam</option>
               <option value="minutes">Menit</option>
             </select>
           </div>
+          <span style="font-size:11px;color:var(--muted-text);">Isi berbeda (mis. <code>20</code> s/d <code>45</code> menit) agar jeda tiap posting acak alami; samakan jika ingin tetap.</span>
         </div>
       </div>
 
-      <div class="field-group" style="margin-top:10px;">
-        <label for="bulk-schedule-scope">Pola Penjadwalan Interval</label>
-        <select id="bulk-schedule-scope" class="field-control">
-          <option value="per_platform" selected>Per Platform (tiap platform 1 konten tiap interval sejajar)</option>
-          <option value="sequential">Berurutan Global (setiap target berjarak 1 interval)</option>
-        </select>
+      <div style="display:flex;align-items:flex-end;gap:12px;flex-wrap:wrap;margin-top:10px;">
+        <div class="field-group" style="flex:1;min-width:240px;">
+          <label for="bulk-schedule-scope">Pola Penjadwalan Interval</label>
+          <select id="bulk-schedule-scope" class="field-control">
+            <option value="per_platform" selected>Per Platform (tiap platform 1 konten tiap interval sejajar)</option>
+            <option value="sequential">Berurutan Global (setiap target berjarak 1 interval)</option>
+          </select>
+        </div>
+        <button type="button" class="btn-secondary" id="btn-bulk-recalc-schedule" style="height:38px;white-space:nowrap;" title="Hitung ulang jam terbit semua item yang belum terjadwal berdasarkan aturan di atas">
+          Terapkan Ulang ke Antrean
+        </button>
       </div>
     </section>
 
@@ -517,19 +538,22 @@
           </div>
           <div>
             <h2 class="section-title" style="font-size:15px;">5. Preview Batch &amp; Eksekusi Jadwal</h2>
-            <p class="section-sub" id="bulk-preview-sub">Pilih <strong>Generate</strong> / <strong>Upload</strong> satuan per baris, atau <strong>Generate Semua</strong> / <strong>Upload Gambar Bulk</strong> sekaligus</p>
+            <p class="section-sub" id="bulk-preview-sub">Pilih <strong>Generate</strong> / <strong>Upload</strong> satuan per baris, atau klik <strong>Upload Gambar Bulk</strong> (multi-foto atau <code>.ZIP</code> dari Gemini Canvas) untuk disebar merata</p>
           </div>
         </div>
 
         <input type="file" id="bulk-manual-single-input" accept="image/*" hidden />
-        <input type="file" id="bulk-manual-bulk-input" accept="image/*" multiple hidden />
+        <input type="file" id="bulk-manual-bulk-input" accept="image/*,.zip,application/zip" multiple hidden />
 
         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
           <button type="button" class="btn-secondary" id="btn-bulk-prepare" title="Muat atau perbarui daftar antrean dari Langkah 1-4">
             <span>Muat Daftar</span>
           </button>
-          <button type="button" class="btn-secondary" id="btn-bulk-upload-images" title="Upload banyak gambar sekaligus untuk disebar bebas ke antrean sambil tetap direname">
-            <span>Upload Gambar Bulk</span>
+          <button type="button" class="btn-secondary" id="btn-bulk-upload-images" title="Upload banyak gambar atau 1/beberapa file .ZIP hasil Gemini Canvas untuk mengisi item kosong secara otomatis">
+            <span>Upload Gambar Bulk (.ZIP / Foto)</span>
+          </button>
+          <button type="button" class="btn-secondary" id="btn-bulk-pick-gallery" title="Pilih banyak gambar dari Galeri lokal untuk mengisi item yang masih kosong">
+            <span>Pilih dari Galeri</span>
           </button>
           <button type="button" class="btn-secondary" id="btn-bulk-generate">
             <span>Generate Semua</span>
@@ -577,6 +601,14 @@
           </tbody>
         </table>
       </div>
+
+      <div id="bulk-step5-gemini-notice" style="padding:12px 20px;border-top:1px solid var(--border-subtle);background:#f8fafc;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;font-size:12px;color:#334155;">
+        <div style="display:flex;align-items:center;gap:8px;min-width:0;flex:1;">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#6d28d9" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;"><path d="M12 3l1.9 4.7L18.6 9.6l-4.7 1.9L12 16.2l-1.9-4.7L5.4 9.6l4.7-1.9L12 3z"/><path d="M5 17l.9 2.1L8 20l-2.1.9L5 23l-.9-2.1L2 20l2.1-.9L5 17z"/></svg>
+          <span><strong>Info Gemini Canvas:</strong> Generate gambar (<strong id="bulk-step5-gemini-count">0</strong> gambar) dapat dilakukan di <a href="https://share.gemini.google/zuJ5pBaPPUHt" target="_blank" rel="noopener noreferrer" style="font-weight:600;color:var(--primary);text-decoration:underline;">https://share.gemini.google/zuJ5pBaPPUHt</a>, lalu <strong>Download Semua (.ZIP)</strong> dan upload lewat <strong>Upload Gambar Bulk (.ZIP / Foto)</strong> agar langsung diterapkan merata.</span>
+        </div>
+        <a href="https://share.gemini.google/zuJ5pBaPPUHt" target="_blank" rel="noopener noreferrer" class="btn-secondary" style="height:30px;font-size:12px;white-space:nowrap;">Buka Gemini Canvas &nearr;</a>
+      </div>
     </section>
 
     <!-- Bottom Step Navigation Bar -->
@@ -611,11 +643,40 @@
     </div>
   </div>
 
+  <!-- Modal Konfirmasi Jadwal Terlewat -->
+  <div class="modal-backdrop" id="bulk-past-schedule-modal" role="dialog" aria-modal="true" aria-labelledby="bulk-past-sched-title">
+    <div class="modal-card" style="max-width:520px;">
+      <div class="modal-head">
+        <h3 id="bulk-past-sched-title">Jadwal Sudah Terlewat</h3>
+        <button type="button" class="btn-icon" style="width:30px;height:30px;" id="btn-close-past-sched" aria-label="Tutup">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <div class="modal-body" style="gap:10px;">
+        <div class="api-notice" style="background:#fffbeb;border-color:#fde68a;color:#92400e;">
+          <div class="api-notice-left">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+            <span id="bulk-past-sched-message">Sebagian jadwal sudah melewati waktu sekarang.</span>
+          </div>
+        </div>
+        <p id="bulk-past-sched-preview" style="margin:0;font-size:12.5px;color:var(--body);line-height:1.5;"></p>
+      </div>
+      <div class="modal-foot" style="justify-content:space-between;flex-wrap:wrap;gap:8px;">
+        <button type="button" class="btn-secondary" id="btn-past-sched-cancel">Batal</button>
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          <button type="button" class="btn-secondary" id="btn-past-sched-adjust-only">Sesuaikan Jadwal Saja</button>
+          <button type="button" class="btn-primary" id="btn-past-sched-start-now">Mulai dari Sekarang &amp; Jadwalkan</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <script>
     window.__TEBAR_BULK_AI_CONFIG_URL__ = @json(route('api.bulk.ai-config'));
     window.__TEBAR_BULK_PARSE_EXCEL_URL__ = @json(route('api.bulk.parse-excel'));
     window.__TEBAR_BULK_UPLOAD_ASSETS_URL__ = @json(route('api.bulk.upload-assets'));
     window.__TEBAR_BULK_UPLOAD_MANUAL_URL__ = @json(route('api.bulk.upload-manual-images'));
+    window.__TEBAR_BULK_USE_GALLERY_URL__ = @json(route('api.bulk.use-gallery-images'));
     window.__TEBAR_BULK_GENERATE_ITEM_URL__ = @json(route('api.bulk.generate-item'));
     window.__TEBAR_BULK_PUBLISH_ITEM_URL__ = @json(route('api.bulk.publish-item'));
     window.__TEBAR_POSTS_INDEX_URL__ = @json(route('posts.index'));

@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\MediaAsset;
 use App\Services\TebarAccountService;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response as HttpResponse;
@@ -34,25 +35,130 @@ class GalleryController extends Controller
         $source = trim((string) $request->query('source', 'all'));
         $usageFilter = trim((string) $request->query('usage', 'all'));
 
+        $result = $this->queryFilteredAssets($search, $source, $usageFilter, [], false);
+
+        return view('gallery', [
+            'payload' => $payload,
+            'activeNav' => 'gallery',
+            'assets' => $result['assets'],
+            'filters' => [
+                'q' => $search,
+                'source' => $source,
+                'usage' => $usageFilter,
+            ],
+            'stats' => $result['stats'],
+        ]);
+    }
+
+    /**
+     * JSON API for the Gallery Picker modal (with search, source, and used/unused filter).
+     */
+    public function apiIndex(Request $request): JsonResponse
+    {
+        $search = trim((string) $request->query('q', ''));
+        $source = trim((string) $request->query('source', 'all'));
+        $usageFilter = trim((string) $request->query('usage', 'all'));
+
+        $rawInUse = (string) $request->query('in_use_ids', '');
+        $inUseIds = array_values(array_unique(array_filter(
+            array_map('intval', preg_split('/[\s,]+/', $rawInUse) ?: []),
+            fn (int $id) => $id > 0
+        )));
+
+        $result = $this->queryFilteredAssets($search, $source, $usageFilter, $inUseIds, true);
+
+        $sourceLabels = [
+            'ai_generated' => 'AI Generated',
+            'manual_bulk' => 'Upload Bulk',
+            'manual_single' => 'Upload Satuan',
+            'reference' => 'Gambar Acuan',
+            'composer_upload' => 'Upload Post',
+        ];
+
+        $items = $result['assets']->map(function (MediaAsset $asset) use ($inUseIds, $sourceLabels): array {
+            $usages = is_array($asset->usages) ? $asset->usages : [];
+            $dbUsedCount = count($usages);
+            $inCurrentBatch = in_array($asset->id, $inUseIds, true);
+            $isUsed = $dbUsedCount > 0 || $inCurrentBatch;
+            $latestUsage = $dbUsedCount > 0 ? $usages[$dbUsedCount - 1] : null;
+            $usageSummary = null;
+            if ($latestUsage) {
+                $plat = $latestUsage['platform_label'] ?? ucfirst((string) ($latestUsage['platform'] ?? 'Platform'));
+                $acc = $latestUsage['account_name'] ?? ($latestUsage['account_id'] ?? '');
+                $usageSummary = trim($plat.($acc !== '' ? ' · '.$acc : ''));
+            } elseif ($inCurrentBatch) {
+                $usageSummary = 'Sedang dipakai di antrean Bulk Post';
+            }
+
+            return [
+                'id' => $asset->id,
+                'asset_id' => $asset->asset_id,
+                'stored_file' => $asset->stored_file,
+                'original_name' => $asset->original_name,
+                'renamed_name' => $asset->renamed_name,
+                'display_name' => $asset->renamed_name ?: ($asset->original_name ?: $asset->stored_file),
+                'source_type' => $asset->source_type,
+                'source_label' => $sourceLabels[$asset->source_type] ?? ucfirst((string) $asset->source_type),
+                'file_size' => (int) ($asset->file_size ?: 0),
+                'width' => $asset->width,
+                'height' => $asset->height,
+                'usage_count' => $dbUsedCount,
+                'in_current_batch' => $inCurrentBatch,
+                'is_used' => $isUsed,
+                'usage_summary' => $usageSummary,
+                'preview_url' => route('gallery.preview', $asset),
+                'created_at' => optional($asset->created_at)->format('d M H:i'),
+            ];
+        })->values();
+
+        return response()->json([
+            'ok' => true,
+            'stats' => $result['stats'],
+            'items' => $items,
+        ]);
+    }
+
+    /**
+     * Filter gallery assets and compute usage statistics consistently for HTML and JSON views.
+     *
+     * @param  array<int, int>  $inUseIds
+     * @return array{stats: array{total: int, used: int, unused: int, publications: int}, assets: \Illuminate\Support\Collection<int, MediaAsset>}
+     */
+    private function queryFilteredAssets(
+        string $search,
+        string $source,
+        string $usageFilter,
+        array $inUseIds,
+        bool $requireExistingFile
+    ): array {
         $allAssets = Schema::hasTable('media_assets')
             ? MediaAsset::query()->latest('id')->get()
             : collect();
 
+        if ($requireExistingFile) {
+            $allAssets = $allAssets->filter(
+                fn (MediaAsset $a) => is_string($a->disk_path) && $a->disk_path !== '' && Storage::disk('local')->exists($a->disk_path)
+            )->values();
+        }
+
         $totalCount = $allAssets->count();
-        $usedCount = $allAssets->filter(fn (MediaAsset $a) => is_array($a->usages) && count($a->usages) > 0)->count();
+        $usedCount = $allAssets->filter(
+            fn (MediaAsset $a) => (is_array($a->usages) && count($a->usages) > 0) || in_array($a->id, $inUseIds, true)
+        )->count();
         $unusedCount = $totalCount - $usedCount;
         $totalPublications = $allAssets->sum(fn (MediaAsset $a) => is_array($a->usages) ? count($a->usages) : 0);
 
-        $filtered = $allAssets->filter(function (MediaAsset $asset) use ($search, $source, $usageFilter) {
+        $filtered = $allAssets->filter(function (MediaAsset $asset) use ($search, $source, $usageFilter, $inUseIds) {
             if ($source !== '' && $source !== 'all' && $asset->source_type !== $source) {
                 return false;
             }
 
             $usages = is_array($asset->usages) ? $asset->usages : [];
-            if ($usageFilter === 'used' && count($usages) === 0) {
+            $isUsed = count($usages) > 0 || in_array($asset->id, $inUseIds, true);
+            if ($usageFilter === 'used' && ! $isUsed) {
                 return false;
             }
-            if ($usageFilter === 'unused' && count($usages) > 0) {
+            if ($usageFilter === 'unused' && $isUsed) {
                 return false;
             }
 
@@ -72,22 +178,15 @@ class GalleryController extends Controller
             return true;
         })->values();
 
-        return view('gallery', [
-            'payload' => $payload,
-            'activeNav' => 'gallery',
-            'assets' => $filtered,
-            'filters' => [
-                'q' => $search,
-                'source' => $source,
-                'usage' => $usageFilter,
-            ],
+        return [
             'stats' => [
                 'total' => $totalCount,
                 'used' => $usedCount,
                 'unused' => $unusedCount,
                 'publications' => $totalPublications,
             ],
-        ]);
+            'assets' => $filtered,
+        ];
     }
 
     /**

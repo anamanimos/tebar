@@ -219,6 +219,51 @@ class PostController extends Controller
     }
 
     /**
+     * Upload an existing Gallery MediaAsset to POST https://api.tebar.app/v1/media/upload for single-post composer.
+     */
+    public function uploadFromGallery(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'media_asset_id' => ['required', 'integer', 'min:1'],
+        ]);
+
+        /** @var MediaAsset|null $asset */
+        $asset = MediaAsset::query()->find((int) $validated['media_asset_id']);
+        if (! $asset || ! is_string($asset->disk_path) || $asset->disk_path === '' || ! Storage::disk('local')->exists($asset->disk_path)) {
+            return response()->json([
+                'ok' => false,
+                'error' => ['message' => 'Gambar galeri tidak ditemukan di penyimpanan lokal.'],
+            ], 404);
+        }
+
+        $filename = (string) ($asset->renamed_name ?: ($asset->original_name ?: $asset->stored_file));
+        $bytes = (string) Storage::disk('local')->get($asset->disk_path);
+
+        [$sessionKey, $sessionProfile] = $this->sessionCredentials($request);
+        $result = $this->postService->uploadMedia($filename, $bytes, $sessionKey, $sessionProfile);
+        if (! $result['ok']) {
+            return response()->json([
+                'ok' => false,
+                'error' => $result['error'] ?? ['message' => 'Gagal upload media galeri ke Tebar.'],
+            ], $result['status'] >= 400 ? $result['status'] : 422);
+        }
+
+        $media = $result['body']['data'] ?? $result['body'];
+        $mediaId = is_array($media) ? (string) ($media['id'] ?? '') : '';
+        if ($mediaId !== '') {
+            $asset->update(['tebar_media_id' => $mediaId]);
+        }
+
+        return response()->json([
+            'ok' => true,
+            'media' => $media,
+            'media_asset_id' => $asset->id,
+            'name' => $filename,
+            'preview_url' => route('gallery.preview', $asset),
+        ], 201);
+    }
+
+    /**
      * Edit an unpublished post via PATCH https://api.tebar.app/v1/posts/{id}.
      */
     public function update(Request $request, string $id): JsonResponse

@@ -25,11 +25,13 @@ Route::post('/api/bulk-posts/ai-config', [BulkPostController::class, 'saveAiConf
 Route::post('/api/bulk-posts/parse-excel', [BulkPostController::class, 'parseExcel'])->name('api.bulk.parse-excel');
 Route::post('/api/bulk-posts/upload-assets', [BulkPostController::class, 'uploadAssets'])->name('api.bulk.upload-assets');
 Route::post('/api/bulk-posts/upload-manual-images', [BulkPostController::class, 'uploadManualImages'])->name('api.bulk.upload-manual-images');
+Route::post('/api/bulk-posts/use-gallery-images', [BulkPostController::class, 'useGalleryImages'])->name('api.bulk.use-gallery-images');
 Route::post('/api/bulk-posts/generate-item', [BulkPostController::class, 'generateItem'])->name('api.bulk.generate-item');
 Route::get('/api/bulk-posts/preview/{assetId}/{file}', [BulkPostController::class, 'previewImage'])->name('api.bulk.preview');
 Route::post('/api/bulk-posts/publish-item', [BulkPostController::class, 'publishItem'])->name('api.bulk.publish-item');
 Route::get('/api/accounts/{accountId}/pinterest-boards', [PostController::class, 'pinterestBoards'])->name('api.accounts.pinterest-boards');
 Route::post('/api/media/upload', [PostController::class, 'uploadMedia'])->name('api.media.upload');
+Route::post('/api/media/upload-from-gallery', [PostController::class, 'uploadFromGallery'])->name('api.media.upload-from-gallery');
 Route::patch('/api/posts/{id}', [PostController::class, 'update'])->name('api.posts.update');
 Route::post('/api/posts/duplicate', [PostController::class, 'duplicate'])->name('api.posts.duplicate');
 
@@ -49,5 +51,6 @@ Route::get('/settings', [SettingsController::class, 'index'])->name('settings.in
 Route::post('/settings', [SettingsController::class, 'update'])->name('settings.update');
 
 Route::get('/gallery', [GalleryController::class, 'index'])->name('gallery.index');
+Route::get('/api/gallery', [GalleryController::class, 'apiIndex'])->name('api.gallery.index');
 Route::get('/api/gallery/{mediaAsset}/preview', [GalleryController::class, 'preview'])->name('gallery.preview');
 Route::delete('/gallery/{mediaAsset}', [GalleryController::class, 'destroy'])->name('gallery.destroy');

@@ -865,6 +865,235 @@
     });
   }
 
+  let galleryPickerController = null;
+
+  function initGalleryPickerModal() {
+    const modal = document.getElementById("gallery-picker-modal");
+    if (!modal) return null;
+
+    const titleEl = document.getElementById("gallery-picker-title");
+    const subtitleEl = document.getElementById("gallery-picker-subtitle");
+    const closeBtn = document.getElementById("btn-close-gallery-picker");
+    const cancelBtn = document.getElementById("btn-cancel-gallery-picker");
+    const confirmBtn = document.getElementById("btn-confirm-gallery-picker");
+    const searchEl = document.getElementById("gallery-picker-search");
+    const sourceEl = document.getElementById("gallery-picker-source");
+    const usageTabs = document.getElementById("gallery-picker-usage-tabs");
+    const bulkBar = document.getElementById("gallery-picker-bulk-actions");
+    const hintEl = document.getElementById("gallery-picker-hint");
+    const selectVisibleBtn = document.getElementById("btn-gp-select-visible");
+    const clearSelBtn = document.getElementById("btn-gp-clear-selection");
+    const gridEl = document.getElementById("gallery-picker-grid");
+    const statusEl = document.getElementById("gallery-picker-selection-status");
+    const countAllEl = document.getElementById("gp-count-all");
+    const countUnusedEl = document.getElementById("gp-count-unused");
+    const countUsedEl = document.getElementById("gp-count-used");
+
+    const state = {
+      mode: "single",
+      usage: "all",
+      inUseIds: [],
+      emptySlots: 0,
+      items: [],
+      selectedIds: new Set(),
+      selectedMap: new Map(),
+      onConfirm: null,
+      searchTimer: null
+    };
+
+    const closeModal = () => modal.classList.remove("open");
+
+    function updateSelectionUi() {
+      const count = state.selectedIds.size;
+      if (confirmBtn) {
+        confirmBtn.disabled = count === 0;
+        confirmBtn.textContent = count > 0 ? `Terapkan Gambar (${count})` : "Terapkan Gambar";
+      }
+      if (statusEl) {
+        if (count === 0) {
+          statusEl.textContent = state.mode === "multiple" && state.emptySlots > 0
+            ? `Belum ada gambar dipilih · Item kosong saat ini: ${state.emptySlots}`
+            : "Belum ada gambar dipilih";
+        } else if (state.mode === "multiple" && state.emptySlots > 0) {
+          statusEl.textContent = `Terpilih: ${count} gambar (untuk ${state.emptySlots} item kosong)`;
+        } else {
+          statusEl.textContent = `Terpilih: ${count} gambar`;
+        }
+      }
+    }
+
+    function renderGrid() {
+      if (!gridEl) return;
+      if (state.items.length === 0) {
+        gridEl.innerHTML = `<div style="grid-column:1/-1;text-align:center;padding:34px 16px;font-size:12.5px;color:var(--muted-text);">Tidak ada gambar di galeri yang cocok dengan filter ini.</div>`;
+        updateSelectionUi();
+        return;
+      }
+
+      gridEl.innerHTML = state.items.map((item) => {
+        const isSelected = state.selectedIds.has(item.id);
+        let badgeHtml = `<span class="gallery-picker-badge">Belum Digunakan</span>`;
+        if (item.in_current_batch && item.usage_count === 0) {
+          badgeHtml = `<span class="gallery-picker-badge is-batch">Dipakai di Antrean</span>`;
+        } else if (item.is_used) {
+          badgeHtml = `<span class="gallery-picker-badge is-used">Sudah Digunakan (${Math.max(1, item.usage_count)}&times;)</span>`;
+        }
+
+        const dims = item.width && item.height ? `${item.width}&times;${item.height}` : `${Math.max(1, Math.round((item.file_size || 0) / 1024))} KB`;
+        const subText = item.usage_summary || `${item.source_label || "Galeri"} · ${dims}`;
+
+        return `
+          <div class="gallery-picker-card ${isSelected ? "is-selected" : ""}" data-gp-id="${item.id}" role="button" tabindex="0">
+            <div class="gallery-picker-thumb">
+              <img src="${escapeHtml(item.preview_url)}" alt="${escapeHtml(item.display_name)}" loading="lazy" />
+              <span class="gallery-picker-check">${isSelected ? "&#10003;" : ""}</span>
+              ${badgeHtml}
+            </div>
+            <div class="gallery-picker-meta">
+              <div class="gallery-picker-name font-mono" title="${escapeHtml(item.display_name)}">${escapeHtml(item.display_name)}</div>
+              <div class="gallery-picker-sub" title="${escapeHtml(subText)}">${escapeHtml(subText)}</div>
+            </div>
+          </div>
+        `;
+      }).join("");
+
+      gridEl.querySelectorAll("[data-gp-id]").forEach((card) => {
+        const toggle = () => {
+          const id = Number(card.getAttribute("data-gp-id"));
+          const found = state.items.find((x) => x.id === id);
+          if (!found) return;
+          if (state.mode === "single") {
+            state.selectedIds.clear();
+            state.selectedMap.clear();
+            state.selectedIds.add(id);
+            state.selectedMap.set(id, found);
+          } else if (state.selectedIds.has(id)) {
+            state.selectedIds.delete(id);
+            state.selectedMap.delete(id);
+          } else {
+            state.selectedIds.add(id);
+            state.selectedMap.set(id, found);
+          }
+          renderGrid();
+        };
+        card.addEventListener("click", toggle);
+        card.addEventListener("keydown", (e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            toggle();
+          }
+        });
+      });
+
+      updateSelectionUi();
+    }
+
+    async function loadItems() {
+      if (!gridEl) return;
+      gridEl.innerHTML = `<div style="grid-column:1/-1;text-align:center;padding:34px 16px;font-size:12.5px;color:var(--muted-text);">Memuat gambar dari galeri...</div>`;
+      const params = new URLSearchParams();
+      params.set("usage", state.usage);
+      if (sourceEl && sourceEl.value && sourceEl.value !== "all") params.set("source", sourceEl.value);
+      if (searchEl && searchEl.value.trim() !== "") params.set("q", searchEl.value.trim());
+      if (state.inUseIds.length > 0) params.set("in_use_ids", state.inUseIds.join(","));
+
+      try {
+        const res = await fetch(`${window.__TEBAR_GALLERY_API_URL__ || "/api/gallery"}?${params.toString()}`, {
+          headers: { Accept: "application/json" }
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) {
+          gridEl.innerHTML = `<div style="grid-column:1/-1;text-align:center;padding:30px 16px;font-size:12.5px;color:#b91c1c;">Gagal memuat galeri.</div>`;
+          return;
+        }
+        state.items = Array.isArray(data.items) ? data.items : [];
+        if (countAllEl) countAllEl.textContent = String(data.stats?.total ?? 0);
+        if (countUnusedEl) countUnusedEl.textContent = String(data.stats?.unused ?? 0);
+        if (countUsedEl) countUsedEl.textContent = String(data.stats?.used ?? 0);
+        renderGrid();
+      } catch (err) {
+        gridEl.innerHTML = `<div style="grid-column:1/-1;text-align:center;padding:30px 16px;font-size:12.5px;color:#b91c1c;">Error memuat galeri: ${escapeHtml(err.message)}</div>`;
+      }
+    }
+
+    usageTabs?.querySelectorAll("[data-gp-usage]").forEach((tab) => {
+      tab.addEventListener("click", () => {
+        state.usage = tab.getAttribute("data-gp-usage") || "all";
+        usageTabs.querySelectorAll("[data-gp-usage]").forEach((t) => {
+          t.classList.toggle("is-active", t === tab);
+        });
+        loadItems();
+      });
+    });
+
+    sourceEl?.addEventListener("change", loadItems);
+    searchEl?.addEventListener("input", () => {
+      clearTimeout(state.searchTimer);
+      state.searchTimer = setTimeout(loadItems, 220);
+    });
+
+    selectVisibleBtn?.addEventListener("click", () => {
+      state.items.forEach((it) => {
+        state.selectedIds.add(it.id);
+        state.selectedMap.set(it.id, it);
+      });
+      renderGrid();
+    });
+
+    clearSelBtn?.addEventListener("click", () => {
+      state.selectedIds.clear();
+      state.selectedMap.clear();
+      renderGrid();
+    });
+
+    closeBtn?.addEventListener("click", closeModal);
+    cancelBtn?.addEventListener("click", closeModal);
+    modal.addEventListener("click", (e) => {
+      if (e.target === modal) closeModal();
+    });
+
+    confirmBtn?.addEventListener("click", async () => {
+      const chosen = Array.from(state.selectedMap.values());
+      if (chosen.length === 0 || typeof state.onConfirm !== "function") return;
+      closeModal();
+      await state.onConfirm(chosen);
+    });
+
+    return {
+      open(opts = {}) {
+        state.mode = opts.mode === "multiple" ? "multiple" : "single";
+        state.usage = opts.defaultUsage || "all";
+        state.inUseIds = Array.isArray(opts.inUseIds) ? opts.inUseIds : [];
+        state.emptySlots = Number(opts.emptySlots || 0);
+        state.selectedIds.clear();
+        state.selectedMap.clear();
+        state.onConfirm = opts.onConfirm || null;
+
+        if (titleEl) titleEl.textContent = opts.title || "Pilih Gambar dari Galeri";
+        if (subtitleEl) {
+          subtitleEl.textContent = opts.subtitle || (state.mode === "multiple"
+            ? "Mode Bulk — pilih beberapa gambar untuk diisi ke item kosong"
+            : "Mode Satuan — pilih 1 gambar dari galeri");
+        }
+        if (bulkBar) bulkBar.hidden = state.mode !== "multiple";
+        if (hintEl && state.emptySlots > 0) {
+          hintEl.textContent = `Klik kartu untuk memilih gambar (${state.emptySlots} item kosong siap diisi).`;
+        } else if (hintEl) {
+          hintEl.textContent = "Klik kartu untuk memilih banyak gambar.";
+        }
+        if (searchEl) searchEl.value = "";
+        if (sourceEl) sourceEl.value = "all";
+        usageTabs?.querySelectorAll("[data-gp-usage]").forEach((t) => {
+          t.classList.toggle("is-active", t.getAttribute("data-gp-usage") === state.usage);
+        });
+
+        updateSelectionUi();
+        modal.classList.add("open");
+        loadItems();
+      }
+    };
+  }
+
   function initLocalDraftsModal(cfg) {
     const openBtn = document.getElementById(cfg.openBtnId);
     const modal = document.getElementById(cfg.modalId);
@@ -2306,6 +2535,59 @@
       fileInput.value = "";
     });
 
+    document.getElementById("btn-composer-pick-gallery")?.addEventListener("click", () => {
+      if (!galleryPickerController) return;
+      const alreadyAttachedIds = uploadedMedia
+        .map((m) => Number(m.media_asset_id || 0))
+        .filter((id) => id > 0);
+
+      galleryPickerController.open({
+        mode: "multiple",
+        defaultUsage: "unused",
+        inUseIds: alreadyAttachedIds,
+        title: "Pilih Gambar dari Galeri",
+        subtitle: "Pilih 1 atau beberapa gambar dari galeri untuk dilampirkan ke post ini",
+        onConfirm: async (chosenAssets) => {
+          showError("");
+          if (uploadStatus) uploadStatus.textContent = `Menyiapkan ${chosenAssets.length} gambar dari galeri...`;
+          for (const asset of chosenAssets) {
+            try {
+              const res = await fetch(window.__TEBAR_MEDIA_FROM_GALLERY_URL__ || "/api/media/upload-from-gallery", {
+                method: "POST",
+                headers: {
+                  "Content-Type": "application/json",
+                  Accept: "application/json",
+                  "X-CSRF-TOKEN": csrfToken()
+                },
+                body: JSON.stringify({ media_asset_id: asset.id })
+              });
+              const data = await res.json();
+              if (!res.ok || !data.ok || !data.media?.id) {
+                showError(data?.error?.message || data?.message || `Gagal melampirkan ${asset.display_name}`);
+              } else {
+                uploadedMedia.push({
+                  id: data.media.id,
+                  media_asset_id: data.media_asset_id || asset.id,
+                  name: data.name || asset.display_name,
+                  kind: "image",
+                  previewUrl: data.preview_url || asset.preview_url
+                });
+                renderUploadedMedia();
+                renderTabsBar();
+                renderToolbarPills();
+                renderValidationAndNotices();
+                renderLivePreviews();
+                updateCharRing();
+              }
+            } catch (err) {
+              showError(`Gagal melampirkan ${asset.display_name}: ${err.message}`);
+            }
+          }
+          if (uploadStatus) uploadStatus.textContent = "";
+        }
+      });
+    });
+
     form.addEventListener("submit", async (e) => {
       e.preventDefault();
       showError("");
@@ -3044,10 +3326,13 @@
     const optionBFields = document.getElementById("bulk-option-b-fields");
     const startAtEl = document.getElementById("bulk-start-at");
     const intervalValEl = document.getElementById("bulk-interval-val");
+    const intervalMaxEl = document.getElementById("bulk-interval-max");
     const intervalUnitEl = document.getElementById("bulk-interval-unit");
     const scheduleScopeEl = document.getElementById("bulk-schedule-scope");
+    const recalcScheduleBtn = document.getElementById("btn-bulk-recalc-schedule");
     const prepareBtn = document.getElementById("btn-bulk-prepare");
     const uploadBulkImagesBtn = document.getElementById("btn-bulk-upload-images");
+    const pickBulkGalleryBtn = document.getElementById("btn-bulk-pick-gallery");
     const manualSingleInput = document.getElementById("bulk-manual-single-input");
     const manualBulkInput = document.getElementById("bulk-manual-bulk-input");
     const generateBtn = document.getElementById("btn-bulk-generate");
@@ -3679,11 +3964,21 @@
       if (imgCountHintEl) {
         imgCountHintEl.textContent = `${totalContents} gambar akan digenerate`;
       }
+      const geminiStep3CountEl = document.getElementById("bulk-gemini-needed-count");
+      if (geminiStep3CountEl) {
+        geminiStep3CountEl.textContent = String(totalContents);
+      }
+      const geminiStep5CountEl = document.getElementById("bulk-step5-gemini-count");
+      if (geminiStep5CountEl) {
+        geminiStep5CountEl.textContent = String(totalContents);
+      }
+      const geminiHudCountEl = document.getElementById("bulk-hud-gemini-count");
+      if (geminiHudCountEl) {
+        geminiHudCountEl.textContent = String(totalContents);
+      }
 
       const startAt = startAtEl?.value || "";
-      const intervalVal = Math.max(1, Number(intervalValEl?.value || 1));
-      const intervalUnit = intervalUnitEl?.value || "hours";
-      const scope = scheduleScopeEl?.value || "per_platform";
+      const { minVal: intervalVal, maxVal: intervalMax, unit: intervalUnit, scope } = getIntervalRangeConfig();
 
       let finishNote = "";
       let endTimeShort = "";
@@ -3691,16 +3986,24 @@
         const lastSlot = perPlatDiff && scope === "per_platform"
           ? Math.max(0, rowCount - 1)
           : Math.max(0, totalContents - 1);
-        const endIso = buildScheduledIso(startAt, lastSlot, intervalVal, intervalUnit);
+        const avgVal = (intervalVal + intervalMax) / 2;
+        const endIso = buildScheduledIso(startAt, lastSlot, avgVal, intervalUnit);
         if (endIso) {
-          finishNote = ` · Perkiraan selesai: ${endIso.replace("T", " ")} WIB`;
-          endTimeShort = endIso.split("T")[1] || endIso;
+          const prefix = intervalMax > intervalVal ? "~" : "";
+          finishNote = ` · Perkiraan selesai: ${prefix}${endIso.replace("T", " ")} WIB`;
+          endTimeShort = `${prefix}${endIso.split("T")[1] || endIso}`;
         }
       }
 
       const imageModeVal = document.querySelector('input[name="bulk_image_mode"]:checked')?.value || "option_a";
       const imageModeShort = imageModeVal === "option_b" ? "Opsi B" : "Opsi A";
       const unitLabelShort = intervalUnit === "minutes" ? "mnt" : "jam";
+      const intervalRangeShort = intervalMax > intervalVal
+        ? `Antara ${intervalVal}–${intervalMax} ${unitLabelShort}`
+        : `Per ${intervalVal} ${unitLabelShort}`;
+      const intervalRangeFull = intervalMax > intervalVal
+        ? `Antara ${intervalVal}–${intervalMax} ${intervalUnit === "minutes" ? "Menit" : "Jam"}`
+        : `Per ${intervalVal} ${intervalUnit === "minutes" ? "Menit" : "Jam"}`;
 
       const hudTotalEl = document.getElementById("hud-total-contents");
       const hudTargetsEl = document.getElementById("hud-targets");
@@ -3731,7 +4034,7 @@
         hudImgEl.textContent = refLabel ? `${refLabel} · ${imageModeShort}` : `Belum dipilih · ${imageModeShort}`;
       }
       if (hudSchedEl) {
-        hudSchedEl.textContent = `Per ${intervalVal} ${unitLabelShort}${endTimeShort ? ` · Selesai ${endTimeShort}` : ""}`;
+        hudSchedEl.textContent = `${intervalRangeShort}${endTimeShort ? ` · Selesai ${endTimeShort}` : ""}`;
       }
 
       const sub1 = document.getElementById("hud-step-sub-1");
@@ -3742,7 +4045,7 @@
       if (sub1) sub1.textContent = accs.length > 0 ? `${accs.length} akun dipilih` : "Belum dipilih";
       if (sub2) sub2.textContent = rowCount > 0 ? `${rowCount} variasi data` : "Belum ada data";
       if (sub3) sub3.textContent = refLabel || `Belum dipilih · ${imageModeShort}`;
-      if (sub4) sub4.textContent = `Per ${intervalVal} ${intervalUnit === "minutes" ? "Menit" : "Jam"}`;
+      if (sub4) sub4.textContent = intervalRangeFull;
       if (sub5) sub5.textContent = batchItems.length > 0 ? `${batchItems.length} item preview` : "Siap generate";
 
       root.querySelector('[data-bulk-step-btn="1"]')?.classList.toggle("is-ready", accs.length > 0);
@@ -3951,14 +4254,116 @@
       tokenHintEl.innerHTML = `<span>Token kolom terisi (${activeIndices.length}):</span> ${pills || `<span style="color:var(--muted-text);font-size:11.5px;">Belum ada kolom terisi</span>`} <span class="bulk-token-pill">{platform}</span> <span class="bulk-token-pill">{akun}</span> <span class="bulk-token-pill">{index}</span>`;
     }
 
+    function formatWibDatetimeLocal(ms) {
+      const dt = new Date(ms);
+      if (Number.isNaN(dt.getTime())) return "";
+      const parts = new Intl.DateTimeFormat("en-CA", {
+        timeZone: "Asia/Jakarta",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: false
+      }).formatToParts(dt);
+      const map = {};
+      parts.forEach((p) => { map[p.type] = p.value; });
+      const hh = map.hour === "24" ? "00" : map.hour;
+      return `${map.year}-${map.month}-${map.day}T${hh}:${map.minute}`;
+    }
+
+    function parseWibIsoMs(isoStr) {
+      if (!isoStr || typeof isoStr !== "string") return NaN;
+      const trimmed = isoStr.trim();
+      if (trimmed === "") return NaN;
+      const normalized = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(trimmed)
+        ? `${trimmed}:00+07:00`
+        : trimmed;
+      return Date.parse(normalized);
+    }
+
+    function isPastSchedule(isoStr) {
+      const ms = parseWibIsoMs(isoStr);
+      if (Number.isNaN(ms)) return false;
+      return ms <= Date.now();
+    }
+
+    function getIntervalRangeConfig() {
+      const minVal = Math.max(1, Number(intervalValEl?.value || 1));
+      const rawMax = Number(intervalMaxEl?.value || minVal);
+      const maxVal = Number.isFinite(rawMax) && rawMax >= minVal ? rawMax : minVal;
+      const unit = intervalUnitEl?.value || "hours";
+      const scope = scheduleScopeEl?.value || "per_platform";
+      return { minVal, maxVal, unit, scope };
+    }
+
     function buildScheduledIso(baseStr, slotIndex, val, unit) {
       if (!baseStr) return "";
-      const dt = new Date(baseStr);
-      if (Number.isNaN(dt.getTime())) return baseStr;
-      const addMs = unit === "minutes" ? slotIndex * val * 60000 : slotIndex * val * 3600000;
-      const target = new Date(dt.getTime() + addMs);
-      const pad = (n) => String(n).padStart(2, "0");
-      return `${target.getFullYear()}-${pad(target.getMonth() + 1)}-${pad(target.getDate())}T${pad(target.getHours())}:${pad(target.getMinutes())}`;
+      const baseMs = parseWibIsoMs(baseStr);
+      if (Number.isNaN(baseMs)) return baseStr;
+      const addMs = Math.round(unit === "minutes" ? slotIndex * val * 60000 : slotIndex * val * 3600000);
+      return formatWibDatetimeLocal(baseMs + addMs);
+    }
+
+    function buildScheduleSlotArray(baseStr, slotCount, minVal, maxVal, unit) {
+      if (!baseStr || slotCount <= 0) return [];
+      const baseMs = parseWibIsoMs(baseStr);
+      if (Number.isNaN(baseMs)) {
+        return Array.from({ length: slotCount }, () => baseStr);
+      }
+      const mult = unit === "minutes" ? 1 : 60;
+      const minMinutes = Math.max(1, Math.round(minVal * mult));
+      const maxMinutes = Math.max(minMinutes, Math.round(maxVal * mult));
+
+      const slots = [formatWibDatetimeLocal(baseMs)];
+      let cursorMs = baseMs;
+      for (let s = 1; s < slotCount; s++) {
+        const stepMinutes = maxMinutes > minMinutes
+          ? minMinutes + Math.floor(Math.random() * (maxMinutes - minMinutes + 1))
+          : minMinutes;
+        cursorMs += stepMinutes * 60000;
+        slots.push(formatWibDatetimeLocal(cursorMs));
+      }
+      return slots;
+    }
+
+    function rescheduleBatchItemsFrom(baseStartIso) {
+      const { minVal, maxVal, unit, scope } = getIntervalRangeConfig();
+      if (startAtEl && baseStartIso) {
+        startAtEl.value = baseStartIso;
+      }
+      const activeStart = baseStartIso || startAtEl?.value || formatWibDatetimeLocal(Date.now() + 2 * 60000);
+      const pendingItems = batchItems.filter((it) => it.status !== "published");
+      if (pendingItems.length === 0) return;
+
+      const distMode = distModeEl?.value || "round_robin_per_platform";
+      const platImgMode = platformImageModeEl?.value || "same";
+      const usePerPlatParallel = platImgMode === "different" && distMode !== "round_robin_global" && scope === "per_platform";
+
+      if (usePerPlatParallel) {
+        const perPlatIdx = {};
+        let maxSlot = 0;
+        const slotIndexForItem = new Map();
+        pendingItems.forEach((it) => {
+          const pKey = it.account?.platform || "default";
+          const idx = perPlatIdx[pKey] || 0;
+          perPlatIdx[pKey] = idx + 1;
+          slotIndexForItem.set(it, idx);
+          if (idx + 1 > maxSlot) maxSlot = idx + 1;
+        });
+        const slots = buildScheduleSlotArray(activeStart, Math.max(1, maxSlot), minVal, maxVal, unit);
+        pendingItems.forEach((it) => {
+          it.scheduled_at = slots[slotIndexForItem.get(it) || 0] || activeStart;
+        });
+      } else {
+        const slots = buildScheduleSlotArray(activeStart, pendingItems.length, minVal, maxVal, unit);
+        pendingItems.forEach((it, idx) => {
+          it.scheduled_at = slots[idx] || activeStart;
+        });
+      }
+
+      updateDistributionSummary();
+      renderBatchPreviewTable();
     }
 
     function interpolateAndSpinText(tpl, vars) {
@@ -4099,9 +4504,7 @@
       const distMode = distModeEl?.value || "round_robin_per_platform";
       const platImgMode = platformImageModeEl?.value || "same";
       const startAt = startAtEl?.value || "";
-      const intervalVal = Math.max(1, Number(intervalValEl?.value || 1));
-      const intervalUnit = intervalUnitEl?.value || "hours";
-      const scheduleScope = scheduleScopeEl?.value || "per_platform";
+      const { minVal: intervalVal, maxVal: intervalMax, unit: intervalUnit, scope: scheduleScope } = getIntervalRangeConfig();
 
       const plan = [];
       if (accs.length === 0 || dataRows.length === 0) return plan;
@@ -4125,6 +4528,7 @@
       };
 
       if (distMode === "round_robin_global") {
+        const slots = buildScheduleSlotArray(startAt, dataRows.length, intervalVal, intervalMax, intervalUnit);
         dataRows.forEach((row, idx) => {
           const acc = accs[idx % accs.length];
           const vars = makeVariables(row, idx + 1);
@@ -4137,7 +4541,7 @@
             account: acc,
             accounts: [acc],
             variables: vars,
-            scheduled_at: buildScheduledIso(startAt, idx, intervalVal, intervalUnit)
+            scheduled_at: slots[idx] || ""
           }));
         });
         return plan;
@@ -4151,6 +4555,8 @@
 
       const platformKeys = Object.keys(groupedByPlatform);
       if (platImgMode === "different" && platformKeys.length > 0) {
+        const totalSlots = scheduleScope === "per_platform" ? dataRows.length : dataRows.length * platformKeys.length;
+        const slots = buildScheduleSlotArray(startAt, totalSlots, intervalVal, intervalMax, intervalUnit);
         let globalSeq = 0;
         dataRows.forEach((row, rIdx) => {
           platformKeys.forEach((platKey) => {
@@ -4169,7 +4575,7 @@
               account: acc,
               accounts: [acc],
               variables: vars,
-              scheduled_at: buildScheduledIso(startAt, slotIndex, intervalVal, intervalUnit)
+              scheduled_at: slots[slotIndex] || ""
             }));
           });
         });
@@ -4177,6 +4583,7 @@
         return plan;
       }
 
+      const slots = buildScheduleSlotArray(startAt, dataRows.length, intervalVal, intervalMax, intervalUnit);
       dataRows.forEach((row, rIdx) => {
         const pickedAccounts = platformKeys.map((platKey) => {
           const platAccounts = groupedByPlatform[platKey];
@@ -4194,7 +4601,7 @@
           account: primaryAcc,
           accounts: pickedAccounts,
           variables: vars,
-          scheduled_at: buildScheduledIso(startAt, rIdx, intervalVal, intervalUnit)
+          scheduled_at: slots[rIdx] || ""
         }));
       });
 
@@ -4251,6 +4658,9 @@
               </div>`;
           const shortCaption = it.caption ? (it.caption.length > 72 ? `${it.caption.slice(0, 72)}...` : it.caption) : "Menunggu generate...";
           const schedDisplay = it.scheduled_at ? it.scheduled_at.replace("T", " ") + " WIB" : "Langsung";
+          const schedPastBadge = it.status !== "published" && isPastSchedule(it.scheduled_at)
+            ? `<span class="badge-type" style="background:#fef3c7;color:#92400e;border-color:#fde68a;font-size:10px;padding:1px 6px;margin-left:4px;">Terlewat</span>`
+            : "";
 
           let statusHtml = `<span class="status-badge scheduled"><span class="dot"></span><span>Menunggu</span></span>`;
           if (it.status === "generating") statusHtml = `<span class="status-badge scheduled"><span class="dot"></span><span>Generating...</span></span>`;
@@ -4274,7 +4684,7 @@
             <tr>
               <td class="font-mono" style="font-size:12px;">${it.index}</td>
               <td>${targetsHtml}</td>
-              <td class="font-mono" style="font-size:11.5px;white-space:nowrap;">${escapeHtml(schedDisplay)}</td>
+              <td class="font-mono" style="font-size:11.5px;white-space:nowrap;">${escapeHtml(schedDisplay)}${schedPastBadge}</td>
               <td>
                 <div style="display:flex;align-items:center;gap:8px;">
                   ${thumbHtml}
@@ -4287,9 +4697,10 @@
               <td style="max-width:250px;font-size:12px;color:var(--body);">${escapeHtml(shortCaption)}</td>
               <td>${statusHtml}</td>
               <td style="text-align:right;white-space:nowrap;">
-                <button type="button" class="btn-secondary" style="height:28px;padding:0 9px;font-size:11.5px;" data-toggle-detail="${escapeHtml(it.uid)}">${isOpen ? "Tutup Detail" : "Detail"}</button>
-                <button type="button" class="btn-secondary" style="height:28px;padding:0 9px;font-size:11.5px;" data-upload-item="${escapeHtml(it.uid)}" ${isBusy || it.status === "published" ? "disabled" : ""} title="Upload gambar sendiri untuk baris ini (tetap direname otomatis)">Upload</button>
-                <button type="button" class="${genBtnClass}" style="height:28px;padding:0 9px;font-size:11.5px;" data-regen-item="${escapeHtml(it.uid)}" ${isBusy || it.status === "published" ? "disabled" : ""}>${genBtnLabel}</button>
+                <button type="button" class="btn-secondary" style="height:28px;padding:0 8px;font-size:11px;" data-toggle-detail="${escapeHtml(it.uid)}">${isOpen ? "Tutup" : "Detail"}</button>
+                <button type="button" class="btn-secondary" style="height:28px;padding:0 8px;font-size:11px;" data-upload-item="${escapeHtml(it.uid)}" ${isBusy || it.status === "published" ? "disabled" : ""} title="Upload gambar sendiri untuk baris ini (tetap direname otomatis)">Upload</button>
+                <button type="button" class="btn-secondary" style="height:28px;padding:0 8px;font-size:11px;" data-gallery-item="${escapeHtml(it.uid)}" ${isBusy || it.status === "published" ? "disabled" : ""} title="Pilih gambar dari Galeri untuk baris ini">Galeri</button>
+                <button type="button" class="${genBtnClass}" style="height:28px;padding:0 8px;font-size:11px;" data-regen-item="${escapeHtml(it.uid)}" ${isBusy || it.status === "published" ? "disabled" : ""}>${genBtnLabel}</button>
                 ${singlePubBtn}
               </td>
             </tr>`;
@@ -4347,6 +4758,27 @@
         });
       });
 
+      previewTbody.querySelectorAll("[data-gallery-item]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          if (isBusy || !galleryPickerController) return;
+          const uid = btn.getAttribute("data-gallery-item");
+          const targetItem = batchItems.find((x) => x.uid === uid);
+          if (!targetItem) return;
+
+          galleryPickerController.open({
+            mode: "single",
+            defaultUsage: "unused",
+            inUseIds: getBatchInUseMediaAssetIds(),
+            title: `Pilih Gambar Galeri — Item #${targetItem.index}`,
+            subtitle: `Pilih 1 gambar untuk akun ${targetItem.account?.display_name || ""} (${targetItem.variables?.keyword || "konten"})`,
+            onConfirm: async (chosen) => {
+              if (!chosen.length) return;
+              await applyGallerySelectionToBatch(chosen, targetItem.uid);
+            }
+          });
+        });
+      });
+
       previewTbody.querySelectorAll("[data-regen-item]").forEach((btn) => {
         btn.addEventListener("click", async () => {
           const uid = btn.getAttribute("data-regen-item");
@@ -4387,6 +4819,18 @@
           const item = batchItems.find((x) => x.uid === uid);
           if (!item || isBusy) return;
           showBulkError("");
+
+          if (isPastSchedule(item.scheduled_at)) {
+            const choice = await promptPastScheduleReschedule([item], item);
+            if (choice.action === "cancel") return;
+            item.scheduled_at = choice.startIso;
+            renderBatchPreviewTable();
+            if (choice.action === "adjust_only") {
+              showToast(`Jadwal item #${item.index} disesuaikan ke ${choice.startIso.replace("T", " ")} WIB.`);
+              return;
+            }
+          }
+
           isBusy = true;
           if (generateBtn) generateBtn.disabled = true;
           setProgress(true, `Mengunggah & menjadwalkan item #${item.index}...`, 0, 1);
@@ -4437,7 +4881,7 @@
       });
     }
 
-    async function generateSingleItem(item) {
+    async function generateSingleItem(item, opts = {}) {
       item.status = "generating";
       item.error = "";
       renderBatchPreviewTable();
@@ -4456,10 +4900,16 @@
         ? hashList[Math.floor(idxZero / Math.max(1, titlesList.length * descsList.length)) % hashList.length]
         : "";
 
+      const useAiText = typeof opts.useAiText === "boolean"
+        ? opts.useAiText
+        : Boolean(document.getElementById("bulk-use-ai-text")?.checked);
+      const preserveExistingCopy = Boolean(opts.preserveExistingCopy && item.caption && String(item.caption).trim() !== "");
+
       const imageMode = document.querySelector('input[name="bulk_image_mode"]:checked')?.value || "option_a";
       const resolvedAssetId = item.asset_id || uploadedAssetInfo?.asset_id;
       const payloadBody = {
         asset_id: resolvedAssetId,
+        media_asset_id: item.media_asset_id || null,
         reference_file: item.manual_file ? null : (uploadedAssetInfo?.reference_file || null),
         manual_file: item.manual_file || null,
         overlay_file: item.manual_file ? null : (uploadedAssetInfo?.overlay_file || null),
@@ -4467,11 +4917,11 @@
         platform: targetPlatformKey,
         variables: item.variables,
         title_template: pickedTitle,
-        caption_prompt: pickedDesc,
+        caption_prompt: pickedDesc || String(item.caption || "Konten"),
         hashtag_template: pickedHash,
         filename_prompt: tpl.filename || "",
         image_mode: imageMode,
-        use_ai_text: Boolean(document.getElementById("bulk-use-ai-text")?.checked),
+        use_ai_text: useAiText,
         use_ai_image: item.manual_file ? false : Boolean(document.getElementById("bulk-use-ai-image")?.checked),
         image_prompt: document.getElementById("bulk-image-prompt")?.value || "",
         fixed_rules: document.getElementById("bulk-fixed-rules")?.value || "",
@@ -4496,12 +4946,15 @@
           item.error = data?.error?.message || data?.message || `HTTP ${res.status}`;
         } else {
           item.status = "ready";
+          item.media_asset_id = data.media_asset_id || item.media_asset_id || null;
           item.generated_file = data.generated_file;
           item.preview_url = data.preview_url;
           if (!item._editedFilename && data.filename) item.filename = data.filename;
-          if (!item._editedTitle) item.title = data.title || item.title || "";
-          item.hashtags = data.hashtags || item.hashtags || "";
-          if (!item._editedCaption && data.caption) item.caption = data.caption;
+          if (!preserveExistingCopy) {
+            if (!item._editedTitle) item.title = data.title || item.title || "";
+            item.hashtags = data.hashtags || item.hashtags || "";
+            if (!item._editedCaption && data.caption) item.caption = data.caption;
+          }
         }
       } catch (err) {
         item.status = "error";
@@ -4622,9 +5075,25 @@
     platformImageModeEl?.addEventListener("change", updateDistributionSummary);
     combineModeEl?.addEventListener("change", updateDistributionSummary);
     startAtEl?.addEventListener("input", updateDistributionSummary);
-    intervalValEl?.addEventListener("input", updateDistributionSummary);
+    intervalValEl?.addEventListener("input", () => {
+      if (intervalMaxEl && Number(intervalMaxEl.value || 1) < Number(intervalValEl.value || 1)) {
+        intervalMaxEl.value = intervalValEl.value;
+      }
+      updateDistributionSummary();
+    });
+    intervalMaxEl?.addEventListener("input", updateDistributionSummary);
     intervalUnitEl?.addEventListener("change", updateDistributionSummary);
     scheduleScopeEl?.addEventListener("change", updateDistributionSummary);
+    recalcScheduleBtn?.addEventListener("click", () => {
+      if (batchItems.length === 0) {
+        updateDistributionSummary();
+        showToast("Pengaturan interval diperbarui untuk daftar baru.");
+        return;
+      }
+      const chosenStart = startAtEl?.value || formatWibDatetimeLocal(Date.now() + 2 * 60000);
+      rescheduleBatchItemsFrom(chosenStart);
+      showToast("Jadwal antrean berhasil dihitung ulang sesuai interval.");
+    });
     excelHasHeader?.addEventListener("change", applyImportedExcelData);
 
     document.getElementById("btn-close-col-import")?.addEventListener("click", () => {
@@ -4848,6 +5317,7 @@
           },
           body: JSON.stringify({
             asset_id: item.asset_id || uploadedAssetInfo?.asset_id,
+            media_asset_id: item.media_asset_id || null,
             generated_file: item.generated_file,
             filename: item.filename,
             title: item.title || null,
@@ -4897,6 +5367,142 @@
       return data;
     }
 
+    function hasAssignedImage(it) {
+      return Boolean(it && (it.generated_file || it.manual_file));
+    }
+
+    function getBatchInUseMediaAssetIds() {
+      return Array.from(new Set(
+        batchItems
+          .map((it) => Number(it.media_asset_id || 0))
+          .filter((id) => id > 0)
+      ));
+    }
+
+    function ensureBulkQueueReadyForMedia() {
+      const accs = getSelectedTargetAccounts();
+      if (accs.length === 0) {
+        showBulkError("Pilih minimal 1 platform dan 1 akun tujuan di Langkah 1 terlebih dahulu.");
+        return false;
+      }
+      if (getEffectiveDataRows().length === 0) {
+        showBulkError("Isi minimal 1 baris kata kunci pada tabel Langkah 2.");
+        return false;
+      }
+      if (batchItems.length === 0) {
+        batchItems = buildPlannedAssignments();
+        expandedRows.clear();
+        renderBatchPreviewTable();
+      }
+      return true;
+    }
+
+    async function assignImagesToBatch(poolItems, options = {}) {
+      const { targetUid = null, fallbackAssetId = null, fromZip = false, sourceLabel = "upload" } = options;
+      if (!Array.isArray(poolItems) || poolItems.length === 0) {
+        throw new Error("Tidak ada gambar yang tersedia untuk diterapkan.");
+      }
+
+      if (targetUid) {
+        const item = batchItems.find((x) => x.uid === targetUid);
+        if (!item) return;
+        const picked = poolItems[0];
+        item.asset_id = picked.asset_id || fallbackAssetId;
+        item.manual_file = picked.stored_file;
+        item.media_asset_id = picked.media_asset_id || null;
+        item.generated_file = null;
+        setProgress(true, `Menyiapkan gambar & rename untuk item #${item.index}...`, 0, 1);
+        await generateSingleItem(item, { useAiText: false, preserveExistingCopy: true });
+        if (item.status === "error" && item.error) {
+          showBulkError(`Item #${item.index}: ${item.error}`);
+        } else {
+          showToast(`Gambar item #${item.index} diterapkan & direname (${item.filename}).`);
+        }
+        setProgress(true, `Gambar item #${item.index} siap.`, 1, 1);
+        return;
+      }
+
+      const emptyQueue = batchItems.filter((it) => it.status !== "published" && !hasAssignedImage(it));
+      if (emptyQueue.length === 0) {
+        const msg = `Semua item sudah terisi gambar. ${poolItems.length} gambar tersimpan di Galeri (Belum Digunakan).`;
+        setProgress(true, msg, 1, 1);
+        showToast(msg);
+        return;
+      }
+
+      const pool = [...poolItems];
+      for (let k = pool.length - 1; k > 0; k--) {
+        const j = Math.floor(Math.random() * (k + 1));
+        [pool[k], pool[j]] = [pool[j], pool[k]];
+      }
+
+      // 1-to-1 assignment into empty items only (never overwrite existing images or duplicate when fewer images than content)
+      const assignCount = Math.min(pool.length, emptyQueue.length);
+      for (let i = 0; i < assignCount; i++) {
+        const picked = pool[i];
+        emptyQueue[i].asset_id = picked.asset_id || fallbackAssetId;
+        emptyQueue[i].manual_file = picked.stored_file;
+        emptyQueue[i].media_asset_id = picked.media_asset_id || null;
+        emptyQueue[i].generated_file = null;
+        setProgress(true, `Menerapkan gambar & rename ${i + 1} dari ${assignCount}...`, i, assignCount);
+        await generateSingleItem(emptyQueue[i], { useAiText: false, preserveExistingCopy: true });
+        renderBatchPreviewTable();
+      }
+
+      const remainingEmpty = batchItems.filter((it) => it.status !== "published" && !hasAssignedImage(it)).length;
+      const leftoverCount = Math.max(0, pool.length - assignCount);
+
+      const parts = [`${assignCount} gambar diterapkan ke item kosong`];
+      if (remainingEmpty > 0) parts.push(`${remainingEmpty} item masih kosong (bisa upload .ZIP / pilih galeri lagi)`);
+      if (leftoverCount > 0) parts.push(`${leftoverCount} gambar lebihnya tersimpan di Galeri (Belum Digunakan)`);
+      const prefix = fromZip ? "Ekstrak .ZIP" : (sourceLabel === "gallery" ? "Galeri" : "Upload bulk");
+      const summaryMsg = `${prefix}: ${parts.join(" · ")}.`;
+
+      setProgress(true, summaryMsg, assignCount, assignCount);
+      showToast(summaryMsg);
+    }
+
+    async function applyGallerySelectionToBatch(chosenAssets, targetUid = null) {
+      if (!ensureBulkQueueReadyForMedia()) return;
+      showBulkError("");
+      isBusy = true;
+      if (generateBtn) generateBtn.disabled = true;
+      setProgress(true, `Menyiapkan ${chosenAssets.length} gambar dari Galeri...`, 0, chosenAssets.length);
+
+      try {
+        const res = await fetch(window.__TEBAR_BULK_USE_GALLERY_URL__ || "/api/bulk-posts/use-gallery-images", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Accept: "application/json",
+            "X-CSRF-TOKEN": csrfToken()
+          },
+          body: JSON.stringify({
+            asset_id: manualAssetId || uploadedAssetInfo?.asset_id || null,
+            media_asset_ids: chosenAssets.map((a) => a.id)
+          })
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) {
+          throw new Error(data?.error?.message || data?.message || "Gagal menyiapkan gambar dari galeri.");
+        }
+        if (data.asset_id && !manualAssetId) manualAssetId = data.asset_id;
+        await assignImagesToBatch(data.items || [], {
+          targetUid,
+          fallbackAssetId: data.asset_id,
+          fromZip: false,
+          sourceLabel: "gallery"
+        });
+      } catch (err) {
+        showBulkError(err.message);
+        setProgress(false, "", 0, 0);
+      } finally {
+        isBusy = false;
+        if (generateBtn) generateBtn.disabled = false;
+        renderBatchPreviewTable();
+      }
+    }
+
     manualSingleInput?.addEventListener("change", async () => {
       const file = manualSingleInput.files?.[0];
       const targetUid = pendingSingleUploadUid;
@@ -4904,28 +5510,21 @@
       pendingSingleUploadUid = null;
       if (!file || !targetUid || isBusy) return;
 
-      const item = batchItems.find((x) => x.uid === targetUid);
-      if (!item) return;
-
       showBulkError("");
       isBusy = true;
       if (generateBtn) generateBtn.disabled = true;
-      setProgress(true, `Mengunggah gambar satuan untuk item #${item.index}...`, 0, 1);
+      setProgress(true, `Mengunggah gambar satuan...`, 0, 1);
 
       try {
         const up = await uploadManualImagesFiles([file], "manual_single");
         const first = up.items?.[0];
         if (!first) throw new Error("Tidak ada gambar yang tersimpan.");
-        item.asset_id = up.asset_id;
-        item.manual_file = first.stored_file;
-        setProgress(true, `Menyiapkan caption & rename untuk item #${item.index}...`, 0, 1);
-        await generateSingleItem(item);
-        if (item.status === "error" && item.error) {
-          showBulkError(`Item #${item.index}: ${item.error}`);
-        } else {
-          showToast(`Gambar satuan #${item.index} diupload & direname (${item.filename}).`);
-        }
-        setProgress(true, `Upload satuan item #${item.index} selesai.`, 1, 1);
+        await assignImagesToBatch([first], {
+          targetUid,
+          fallbackAssetId: up.asset_id,
+          fromZip: false,
+          sourceLabel: "upload"
+        });
       } catch (err) {
         showBulkError(err.message);
         setProgress(false, "", 0, 0);
@@ -4939,16 +5538,29 @@
     uploadBulkImagesBtn?.addEventListener("click", () => {
       if (isBusy) return;
       showBulkError("");
-      const accs = getSelectedTargetAccounts();
-      if (accs.length === 0) {
-        showBulkError("Pilih minimal 1 platform dan 1 akun tujuan di Langkah 1 terlebih dahulu.");
-        return;
-      }
-      if (getEffectiveDataRows().length === 0) {
-        showBulkError("Isi minimal 1 baris kata kunci pada tabel Langkah 2.");
-        return;
-      }
+      if (!ensureBulkQueueReadyForMedia()) return;
       manualBulkInput?.click();
+    });
+
+    pickBulkGalleryBtn?.addEventListener("click", () => {
+      if (isBusy || !galleryPickerController) return;
+      showBulkError("");
+      if (!ensureBulkQueueReadyForMedia()) return;
+      const emptySlots = batchItems.filter((it) => it.status !== "published" && !hasAssignedImage(it)).length;
+      galleryPickerController.open({
+        mode: "multiple",
+        defaultUsage: "unused",
+        inUseIds: getBatchInUseMediaAssetIds(),
+        emptySlots,
+        title: "Pilih Gambar dari Galeri (Bulk)",
+        subtitle: emptySlots > 0
+          ? `Pilih gambar dari galeri untuk mengisi ${emptySlots} item yang masih kosong`
+          : "Semua item sudah memiliki gambar (Anda masih bisa memilih per baris lewat tombol Galeri)",
+        onConfirm: async (chosen) => {
+          if (!chosen.length) return;
+          await applyGallerySelectionToBatch(chosen, null);
+        }
+      });
     });
 
     manualBulkInput?.addEventListener("change", async () => {
@@ -4965,36 +5577,27 @@
       if (generateBtn) generateBtn.disabled = true;
 
       try {
-        if (batchItems.length === 0) {
-          batchItems = buildPlannedAssignments();
-          expandedRows.clear();
-          renderBatchPreviewTable();
-        }
+        if (!ensureBulkQueueReadyForMedia()) return;
 
-        setProgress(true, `Mengunggah ${chosenFiles.length} gambar untuk disebar ke ${batchItems.length} antrean...`, 0, batchItems.length);
-        const up = await uploadManualImagesFiles(chosenFiles, chosenFiles.length > 1 ? "manual_bulk" : "manual_single");
+        const hasZipFile = chosenFiles.some((f) => f.name.toLowerCase().endsWith(".zip") || f.type === "application/zip" || f.type === "application/x-zip-compressed");
+        setProgress(
+          true,
+          hasZipFile
+            ? `Mengunggah & mengekstrak ${chosenFiles.length} file .ZIP (semua gambar disimpan ke Galeri)...`
+            : `Mengunggah ${chosenFiles.length} gambar (semua gambar disimpan ke Galeri)...`,
+          0,
+          batchItems.length
+        );
+        const up = await uploadManualImagesFiles(chosenFiles, (chosenFiles.length > 1 || hasZipFile) ? "manual_bulk" : "manual_single");
         const uploadedList = Array.isArray(up.items) ? [...up.items] : [];
         if (uploadedList.length === 0) throw new Error("Tidak ada gambar yang berhasil diupload.");
 
-        // Shuffle pool cleanly so bulk images are spread freely and evenly across all queue items
-        const shuffled = [...uploadedList];
-        for (let k = shuffled.length - 1; k > 0; k--) {
-          const j = Math.floor(Math.random() * (k + 1));
-          [shuffled[k], shuffled[j]] = [shuffled[j], shuffled[k]];
-        }
-
-        const queue = batchItems.filter((it) => it.status !== "published");
-        for (let i = 0; i < queue.length; i++) {
-          const picked = shuffled[i % shuffled.length];
-          queue[i].asset_id = up.asset_id;
-          queue[i].manual_file = picked.stored_file;
-          setProgress(true, `Menyebar gambar & rename ${i + 1} dari ${queue.length}...`, i, queue.length);
-          await generateSingleItem(queue[i]);
-          renderBatchPreviewTable();
-        }
-
-        setProgress(true, `Upload bulk selesai (${uploadedList.length} gambar disebar ke ${queue.length} item).`, queue.length, queue.length);
-        showToast(`${uploadedList.length} gambar disebar bebas & direname otomatis.`);
+        await assignImagesToBatch(uploadedList, {
+          targetUid: null,
+          fallbackAssetId: up.asset_id,
+          fromZip: Boolean(up.from_zip),
+          sourceLabel: "upload"
+        });
       } catch (err) {
         showBulkError(err.message);
         setProgress(false, "", 0, 0);
@@ -5067,6 +5670,68 @@
       }
     });
 
+    function promptPastScheduleReschedule(pastItems, singleItem = null) {
+      return new Promise((resolve) => {
+        const modal = document.getElementById("bulk-past-schedule-modal");
+        const msgEl = document.getElementById("bulk-past-sched-message");
+        const previewEl = document.getElementById("bulk-past-sched-preview");
+        const closeBtn = document.getElementById("btn-close-past-sched");
+        const cancelBtn = document.getElementById("btn-past-sched-cancel");
+        const adjustBtn = document.getElementById("btn-past-sched-adjust-only");
+        const startNowBtn = document.getElementById("btn-past-sched-start-now");
+
+        const suggestedStartIso = formatWibDatetimeLocal(Date.now() + 2 * 60000);
+        if (!modal) {
+          resolve({ action: "start_now", startIso: suggestedStartIso });
+          return;
+        }
+
+        const nowWibStr = formatWibDatetimeLocal(Date.now()).replace("T", " ");
+        const earliestPast = pastItems
+          .map((it) => it.scheduled_at)
+          .filter(Boolean)
+          .sort()[0] || "";
+        const { minVal, maxVal, unit } = getIntervalRangeConfig();
+        const unitLabel = unit === "minutes" ? "menit" : "jam";
+        const intervalDesc = maxVal > minVal
+          ? `interval acak antara ${minVal}–${maxVal} ${unitLabel}`
+          : `interval tetap ${minVal} ${unitLabel}`;
+
+        if (msgEl) {
+          msgEl.innerHTML = singleItem
+            ? `Jadwal untuk item <strong>#${singleItem.index}</strong> (<code>${escapeHtml((singleItem.scheduled_at || "").replace("T", " "))} WIB</code>) sudah melewati waktu sekarang (<code>${escapeHtml(nowWibStr)} WIB</code>).`
+            : `Ditemukan <strong>${pastItems.length} jadwal</strong> yang sudah terlewat (mulai <code>${escapeHtml(earliestPast.replace("T", " "))} WIB</code>, sedangkan sekarang <code>${escapeHtml(nowWibStr)} WIB</code>).`;
+        }
+        if (previewEl) {
+          previewEl.innerHTML = singleItem
+            ? `Apakah Anda ingin mulai menjadwalkan item ini dari sekarang (<strong>${escapeHtml(suggestedStartIso.replace("T", " "))} WIB</strong>)?`
+            : `Apakah Anda ingin menghitung ulang jadwal agar dimulai dari sekarang (<strong>${escapeHtml(suggestedStartIso.replace("T", " "))} WIB</strong>) dengan ${escapeHtml(intervalDesc)}?`;
+        }
+
+        const finish = (action) => {
+          modal.classList.remove("open");
+          closeBtn?.removeEventListener("click", onCancel);
+          cancelBtn?.removeEventListener("click", onCancel);
+          adjustBtn?.removeEventListener("click", onAdjust);
+          startNowBtn?.removeEventListener("click", onStartNow);
+          modal.removeEventListener("click", onBackdrop);
+          resolve({ action, startIso: suggestedStartIso });
+        };
+
+        const onCancel = () => finish("cancel");
+        const onAdjust = () => finish("adjust_only");
+        const onStartNow = () => finish("start_now");
+        const onBackdrop = (e) => { if (e.target === modal) finish("cancel"); };
+
+        closeBtn?.addEventListener("click", onCancel);
+        cancelBtn?.addEventListener("click", onCancel);
+        adjustBtn?.addEventListener("click", onAdjust);
+        startNowBtn?.addEventListener("click", onStartNow);
+        modal.addEventListener("click", onBackdrop);
+        modal.classList.add("open");
+      });
+    }
+
     publishAllBtn?.addEventListener("click", async () => {
       if (isBusy) return;
       showBulkError("");
@@ -5074,6 +5739,17 @@
       if (readyItems.length === 0) {
         showBulkError("Belum ada item berstatus Siap untuk dijadwalkan.");
         return;
+      }
+
+      const pastItems = readyItems.filter((it) => isPastSchedule(it.scheduled_at));
+      if (pastItems.length > 0) {
+        const choice = await promptPastScheduleReschedule(pastItems, null);
+        if (choice.action === "cancel") return;
+        rescheduleBatchItemsFrom(choice.startIso);
+        if (choice.action === "adjust_only") {
+          showToast(`Semua jadwal diperbarui mulai dari ${choice.startIso.replace("T", " ")} WIB.`);
+          return;
+        }
       }
 
       isBusy = true;
@@ -5190,6 +5866,9 @@
       setVal("bulk-banner-pos", p.banner_position ?? "bottom");
       if (startAtEl && p.start_at) startAtEl.value = String(p.start_at);
       if (intervalValEl && p.interval_val) intervalValEl.value = String(p.interval_val);
+      if (intervalMaxEl) {
+        intervalMaxEl.value = String(p.interval_max || p.interval_val || intervalValEl?.value || "1");
+      }
       if (intervalUnitEl && p.interval_unit) intervalUnitEl.value = String(p.interval_unit);
       if (scheduleScopeEl && p.schedule_scope) scheduleScopeEl.value = String(p.schedule_scope);
 
@@ -5282,6 +5961,7 @@
           manual_asset_id: manualAssetId,
           start_at: startAtEl?.value || "",
           interval_val: intervalValEl?.value || "1",
+          interval_max: intervalMaxEl?.value || intervalValEl?.value || "1",
           interval_unit: intervalUnitEl?.value || "hours",
           schedule_scope: scheduleScopeEl?.value || "per_platform",
           batch_items: itemsToSave
@@ -5343,6 +6023,7 @@
   window.TebarApp = { showToast };
 
   document.addEventListener("DOMContentLoaded", () => {
+    galleryPickerController = initGalleryPickerModal();
     initSidebarToggle();
     initWorkspaceUI();
     initConfigModal();
