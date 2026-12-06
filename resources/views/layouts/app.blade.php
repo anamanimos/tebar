@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="csrf-token" content="{{ csrf_token() }}" />
+  <title>@yield('title', 'TEBAR — Manajemen Akun')</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Schibsted+Grotesk:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="{{ asset('assets/css/theme.css') }}?v={{ filemtime(public_path('assets/css/theme.css')) }}" />
+</head>
+<body>
+  @php
+    $accountsList = $payload['accounts'] ?? [];
+    $totalCount = count($accountsList);
+    $sourceMode = $payload['source'] ?? 'unconfigured';
+    $liveLabel = $sourceMode === 'live'
+        ? 'Live API · '.$payload['fetched_at']
+        : ($sourceMode === 'live_error' ? 'API Error · '.$payload['fetched_at'] : ($sourceMode === 'local' ? 'Workspace Lokal' : 'API Belum Terhubung'));
+    $wsList = $workspaceContext['workspaces'] ?? [];
+    $wsActiveId = $workspaceContext['active_id'] ?? '';
+    $wsActiveName = $workspaceContext['active_name'] ?? 'Workspace Utama';
+    $wsActiveInitial = $workspaceContext['active_initial'] ?? 'TB';
+  @endphp
+
+  <div class="app-shell" id="app-shell">
+    <!-- Desktop Left Sidebar with Workspace Switcher matching screenshot -->
+    <aside class="app-sidebar" aria-label="Sidebar TEBAR">
+      <div class="workspace-switcher-wrap">
+        <button
+          type="button"
+          class="workspace-switcher-btn"
+          id="btn-workspace-switcher"
+          aria-haspopup="menu"
+          aria-expanded="false"
+        >
+          <span class="workspace-switcher-icon">{{ $wsActiveInitial }}</span>
+          <span class="workspace-switcher-meta">
+            <span class="workspace-switcher-name" style="display:block;">{{ $wsActiveName }}</span>
+            <span class="workspace-switcher-sub" style="display:block;">Workspace</span>
+          </span>
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="color:var(--muted-text);flex-shrink:0;"><path d="m7 15 5 5 5-5"/><path d="m7 9 5-5 5 5"/></svg>
+        </button>
+      </div>
+
+      <nav class="sidebar-nav">
+        <div>
+          <div class="sidebar-group-label">Pemantauan</div>
+          <div class="sidebar-group-items">
+            <a href="{{ route('home') }}" class="sidebar-link {{ $activeNav === 'home' ? 'active' : '' }}">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/></svg>
+              <span>Beranda</span>
+              @if ($activeNav === 'home')
+                <span class="sidebar-link-arrow">&rarr;</span>
+              @endif
+            </a>
+            <a href="{{ route('akun.index') }}/" class="sidebar-link {{ $activeNav === 'akun' ? 'active' : '' }}">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+              <span>Akun</span>
+              @if ($activeNav === 'akun')
+                <span class="sidebar-link-arrow">&rarr;</span>
+              @elseif ($totalCount > 0 && !in_array($activeNav, ['posts', 'workspace'], true))
+                <span class="sidebar-link-badge" data-total-accounts>{{ $totalCount }}</span>
+              @endif
+            </a>
+            <a href="{{ route('posts.index') }}/" class="sidebar-link {{ $activeNav === 'posts' ? 'active' : '' }}">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
+              <span>Posts</span>
+              @if ($activeNav === 'posts')
+                <span class="sidebar-link-arrow">&rarr;</span>
+              @endif
+            </a>
+            <a href="{{ route('gallery.index') }}" class="sidebar-link {{ $activeNav === 'gallery' ? 'active' : '' }}">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+              <span>Galeri</span>
+              @if ($activeNav === 'gallery')
+                <span class="sidebar-link-arrow">&rarr;</span>
+              @endif
+            </a>
+            <a href="{{ route('settings.index') }}" class="sidebar-link {{ $activeNav === 'settings' ? 'active' : '' }}">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+              <span>Pengaturan</span>
+              @if ($activeNav === 'settings')
+                <span class="sidebar-link-arrow">&rarr;</span>
+              @endif
+            </a>
+          </div>
+        </div>
+      </nav>
+
+      <button type="button" class="sidebar-ai-card" data-open-api-modal>
+        <div class="sidebar-ai-icon">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z"/></svg>
+        </div>
+        <div style="flex:1;min-width:0;">
+          <div class="sidebar-ai-title">Tebar API Key</div>
+          <div class="sidebar-ai-sub">{{ ($payload['has_api_key'] ?? false) ? 'Terhubung ke v1' : 'Belum dikonfigurasi' }}</div>
+        </div>
+        <span style="color:var(--subtle-text);font-size:13px;">&#8599;</span>
+      </button>
+
+      <div class="sidebar-footer">
+        <div class="sidebar-user-avatar">A</div>
+        <div class="sidebar-user-meta">
+          <div class="sidebar-user-name">Admin Tebar</div>
+          <div class="sidebar-user-role">Laravel {{ app()->version() }}</div>
+        </div>
+        <a href="{{ $activeNav === 'akun' ? route('home') : route('akun.index').'/' }}" class="btn-icon" style="width:28px;height:28px;border:none;" title="Pindah halaman">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+        </a>
+      </div>
+    </aside>
+
+    <!-- Workspace Switcher Popover (Exact match to attached screenshot) -->
+    <div class="workspace-popover" id="workspace-popover" role="menu" aria-label="Pilih Workspace">
+      <div class="workspace-popover-head">Workspace</div>
+      <div class="workspace-popover-list">
+        @forelse ($wsList as $ws)
+          <form method="POST" action="{{ route('workspace.switch') }}">
+            @csrf
+            <input type="hidden" name="profile_id" value="{{ $ws['id'] }}" />
+            <input type="hidden" name="workspace_name" value="{{ $ws['name'] }}" />
+            <button type="submit" class="workspace-popover-item {{ $wsActiveId === $ws['id'] ? 'active' : '' }}" role="menuitem">
+              <span class="workspace-popover-initial">{{ $ws['initial'] }}</span>
+              <span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">{{ $ws['name'] }}</span>
+              @if ($wsActiveId === $ws['id'])
+                <span class="workspace-popover-active-tag">Aktif</span>
+              @endif
+            </button>
+          </form>
+        @empty
+          <div style="padding:8px 10px;font-size:12.5px;color:var(--muted-text);">Belum ada workspace</div>
+        @endforelse
+      </div>
+
+      <div class="workspace-popover-divider"></div>
+
+      <button type="button" class="workspace-popover-action" id="btn-popover-create-ws" role="menuitem">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+        <span>Buat workspace</span>
+      </button>
+      <a href="{{ route('workspace.index') }}/" class="workspace-popover-action" role="menuitem">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+        <span>Kelola workspace</span>
+      </a>
+      <a href="{{ route('workspace.index') }}/#anggota" class="workspace-popover-action" role="menuitem">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+        <span>Kelola anggota</span>
+      </a>
+    </div>
+
+    <!-- Workspace Column -->
+    <div class="app-workspace">
+      <header class="desktop-topbar" role="banner">
+        <div class="topbar-left">
+          <button type="button" class="sidebar-toggle-btn" id="btn-toggle-sidebar" title="Tutup/buka sidebar">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="9" y1="3" x2="9" y2="21"/></svg>
+          </button>
+          <div class="desktop-breadcrumb">
+            @yield('breadcrumb')
+          </div>
+        </div>
+
+        <div class="topbar-right">
+          <span class="live-pill">
+            <span class="dot" style="{{ $sourceMode === 'live_error' ? 'background:#ef4444;' : ($sourceMode === 'unconfigured' ? 'background:#f59e0b;' : '') }}"></span>
+            <span id="topbar-live-text">{{ $liveLabel }}</span>
+          </span>
+          <a href="{{ route('workspace.index') }}/" class="btn-icon" title="Kelola Workspace">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18"/><path d="M9 10v10"/></svg>
+          </a>
+          <button type="button" class="topbar-ai-btn" data-open-api-modal>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z"/></svg>
+            <span>{{ ($payload['has_api_key'] ?? false) ? 'API Terkonfigurasi' : 'Set API Key' }}</span>
+          </button>
+        </div>
+      </header>
+
+      @yield('mobile-header')
+
+      <main class="app-main">
+        <div class="page-container">
+          @yield('content')
+        </div>
+      </main>
+    </div>
+
+    <!-- Mobile Floating Bottom Pill Tabbar (< 1280px) -->
+    <div class="tb-wrapper">
+      <nav class="tb" aria-label="Navigasi utama">
+        <a href="{{ route('home') }}" class="tb-tab {{ $activeNav === 'home' ? 'active' : '' }}">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/></svg>
+          <span>Beranda</span>
+        </a>
+        <a href="{{ route('akun.index') }}/" class="tb-tab {{ $activeNav === 'akun' ? 'active' : '' }}">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+          <span>Akun</span>
+        </a>
+        <a href="{{ route('posts.index') }}/" class="tb-tab {{ $activeNav === 'posts' ? 'active' : '' }}">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
+          <span>Posts</span>
+        </a>
+        <a href="{{ route('workspace.index') }}/" class="tb-tab {{ $activeNav === 'workspace' ? 'active' : '' }}">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18"/><path d="M9 10v10"/></svg>
+          <span>Workspace</span>
+        </a>
+        <a href="{{ $activeNav === 'posts' ? route('posts.export') : route('akun.export') }}" class="tb-tab">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/></svg>
+          <span>Ekspor</span>
+        </a>
+      </nav>
+    </div>
+
+    <button type="button" class="fab-ai" aria-label="Konfigurasi API Tebar" data-open-api-modal>
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z"/></svg>
+    </button>
+
+    <!-- Modal Buat Workspace Baru -->
+    <div class="modal-backdrop" id="create-workspace-modal" role="dialog" aria-modal="true" aria-labelledby="ws-modal-title">
+      <div class="modal-card">
+        <div class="modal-head">
+          <h3 id="ws-modal-title">Buat Workspace Baru</h3>
+          <button type="button" class="btn-icon" style="width:30px;height:30px;" id="btn-close-ws-modal" aria-label="Tutup">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          </button>
+        </div>
+        <form method="POST" action="{{ route('workspace.store') }}">
+          @csrf
+          <div class="modal-body">
+            <div class="field-group">
+              <label for="input-ws-name">Nama Workspace</label>
+              <input type="text" id="input-ws-name" name="name" class="field-control" placeholder="Contoh: Kipallakes atau Seragam Malang" required maxlength="100" />
+            </div>
+            <div class="field-group">
+              <label for="input-ws-external">External ID (opsional)</label>
+              <input type="text" id="input-ws-external" name="external_id" class="field-control" placeholder="ID klien di sistem Anda (opsional)" maxlength="128" />
+            </div>
+          </div>
+          <div class="modal-foot">
+            <button type="button" class="btn-secondary" id="btn-cancel-ws-modal">Batal</button>
+            <button type="submit" class="btn-primary">Buat Workspace</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <!-- Modal Konfigurasi Tebar API Key -->
+    <div class="modal-backdrop" id="api-config-modal" role="dialog" aria-modal="true" aria-labelledby="api-modal-title">
+      <div class="modal-card">
+        <div class="modal-head">
+          <h3 id="api-modal-title">Konfigurasi Tebar REST API</h3>
+          <button type="button" class="btn-icon" style="width:30px;height:30px;" id="btn-close-modal" aria-label="Tutup">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          </button>
+        </div>
+        <form method="POST" action="{{ route('api.tebar-config') }}">
+          @csrf
+          <div class="modal-body">
+            <p style="margin:0;font-size:12.5px;color:var(--muted-text);line-height:1.45;">
+              Mengambil data live dari <code style="font-family:var(--font-mono);font-size:11.5px;">GET {{ $payload['endpoint'] ?? 'https://api.tebar.app/v1' }}</code> menggunakan header <code style="font-family:var(--font-mono);font-size:11.5px;">Authorization: Bearer tb_live_...</code>. Disimpan permanen ke <a href="{{ route('settings.index') }}" style="color:var(--primary);text-decoration:underline;">Pengaturan</a>.
+            </p>
+            <div class="field-group">
+              <label for="input-api-key">Tebar API Key (read/write scope)</label>
+              <input type="password" id="input-api-key" name="api_key" class="field-control" placeholder="{{ ($payload['has_api_key'] ?? false) ? 'Tersimpan di Pengaturan — isi untuk mengganti' : 'tb_live_...' }}" required />
+            </div>
+            <div class="field-group">
+              <label for="input-profile-id">Header Tebar-Profile (opsional)</label>
+              <input type="text" id="input-profile-id" name="profile_id" class="field-control" value="{{ old('profile_id', $payload['profile_id'] ?? $wsActiveId) }}" placeholder="ID atau external_id workspace (kosongkan jika semua)" />
+            </div>
+          </div>
+          <div class="modal-foot" style="justify-content:space-between;">
+            <button type="submit" name="clear" value="1" formnovalidate class="btn-secondary">Hapus API Key</button>
+            <div style="display:flex;gap:8px;">
+              <button type="button" class="btn-secondary" id="btn-cancel-modal">Batal</button>
+              <button type="submit" class="btn-primary">Simpan &amp; Muat Live</button>
+            </div>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <div class="toast" id="app-toast" role="status" aria-live="polite"></div>
+  </div>
+
+  <script>
+    window.__TEBAR_DATA__ = @json($payload);
+    window.__TEBAR_API_PROXY__ = @json(route('api.accounts'));
+    window.__TEBAR_INITIAL_STATUS__ = @json($initialStatus ?? 'all');
+    window.__TEBAR_FLASH__ = @json(session('toast'));
+  </script>
+  <script src="{{ asset('assets/js/app.js') }}?v={{ filemtime(public_path('assets/js/app.js')) }}"></script>
+</body>
+</html>

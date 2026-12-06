@@ -1,0 +1,279 @@
+@extends('layouts.app')
+
+@section('title', 'Daftar Posts — TEBAR')
+
+@section('breadcrumb')
+  <a href="{{ route('home') }}">Beranda</a>
+  <span class="sep">&rsaquo;</span>
+  <span class="current">Posts</span>
+@endsection
+
+@section('mobile-header')
+  @php
+    $posts = $payload['posts'] ?? [];
+    $publishedCount = count(array_filter($posts, fn ($p) => $p['status'] === 'published'));
+  @endphp
+  <header class="mobile-header">
+    <div>
+      <h1 style="margin:0;font-size:20px;font-weight:700;letter-spacing:-0.5px;color:var(--foreground);">Posts</h1>
+      <div style="display:flex;align-items:center;gap:6px;margin-top:4px;">
+        <span class="badge-type">/v1/posts</span>
+        <span class="badge-status connected">
+          <span class="dot"></span>
+          <span id="mobile-posts-published">{{ $publishedCount }} terbit</span>
+        </span>
+      </div>
+    </div>
+    <div style="display:flex;align-items:center;gap:8px;">
+      <a href="{{ route('posts.bulk') }}" class="btn-secondary" style="height:32px;padding:0 11px;font-size:12px;">
+        <span>Bulk Post</span>
+      </a>
+      <a href="{{ route('posts.create') }}" class="btn-primary">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+        <span>Buat Post</span>
+      </a>
+    </div>
+  </header>
+@endsection
+
+@section('content')
+  @php
+    $posts = $payload['posts'] ?? [];
+    $total = count($posts);
+    $publishedCount = count(array_filter($posts, fn ($p) => $p['status'] === 'published'));
+  @endphp
+
+  <!-- Section Header promoted to replace duplicate page title + action buttons -->
+  <div class="section-header-bar">
+    <div class="section-heading-group">
+      <div class="section-icon-tile">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
+      </div>
+      <div>
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          <h1 class="section-title" style="font-size:18px;">Daftar Post</h1>
+          <span class="badge-type" id="posts-count-pill">{{ $total }} post</span>
+        </div>
+        <p class="section-sub" id="posts-summary">Menampilkan {{ $total }} dari {{ $total }} post &middot; Sumber: {{ $payload['endpoint'] }}</p>
+      </div>
+    </div>
+
+    <div style="display:flex;align-items:center;gap:10px;">
+      <span style="display:inline-flex;align-items:center;gap:6px;font-size:12.5px;font-weight:600;color:var(--success-text);">
+        <span style="width:7px;height:7px;border-radius:9999px;background:var(--success-dot);"></span>
+        <span id="posts-ratio-text">{{ $publishedCount }}/{{ $total }} publish</span>
+      </span>
+      <a href="{{ route('posts.export') }}" class="btn-secondary" style="height:32px;padding:0 11px;font-size:12px;">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+        <span>CSV</span>
+      </a>
+      <button type="button" class="btn-secondary" id="btn-posts-local-drafts" style="height:32px;padding:0 11px;font-size:12px;">
+        <span>Draft Lokal (<span id="posts-local-drafts-count">{{ $localDraftsCount ?? 0 }}</span>)</span>
+      </button>
+      <a href="{{ route('posts.bulk') }}" class="btn-secondary" id="btn-open-bulk-post" style="height:32px;padding:0 12px;font-size:12.5px;">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
+        <span>Bulk Post</span>
+      </a>
+      <a href="{{ route('posts.create') }}" class="btn-primary" id="btn-open-create-post" style="height:32px;padding:0 13px;font-size:12.5px;">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+        <span>Buat Post</span>
+      </a>
+    </div>
+  </div>
+
+  @if ($payload['source'] === 'live_error' && $payload['error'])
+    <div class="api-notice is-error" role="alert">
+      <div class="api-notice-left">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+        <span>
+          <strong>Gagal memuat dari <code>{{ $payload['endpoint'] }}</code></strong> —
+          <code>{{ $payload['error']['code'] }}</code>: {{ $payload['error']['message'] }}
+        </span>
+      </div>
+      <button type="button" class="btn-secondary" style="height:30px;font-size:12px;" data-open-api-modal>Perbarui API Key</button>
+    </div>
+  @elseif ($payload['source'] === 'unconfigured')
+    <div class="api-notice">
+      <div class="api-notice-left">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
+        <span>
+          Belum ada <code>TEBAR_API_KEY</code>. Isi di file <code>.env</code> atau klik <strong>Set API Key</strong> untuk mengambil post dari <code>GET {{ $payload['endpoint'] }}</code>.
+        </span>
+      </div>
+      <button type="button" class="btn-secondary" style="height:30px;font-size:12px;" data-open-api-modal>Set API Key</button>
+    </div>
+  @endif
+
+  <!-- Standard Filter Bar & Multiselect Modal -->
+  @include('partials.filter-toolbar', [
+    'searchId' => 'search-posts',
+    'searchPlaceholder' => 'Cari isi post atau akun...',
+    'modalTitle' => 'Filter Daftar Post',
+  ])
+
+  <!-- Posts Table Card -->
+  <section class="card">
+    <div class="table-wrap">
+      <table class="hidro-table" id="posts-table" @if($total === 0) style="display:none;" @endif>
+        <thead>
+          <tr>
+            <th class="sortable" data-post-sort="display_name">
+              <span class="th-inner">
+                <span>Akun</span>
+                <span class="sort-indicator" data-post-sort-icon="display_name">&#8597;</span>
+              </span>
+            </th>
+            <th class="sortable" data-post-sort="content">
+              <span class="th-inner">
+                <span>Post</span>
+                <span class="sort-indicator" data-post-sort-icon="content">&#8597;</span>
+              </span>
+            </th>
+            <th class="sortable" data-post-sort="status">
+              <span class="th-inner">
+                <span>Status</span>
+                <span class="sort-indicator" data-post-sort-icon="status">&#8597;</span>
+              </span>
+            </th>
+            <th class="sortable" data-post-sort="scheduled_ts">
+              <span class="th-inner">
+                <span>Jadwal Terbit</span>
+                <span class="sort-indicator" data-post-sort-icon="scheduled_ts">&#8597;</span>
+              </span>
+            </th>
+            <th class="col-actions" aria-label="Aksi"></th>
+          </tr>
+        </thead>
+        <tbody id="posts-tbody">
+          @foreach ($posts as $post)
+            <tr>
+              <td>
+                <div class="akun-cell">
+                  <div class="akun-avatar-wrap">
+                    <div class="akun-avatar">
+                      <img src="{{ $post['avatar_url'] }}" alt="Avatar {{ $post['display_name'] }}" onerror="this.onerror=null;this.src='{{ $post['fallback_avatar'] }}';" />
+                    </div>
+                    <span class="avatar-platform-badge {{ $post['platform_css'] }}" data-platform-icon="{{ $post['platform'] }}" title="{{ $post['platform_label'] }}"></span>
+                  </div>
+                  <div class="akun-info">
+                    <span class="akun-name">{{ $post['display_name'] }}</span>
+                    <span class="akun-username">{{ $post['username'] }}</span>
+                  </div>
+                </div>
+              </td>
+              <td>
+                <div class="post-cell">
+                  @if ($post['thumb_url'])
+                    <img class="post-thumb" src="{{ $post['thumb_url'] }}" alt="Media post" />
+                  @endif
+                  <div class="post-body-col">
+                    <span class="post-excerpt">{{ $post['content'] !== '' ? $post['content'] : '(Tanpa teks)' }}</span>
+                    <div class="post-meta-row">
+                      <span class="post-type-chip">{{ $post['type_label'] }}</span>
+                    </div>
+                  </div>
+                </div>
+              </td>
+              <td>
+                <span class="badge-status {{ $post['badge_class'] }}">
+                  <span class="dot"></span>
+                  <span>{{ $post['status_label'] }}</span>
+                </span>
+              </td>
+              <td>
+                <div class="connected-date">{{ $post['scheduled_at_formatted'] }}</div>
+                <div class="connected-ago">{{ $post['scheduled_at_relative'] }}</div>
+              </td>
+              <td class="col-actions">
+                <button
+                  type="button"
+                  class="action-dropdown-trigger"
+                  data-action-trigger="{{ $post['id'] }}"
+                  aria-haspopup="menu"
+                  aria-expanded="false"
+                  aria-label="Menu aksi"
+                >
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></svg>
+                </button>
+              </td>
+            </tr>
+          @endforeach
+        </tbody>
+      </table>
+
+      <div class="empty-state" id="posts-empty" @if($total > 0) hidden @endif>
+        <strong>{{ $payload['source'] === 'unconfigured' ? 'Belum ada koneksi Tebar API' : ($payload['source'] === 'live_error' ? 'Gagal memuat data post' : 'Tidak ada post ditemukan') }}</strong>
+        <span>
+          @if ($payload['source'] === 'unconfigured')
+            Klik tombol <strong>Hubungkan API Key</strong> atau isi <code>TEBAR_API_KEY</code> di <code>.env</code> untuk memuat daftar post dari <code>GET {{ $payload['endpoint'] }}</code>.
+          @else
+            Tidak ada post yang cocok dengan filter atau belum ada post tersimpan.
+          @endif
+        </span>
+      </div>
+    </div>
+
+    <div class="table-footer">
+      <span id="posts-footer-count">{{ $total }} dari {{ $total }} post ditampilkan</span>
+      <span class="font-mono" id="posts-updated-label">Diperbarui {{ $payload['fetched_at'] }}</span>
+    </div>
+  </section>
+
+  <!-- Shared Floating Row Action Dropdown Menu -->
+  <div class="action-dropdown-menu" id="row-action-menu" role="menu"></div>
+
+  <!-- Modal Edit / Duplikat Post -->
+  <div class="modal-backdrop" id="post-action-modal" role="dialog" aria-modal="true" aria-labelledby="post-modal-title">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3 id="post-modal-title">Edit Post</h3>
+        <button type="button" class="btn-icon" style="width:30px;height:30px;" id="btn-close-post-modal" aria-label="Tutup">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <form id="post-action-form">
+        <input type="hidden" id="post-modal-mode" value="edit" />
+        <input type="hidden" id="post-modal-id" value="" />
+        <div class="modal-body">
+          <div class="field-group">
+            <label for="post-modal-content">Isi Post / Caption</label>
+            <textarea id="post-modal-content" class="field-control textarea-control" placeholder="Tulis konten post..."></textarea>
+          </div>
+          <div class="field-group">
+            <label for="post-modal-schedule">Jadwal Terbit (WIB, kosongkan untuk draft/langsung)</label>
+            <input type="datetime-local" id="post-modal-schedule" class="field-control" />
+          </div>
+        </div>
+        <div class="modal-foot">
+          <button type="button" class="btn-secondary" id="btn-cancel-post-modal">Batal</button>
+          <button type="submit" class="btn-primary" id="post-modal-submit">Simpan Perubahan</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal Draft Lokal (Satuan & Bulk) -->
+  <div class="modal-backdrop" id="posts-local-drafts-modal" role="dialog" aria-modal="true" aria-labelledby="posts-drafts-modal-title">
+    <div class="modal-card" style="max-width:640px;">
+      <div class="modal-head">
+        <h3 id="posts-drafts-modal-title">Draft Lokal Tersimpan</h3>
+        <button type="button" class="btn-icon" style="width:30px;height:30px;" id="btn-close-posts-drafts" aria-label="Tutup">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <div class="modal-body" id="posts-local-drafts-list" style="max-height:420px;overflow-y:auto;gap:10px;">
+        <div style="font-size:12.5px;color:var(--muted-text);">Memuat daftar draft lokal...</div>
+      </div>
+      <div class="modal-foot">
+        <button type="button" class="btn-secondary" id="btn-cancel-posts-drafts">Tutup</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    window.__TEBAR_POSTS_API__ = @json(route('api.posts'));
+    window.__TEBAR_POST_UPDATE_BASE__ = @json(url('/api/posts'));
+    window.__TEBAR_POST_DUPLICATE_URL__ = @json(route('api.posts.duplicate'));
+    window.__TEBAR_DRAFTS_API__ = @json(route('api.drafts.index'));
+  </script>
+@endsection

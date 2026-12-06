@@ -1,0 +1,503 @@
+<?php
+
+namespace Tests\Feature;
+
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Storage;
+use Tests\TestCase;
+use ZipArchive;
+
+class TebarBulkPostTest extends TestCase
+{
+    protected function setUp(): void
+    {
+        parent::setUp();
+        Cache::flush();
+        Storage::fake('local');
+    }
+
+    public function test_posts_page_has_bulk_button_and_bulk_page_renders(): void
+    {
+        config(['services.tebar.api_key' => null]);
+
+        $this->get('/posts')
+            ->assertOk()
+            ->assertSee('Bulk Post')
+            ->assertSee('/posts/bulk');
+
+        $this->get('/posts/bulk')
+            ->assertOk()
+            ->assertSee('Bulk Post Generator')
+            ->assertSee('id="bulk-wizard-hud"', false)
+            ->assertSee('id="hud-total-contents"', false)
+            ->assertSee('data-bulk-step-btn="1"', false)
+            ->assertSee('data-bulk-step-panel="1"', false)
+            ->assertSee('id="bulk-wizard-footer"', false)
+            ->assertSee('Generator Caption, Judul + Artikel')
+            ->assertSee('Estimasi Total Konten Terjadwal')
+            ->assertSee('Opsi A')
+            ->assertSee('Opsi B')
+            ->assertSee('Format Nama File')
+            ->assertSee('Gambar akan digenerate')
+            ->assertSee('4. Penjadwalan Bertahap')
+            ->assertSee('Pengaturan API &amp; AI', false)
+            ->assertSee('id="btn-bulk-prepare"', false)
+            ->assertSee('id="btn-bulk-upload-images"', false)
+            ->assertSee('Upload Gambar Bulk')
+            ->assertSee('id="bulk-platform-image-mode"', false)
+            ->assertSee('Beda platform gambar sama')
+            ->assertSee('Beda platform beda gambar')
+            ->assertSee('id="btn-bulk-generate"', false)
+            ->assertSee('Generate Semua');
+    }
+
+    public function test_excel_and_csv_parser_endpoints_extract_columns_and_rows(): void
+    {
+        $csvContent = "Kata Kunci;Kota;Info WA\nJersey Futsal;Malang;081234567890\nSeragam Kantor;Surabaya;081234567890\n";
+        $csvFile = UploadedFile::fake()->createWithContent('keywords.csv', $csvContent);
+
+        $this->postJson('/api/bulk-posts/parse-excel', ['file' => $csvFile])
+            ->assertOk()
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('columns_count', 3)
+            ->assertJsonPath('total_rows', 3)
+            ->assertJsonPath('raw_rows.1.0', 'Jersey Futsal')
+            ->assertJsonPath('raw_rows.2.1', 'Surabaya');
+
+        // Build a minimal real .xlsx archive with ZipArchive to verify native XLSX parsing
+        $xlsxTemp = tempnam(sys_get_temp_dir(), 'xlsx_test_').'.xlsx';
+        $zip = new ZipArchive();
+        $zip->open($xlsxTemp, ZipArchive::CREATE | ZipArchive::OVERWRITE);
+        $zip->addFromString('xl/sharedStrings.xml', '<?xml version="1.0" encoding="UTF-8"?><sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><si><t>Keyword</t></si><si><t>Kota</t></si><si><t>Kaos Polo</t></si><si><t>Bandung</t></si></sst>');
+        $zip->addFromString('xl/worksheets/sheet1.xml', '<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData><row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1" t="s"><v>1</v></c></row><row r="2"><c r="A2" t="s"><v>2</v></c><c r="B2" t="s"><v>3</v></c></row></sheetData></worksheet>');
+        $zip->close();
+
+        $xlsxUpload = new UploadedFile($xlsxTemp, 'data.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', null, true);
+
+        $this->postJson('/api/bulk-posts/parse-excel', ['file' => $xlsxUpload])
+            ->assertOk()
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('columns_count', 2)
+            ->assertJsonPath('total_rows', 2)
+            ->assertJsonPath('raw_rows.0.0', 'Keyword')
+            ->assertJsonPath('raw_rows.1.0', 'Kaos Polo')
+            ->assertJsonPath('raw_rows.1.1', 'Bandung');
+
+        @unlink($xlsxTemp);
+
+        // Verify plain .txt single-column line-by-line import keeps commas inside a keyword line
+        $txtFile = UploadedFile::fake()->createWithContent('list.txt', "Jersey Futsal, Paket Hemat\nKaos Event\n");
+        $this->postJson('/api/bulk-posts/parse-excel', ['file' => $txtFile])
+            ->assertOk()
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('columns_count', 1)
+            ->assertJsonPath('total_rows', 2)
+            ->assertJsonPath('raw_rows.0.0', 'Jersey Futsal, Paket Hemat')
+            ->assertJsonPath('raw_rows.1.0', 'Kaos Event');
+    }
+
+    public function test_bulk_ai_generate_supports_openai_and_cloudflare_with_option_a_b_and_publish(): void
+    {
+        config([
+            'services.tebar.base_url' => 'https://api.tebar.app/v1',
+            'services.tebar.api_key' => 'tb_live_bulk_key',
+            'services.tebar.profile_id' => 'prof-1',
+        ]);
+
+        // Create a real tiny 120x120 PNG binary for GD Opsi B testing
+        $im = imagecreatetruecolor(120, 120);
+        ob_start();
+        imagepng($im);
+        $pngBytes = (string) ob_get_clean();
+        imagedestroy($im);
+        $pngB64 = base64_encode($pngBytes);
+
+        Http::fake([
+            'https://custom.openai.test/v1/chat/completions' => Http::response([
+                'choices' => [[
+                    'message' => [
+                        'content' => json_encode([
+                            'caption' => 'Promo Jersey Futsal Malang! Hubungi WA 081234567890 sekarang.',
+                            'filename' => 'Promo Jersey Futsal Malang 01!',
+                        ]),
+                    ],
+                ]],
+            ], 200),
+            'https://custom.openai.test/v1/images/edits' => Http::response([
+                'data' => [[
+                    'b64_json' => $pngB64,
+                ]],
+            ], 200),
+            'https://api.cloudflare.com/client/v4/accounts/cf-acc-123/ai/run/@cf/meta/*' => Http::response([
+                'result' => [
+                    'response' => json_encode([
+                        'caption' => 'Caption Cloudflare Seragam Surabaya WA 081234567890',
+                        'filename' => 'seragam-kantor-surabaya-02',
+                    ]),
+                ],
+                'success' => true,
+            ], 200),
+            'https://api.cloudflare.com/client/v4/accounts/cf-acc-123/ai/run/@cf/runwayml/*' => Http::response($pngBytes, 200, [
+                'Content-Type' => 'image/png',
+            ]),
+            'https://api.tebar.app/v1/media/upload*' => Http::response([
+                'id' => 'media-bulk-1',
+                'type' => 'image',
+            ], 201),
+            'https://api.tebar.app/v1/posts*' => Http::response([
+                'id' => 'post-bulk-1',
+            ], 201),
+        ]);
+
+        // 1. Upload 1 reference image
+        $refFile = UploadedFile::fake()->image('ref.png', 120, 120);
+        $assetRes = $this->postJson('/api/bulk-posts/upload-assets', [
+            'reference_image' => $refFile,
+        ])->assertOk()->assertJsonPath('ok', true);
+
+        $assetId = $assetRes->json('asset_id');
+        $refStored = $assetRes->json('reference_file');
+
+        // 2. Test OpenAI Standard + Option A + Open Filename Prompt
+        $genOpenAi = $this->postJson('/api/bulk-posts/generate-item', [
+            'asset_id' => $assetId,
+            'reference_file' => $refStored,
+            'index' => 1,
+            'variables' => ['keyword' => 'Jersey Futsal', 'col_2' => 'Malang'],
+            'caption_prompt' => 'Buat caption {keyword} {col_2}',
+            'filename_prompt' => 'Slug huruf kecil pakai strip dari {keyword} {col_2}',
+            'image_mode' => 'option_a',
+            'use_ai_text' => true,
+            'use_ai_image' => true,
+            'fixed_rules' => 'WA 081234567890 tidak boleh berubah',
+            'ai_override' => [
+                'provider' => 'openai',
+                'openai_base_url' => 'https://custom.openai.test/v1',
+                'openai_api_key' => 'sk-test-123',
+                'openai_text_model' => 'gpt-4o-mini',
+                'openai_image_model' => 'gpt-image-1',
+            ],
+        ])->assertOk()
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('filename', 'promo-jersey-futsal-malang-01.png')
+            ->assertJsonPath('caption', 'Promo Jersey Futsal Malang! Hubungi WA 081234567890 sekarang.');
+
+        // 3. Test Cloudflare Workers AI + Option B (GD Hybrid Banner Overlay)
+        $genCf = $this->postJson('/api/bulk-posts/generate-item', [
+            'asset_id' => $assetId,
+            'reference_file' => $refStored,
+            'index' => 2,
+            'variables' => ['keyword' => 'Seragam Kantor', 'col_2' => 'Surabaya'],
+            'caption_prompt' => 'Buat caption {keyword}',
+            'filename_prompt' => 'Slug SEO {keyword} {col_2}',
+            'image_mode' => 'option_b',
+            'use_ai_text' => true,
+            'use_ai_image' => true,
+            'banner_text' => 'WA: 081234567890',
+            'banner_position' => 'bottom',
+            'ai_override' => [
+                'provider' => 'cloudflare',
+                'cloudflare_account_id' => 'cf-acc-123',
+                'cloudflare_api_token' => 'cf-tok-999',
+                'cloudflare_text_model' => '@cf/meta/llama-3.3-70b-instruct-fp8-fast',
+                'cloudflare_image_model' => '@cf/runwayml/stable-diffusion-v1-5-img2img',
+            ],
+        ])->assertOk()
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('filename', 'seragam-kantor-surabaya-02.png')
+            ->assertJsonPath('caption', 'Caption Cloudflare Seragam Surabaya WA 081234567890');
+
+        $storedGenerated = $genCf->json('generated_file');
+
+        // Verify preview endpoint serves valid PNG
+        $this->get('/api/bulk-posts/preview/'.$assetId.'/'.$storedGenerated)
+            ->assertOk()
+            ->assertHeader('Content-Type', 'image/png');
+
+        // 4. Publish scheduled item with renamed filename -> Tebar media/upload & posts
+        $this->postJson('/api/bulk-posts/publish-item', [
+            'asset_id' => $assetId,
+            'generated_file' => $storedGenerated,
+            'filename' => $genOpenAi->json('filename'),
+            'caption' => $genOpenAi->json('caption'),
+            'account_id' => 'acc-ig-1',
+            'platform' => 'instagram',
+            'scheduled_at' => '2026-12-06T10:00',
+        ])->assertCreated()
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('uploaded_name', 'promo-jersey-futsal-malang-01.png');
+
+        Http::assertSent(fn ($req) => $req->method() === 'POST'
+            && str_contains($req->url(), '/v1/media/upload?name=promo-jersey-futsal-malang-01.png'));
+
+        Http::assertSent(fn ($req) => $req->method() === 'POST'
+            && str_ends_with($req->url(), '/v1/posts')
+            && $req['media_ids'] === ['media-bulk-1']
+            && $req['targets'][0]['account_id'] === 'acc-ig-1');
+    }
+
+    public function test_spintax_and_platform_aware_title_article_generation(): void
+    {
+        config([
+            'services.tebar.base_url' => 'https://api.tebar.app/v1',
+            'services.tebar.api_key' => 'tb_live_bulk_key',
+            'services.tebar.profile_id' => 'prof-1',
+        ]);
+
+        Http::fake([
+            'https://api.tebar.app/v1/media/upload*' => Http::response(['id' => 'media-yt-1'], 201),
+            'https://api.tebar.app/v1/posts*' => Http::response(['id' => 'post-yt-1'], 201),
+        ]);
+
+        $refFile = UploadedFile::fake()->image('ref.png', 100, 100);
+        $assetRes = $this->postJson('/api/bulk-posts/upload-assets', [
+            'reference_image' => $refFile,
+        ])->assertOk();
+
+        $assetId = $assetRes->json('asset_id');
+        $refStored = $assetRes->json('reference_file');
+
+        // Test fast deterministic Spintax mode (use_ai_text: false, use_ai_image: false) on YouTube
+        $spinRes = $this->postJson('/api/bulk-posts/generate-item', [
+            'asset_id' => $assetId,
+            'reference_file' => $refStored,
+            'index' => 1,
+            'platform' => 'youtube',
+            'variables' => ['kata_kunci' => 'Jersey Custom', 'kota' => 'Malang'],
+            'title_template' => '{Promo|Diskon} {kata_kunci} {kota}',
+            'caption_prompt' => '{Halo {Kak|Bro}|Hai}! Info {kata_kunci} di {kota} WA 081234567890.',
+            'hashtag_template' => '#{kata_kunci} #{promo|diskon}',
+            'filename_prompt' => 'promo-{kata_kunci}-{kota}-{index}',
+            'image_mode' => 'option_b',
+            'banner_text' => 'WA 081234567890',
+            'use_ai_text' => false,
+            'use_ai_image' => false,
+        ])->assertOk()
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('filename', 'promo-jersey-custom-malang-01.png');
+
+        $title = (string) $spinRes->json('title');
+        $caption = (string) $spinRes->json('caption');
+        $this->assertMatchesRegularExpression('/^(Promo|Diskon) Jersey Custom Malang$/', $title);
+        $this->assertStringContainsString('WA 081234567890', $caption);
+        $this->assertStringNotContainsString('{', $caption);
+        $this->assertStringNotContainsString('|', $caption);
+
+        // Publish to YouTube -> must map title into targets[0].options.title
+        $this->postJson('/api/bulk-posts/publish-item', [
+            'asset_id' => $assetId,
+            'generated_file' => $spinRes->json('generated_file'),
+            'filename' => $spinRes->json('filename'),
+            'title' => $title,
+            'caption' => $caption,
+            'account_id' => 'acc-yt-1',
+            'platform' => 'youtube',
+            'scheduled_at' => '2026-12-06T12:00',
+        ])->assertCreated()->assertJsonPath('ok', true);
+
+        Http::assertSent(fn ($req) => $req->method() === 'POST'
+            && str_ends_with($req->url(), '/v1/posts')
+            && $req['targets'][0]['account_id'] === 'acc-yt-1'
+            && $req['targets'][0]['options']['title'] === $title
+            && $req['targets'][0]['options']['made_for_kids'] === false);
+
+        // Verify X platform strictly enforces max 280 chars & max 3 hashtags + normalizes multi-word hashtag
+        $xRes = $this->postJson('/api/bulk-posts/generate-item', [
+            'asset_id' => $assetId,
+            'reference_file' => $refStored,
+            'index' => 2,
+            'platform' => 'x',
+            'variables' => ['kata_kunci' => 'Jersey Custom', 'kota' => 'Malang'],
+            'title_template' => 'Promo {kata_kunci}',
+            'caption_prompt' => str_repeat('Kata promosi sangat menarik untuk produk ini. ', 8),
+            'hashtag_template' => '#{kata_kunci} #{kota} #promo #diskon #terbaru #murah',
+            'filename_prompt' => 'x-post-{index}',
+            'image_mode' => 'option_a',
+            'use_ai_text' => false,
+            'use_ai_image' => false,
+        ])->assertOk();
+
+        $this->assertLessThanOrEqual(280, mb_strlen((string) $xRes->json('caption')));
+        $this->assertSame('#JerseyCustom #Malang #promo', $xRes->json('hashtags'));
+
+        // Verify 1 generated image + 1 long caption can publish simultaneously to multiple platform targets
+        $longCaption = str_repeat('Promo Jersey Custom berkualitas tinggi siap kirim seluruh Indonesia. ', 6);
+        $this->postJson('/api/bulk-posts/publish-item', [
+            'asset_id' => $assetId,
+            'generated_file' => $spinRes->json('generated_file'),
+            'filename' => 'multi-platform-promo.png',
+            'title' => $title,
+            'caption' => $longCaption,
+            'targets' => [
+                ['account_id' => 'acc-ig-1', 'platform' => 'instagram'],
+                ['account_id' => 'acc-th-1', 'platform' => 'threads'],
+                ['account_id' => 'acc-x-1', 'platform' => 'x'],
+            ],
+            'scheduled_at' => '2026-12-06T14:00',
+        ])->assertCreated()
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('targets_count', 3);
+
+        Http::assertSent(fn ($req) => $req->method() === 'POST'
+            && str_ends_with($req->url(), '/v1/posts')
+            && count($req['targets']) === 3
+            && $req['targets'][0]['account_id'] === 'acc-ig-1'
+            && $req['targets'][1]['account_id'] === 'acc-th-1'
+            && $req['targets'][2]['account_id'] === 'acc-x-1'
+            && mb_strlen((string) ($req['targets'][2]['content'] ?? '')) <= 280);
+    }
+
+    public function test_upload_assets_succeeds_even_when_get_real_path_returns_false(): void
+    {
+        $tmpPng = tempnam(sys_get_temp_dir(), 'tb_png_');
+        $img = imagecreatetruecolor(20, 20);
+        imagepng($img, $tmpPng);
+        imagedestroy($img);
+
+        $uploaded = new class($tmpPng, 'sample.png', 'image/png', \UPLOAD_ERR_OK, true) extends UploadedFile
+        {
+            public function getRealPath(): string|false
+            {
+                return false;
+            }
+        };
+
+        $request = \Illuminate\Http\Request::create('/api/bulk-posts/upload-assets', 'POST', [], [], [
+            'reference_image' => $uploaded,
+        ]);
+
+        $response = app(\App\Http\Controllers\BulkPostController::class)->uploadAssets($request);
+        @unlink($tmpPng);
+
+        $data = $response->getData(true);
+        $this->assertSame(200, $response->getStatusCode());
+        $this->assertTrue($data['ok']);
+        Storage::disk('local')->assertExists('bulk_assets/'.$data['asset_id'].'/'.$data['reference_file']);
+    }
+
+    public function test_ai_text_generation_handles_array_fields_from_cloudflare_or_openai(): void
+    {
+        $fakePng = UploadedFile::fake()->image('ref-cf.png', 100, 100);
+        $cfRawBytes = (string) file_get_contents($fakePng->getPathname());
+
+        Http::fake([
+            'https://api.cloudflare.com/client/v4/accounts/*/ai/run/@cf/meta/*' => Http::response([
+                'result' => [
+                    'response' => [
+                        'title' => 'Promo Jersey Futsal Malang',
+                        'caption' => ['Paragraf pembuka Jersey Custom Malang.', 'Hubungi WA 0812-3456-7890 sekarang!'],
+                        'hashtags' => ['#JerseyFutsal', '#Malang', '#promo'],
+                        'filename' => 'promo-jersey-futsal-malang-01',
+                    ],
+                ],
+            ], 200),
+            'https://api.cloudflare.com/client/v4/accounts/*/ai/run/@cf/runwayml/*' => Http::response(
+                $cfRawBytes,
+                200,
+                ['Content-Type' => 'image/png']
+            ),
+        ]);
+
+        $assetRes = $this->postJson('/api/bulk-posts/upload-assets', [
+            'reference_image' => $fakePng,
+        ])->assertOk();
+
+        $this->postJson('/api/bulk-posts/generate-item', [
+            'asset_id' => $assetRes->json('asset_id'),
+            'reference_file' => $assetRes->json('reference_file'),
+            'index' => 1,
+            'platform' => 'default',
+            'variables' => ['kata_kunci' => 'Jersey Futsal', 'kota' => 'Malang'],
+            'caption_prompt' => 'Buat caption {kata_kunci} di {kota}',
+            'filename_prompt' => 'promo-{kata_kunci}-{kota}-{index}',
+            'image_mode' => 'option_a',
+            'use_ai_text' => true,
+            'use_ai_image' => true,
+            'ai_override' => [
+                'provider' => 'cloudflare',
+                'cloudflare_account_id' => 'cf-acc-123',
+                'cloudflare_api_token' => 'cf-tok-999',
+            ],
+        ])->assertOk()
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('filename', 'promo-jersey-futsal-malang-01.png')
+            ->assertJsonPath('hashtags', '#JerseyFutsal #Malang #promo');
+    }
+
+    public function test_flux2_sends_reference_image_and_flux1_schnell_warns_text_only(): void
+    {
+        $fakePng = UploadedFile::fake()->image('poster.png', 120, 120);
+        $rawPng = (string) file_get_contents($fakePng->getPathname());
+
+        Http::fake([
+            'https://api.cloudflare.com/client/v4/accounts/*/ai/run/@cf/meta/*' => Http::response([
+                'result' => [
+                    'response' => json_encode([
+                        'title' => 'Seragam Malang',
+                        'caption' => 'Konveksi terpercaya WA 0341-361789',
+                        'hashtags' => '#seragam #malang',
+                        'filename' => 'nama-acak-yang-harus-diabaikan',
+                    ]),
+                ],
+            ], 200),
+            'https://api.cloudflare.com/client/v4/accounts/*/ai/run/@cf/black-forest-labs/flux-2-klein-9b' => Http::response(
+                $rawPng,
+                200,
+                ['Content-Type' => 'image/png']
+            ),
+        ]);
+
+        $assetRes = $this->postJson('/api/bulk-posts/upload-assets', [
+            'reference_image' => $fakePng,
+        ])->assertOk();
+
+        // 1. Direct slug pattern ignores hallucinated LLM filename & FLUX.2 receives multipart input_image_0
+        $this->postJson('/api/bulk-posts/generate-item', [
+            'asset_id' => $assetRes->json('asset_id'),
+            'reference_file' => $assetRes->json('reference_file'),
+            'index' => 3,
+            'platform' => 'instagram',
+            'variables' => ['kata_kunci' => 'Seragam Kerja', 'kota' => 'Malang'],
+            'caption_prompt' => 'Konveksi {kata_kunci} di {kota}',
+            'filename_prompt' => 'promo-{kata_kunci}-{kota}-{index}',
+            'image_mode' => 'option_a',
+            'use_ai_text' => true,
+            'use_ai_image' => true,
+            'ai_override' => [
+                'provider' => 'cloudflare',
+                'cloudflare_account_id' => 'cf-acc-123',
+                'cloudflare_api_token' => 'cf-tok-999',
+                'cloudflare_image_model' => '@cf/black-forest-labs/flux-2-klein-9b',
+            ],
+        ])->assertOk()
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('filename', 'promo-seragam-kerja-malang-03.png');
+
+        Http::assertSent(fn ($req) => str_contains($req->url(), 'flux-2-klein-9b')
+            && $req->isMultipart()
+            && str_contains($req->body(), 'input_image_0'));
+
+        // 2. flux-1-schnell in Option A returns clear 422 guidance instead of silently ignoring reference image
+        $this->postJson('/api/bulk-posts/generate-item', [
+            'asset_id' => $assetRes->json('asset_id'),
+            'reference_file' => $assetRes->json('reference_file'),
+            'index' => 4,
+            'platform' => 'instagram',
+            'variables' => ['kata_kunci' => 'Seragam Kerja', 'kota' => 'Malang'],
+            'caption_prompt' => 'Konveksi {kata_kunci}',
+            'filename_prompt' => 'promo-{kata_kunci}-{index}',
+            'image_mode' => 'option_a',
+            'use_ai_text' => true,
+            'use_ai_image' => true,
+            'ai_override' => [
+                'provider' => 'cloudflare',
+                'cloudflare_account_id' => 'cf-acc-123',
+                'cloudflare_api_token' => 'cf-tok-999',
+                'cloudflare_image_model' => '@cf/black-forest-labs/flux-1-schnell',
+            ],
+        ])->assertStatus(422)
+            ->assertJsonPath('ok', false);
+    }
+}

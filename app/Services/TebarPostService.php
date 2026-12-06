@@ -1,0 +1,496 @@
+<?php
+
+namespace App\Services;
+
+use Carbon\Carbon;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Str;
+
+class TebarPostService
+{
+    public function __construct(
+        private readonly TebarApiClient $client,
+        private readonly TebarAccountService $accountService,
+    ) {}
+
+    /**
+     * Fetch posts from GET /v1/posts (returns empty list when unconfigured).
+     *
+     * @return array{
+     *   posts: array<int, array<string, mixed>>,
+     *   next_cursor: string|null,
+     *   source: string,
+     *   endpoint: string,
+     *   error: array{code: string, message: string}|null,
+     *   fetched_at: string,
+     *   has_api_key: bool,
+     *   profile_id: string|null
+     * }
+     */
+    public function listPosts(?string $overrideKey = null, ?string $overrideProfile = null, bool $forceRefresh = false, int $limit = 50): array
+    {
+        $endpoint = $this->client->baseUrl().'/posts';
+        $creds = $this->client->resolveEffectiveCredentials($overrideKey, $overrideProfile, $forceRefresh);
+        $apiKey = $creds['api_key'];
+        $profileId = $creds['profile_id'];
+        $fetchedAt = $creds['fetched_at'];
+
+        if ($apiKey === '') {
+            return [
+                'posts' => [],
+                'accounts' => [],
+                'next_cursor' => null,
+                'source' => 'unconfigured',
+                'endpoint' => $endpoint,
+                'error' => null,
+                'fetched_at' => $fetchedAt,
+                'has_api_key' => false,
+                'profile_id' => $profileId !== '' ? $profileId : null,
+            ];
+        }
+
+        $cacheKey = 'tebar_posts_'.sha1($endpoint.'|'.$apiKey.'|'.$profileId.'|'.$limit);
+        if ($forceRefresh) {
+            Cache::forget($cacheKey);
+        }
+
+        $result = Cache::remember($cacheKey, now()->addSeconds(20), function () use ($apiKey, $profileId, $limit) {
+            return $this->client->request('GET', '/posts', $apiKey, $profileId, [
+                'limit' => $limit,
+                'sort' => 'newest',
+            ]);
+        });
+
+        if (! $result['ok']) {
+            Cache::forget($cacheKey);
+
+            return [
+                'posts' => [],
+                'accounts' => [],
+                'next_cursor' => null,
+                'source' => 'live_error',
+                'endpoint' => $endpoint,
+                'error' => $result['error'],
+                'fetched_at' => $fetchedAt,
+                'has_api_key' => true,
+                'profile_id' => $profileId !== '' ? $profileId : null,
+            ];
+        }
+
+        // Cross-reference avatars and target choices from /v1/accounts
+        $accountMap = [];
+        $accountsPayload = $this->accountService->listAccounts($overrideKey, $overrideProfile, $forceRefresh);
+        foreach ($accountsPayload['accounts'] as $acc) {
+            if (! empty($acc['id'])) {
+                $accountMap[$acc['id']] = $acc;
+            }
+        }
+
+        $raw = $result['body']['data'] ?? [];
+        $nextCursor = $result['body']['next_cursor'] ?? null;
+
+        return [
+            'posts' => $this->normalizeList(is_array($raw) ? $raw : [], $accountMap),
+            'accounts' => $accountsPayload['accounts'],
+            'next_cursor' => is_string($nextCursor) ? $nextCursor : null,
+            'source' => 'live',
+            'endpoint' => $endpoint,
+            'error' => null,
+            'fetched_at' => $fetchedAt,
+            'has_api_key' => true,
+            'profile_id' => $profileId !== '' ? $profileId : null,
+        ];
+    }
+
+    /**
+     * Update an unpublished post via PATCH /v1/posts/{id}.
+     *
+     * @param  array<string, mixed>  $data
+     * @return array{ok: bool, status: int, body: array<string, mixed>, error: array{code: string, message: string}|null}
+     */
+    public function updatePost(string $id, array $data, ?string $overrideKey = null, ?string $overrideProfile = null): array
+    {
+        $creds = $this->client->resolveEffectiveCredentials($overrideKey, $overrideProfile);
+        if ($creds['api_key'] === '') {
+            return [
+                'ok' => false,
+                'status' => 401,
+                'body' => [],
+                'error' => ['code' => 'unconfigured', 'message' => 'TEBAR_API_KEY belum dikonfigurasi.'],
+            ];
+        }
+
+        $payload = [];
+        if (array_key_exists('content', $data)) {
+            $payload['content'] = (string) $data['content'];
+        }
+        if (! empty($data['scheduled_at'])) {
+            $payload['scheduled_at'] = Carbon::parse((string) $data['scheduled_at'], 'Asia/Jakarta')->toIso8601String();
+        }
+
+        $res = $this->client->request('PATCH', '/posts/'.urlencode($id), $creds['api_key'], $creds['profile_id'], $payload);
+        if ($res['ok']) {
+            Cache::forget('tebar_posts_'.sha1($this->client->baseUrl().'/posts|'.$creds['api_key'].'|'.$creds['profile_id'].'|50'));
+        }
+
+        return $res;
+    }
+
+    /**
+     * Create or duplicate a post via POST /v1/posts with Idempotency-Key.
+     * Supports both simple account_ids and rich per-target objects with options/content overrides.
+     *
+     * @param  array<string, mixed>  $data
+     * @return array{ok: bool, status: int, body: array<string, mixed>, error: array{code: string, message: string}|null}
+     */
+    public function createPost(array $data, ?string $overrideKey = null, ?string $overrideProfile = null): array
+    {
+        $creds = $this->client->resolveEffectiveCredentials($overrideKey, $overrideProfile);
+        if ($creds['api_key'] === '') {
+            return [
+                'ok' => false,
+                'status' => 401,
+                'body' => [],
+                'error' => ['code' => 'unconfigured', 'message' => 'TEBAR_API_KEY belum dikonfigurasi.'],
+            ];
+        }
+
+        $targets = [];
+        if (! empty($data['targets']) && is_array($data['targets'])) {
+            foreach ($data['targets'] as $t) {
+                if (! is_array($t) || empty($t['account_id'])) {
+                    continue;
+                }
+                $targetItem = ['account_id' => trim((string) $t['account_id'])];
+
+                if (array_key_exists('content', $t) && $t['content'] !== null && trim((string) $t['content']) !== '') {
+                    $targetItem['content'] = trim((string) $t['content']);
+                }
+                if (! empty($t['options']) && is_array($t['options'])) {
+                    $cleanOptions = $this->sanitizeOptions($t['options']);
+                    if ($cleanOptions !== []) {
+                        $targetItem['options'] = $cleanOptions;
+                    }
+                }
+                $targets[] = $targetItem;
+            }
+        } else {
+            foreach ((array) ($data['account_ids'] ?? []) as $accountId) {
+                $id = trim((string) $accountId);
+                if ($id !== '') {
+                    $targets[] = ['account_id' => $id];
+                }
+            }
+        }
+
+        $payload = [
+            'targets' => $targets,
+        ];
+
+        $content = trim((string) ($data['content'] ?? ''));
+        if ($content !== '') {
+            $payload['content'] = $content;
+        }
+
+        if (! empty($data['media_ids']) && is_array($data['media_ids'])) {
+            $mediaIds = array_values(array_filter(array_map('strval', $data['media_ids'])));
+            if ($mediaIds !== []) {
+                $payload['media_ids'] = $mediaIds;
+            }
+        }
+
+        if (! empty($data['media_urls']) && is_array($data['media_urls'])) {
+            $mediaUrls = array_values(array_filter(array_map('trim', array_map('strval', $data['media_urls']))));
+            if ($mediaUrls !== []) {
+                $payload['media_urls'] = $mediaUrls;
+            }
+        }
+
+        if (! empty($data['scheduled_at'])) {
+            $payload['scheduled_at'] = Carbon::parse((string) $data['scheduled_at'], 'Asia/Jakarta')->toIso8601String();
+        }
+
+        $res = $this->client->request(
+            'POST',
+            '/posts',
+            $creds['api_key'],
+            $creds['profile_id'],
+            $payload,
+            ['Idempotency-Key' => (string) Str::uuid()]
+        );
+
+        if ($res['ok']) {
+            Cache::forget('tebar_posts_'.sha1($this->client->baseUrl().'/posts|'.$creds['api_key'].'|'.$creds['profile_id'].'|50'));
+        }
+
+        return $res;
+    }
+
+    /**
+     * Fetch Pinterest boards for a connected Pinterest account (GET /v1/accounts/{id}/pinterest/boards).
+     *
+     * @return array{ok: bool, boards: array<int, array<string, mixed>>, error: array{code: string, message: string}|null}
+     */
+    public function listPinterestBoards(string $accountId, ?string $overrideKey = null, ?string $overrideProfile = null): array
+    {
+        $creds = $this->client->resolveEffectiveCredentials($overrideKey, $overrideProfile);
+        if ($creds['api_key'] === '') {
+            return ['ok' => false, 'boards' => [], 'error' => ['code' => 'unconfigured', 'message' => 'TEBAR_API_KEY belum diisi.']];
+        }
+
+        $res = $this->client->request('GET', '/accounts/'.urlencode($accountId).'/pinterest/boards', $creds['api_key'], $creds['profile_id']);
+        $boards = $res['ok'] && is_array($res['body']['data'] ?? null) ? $res['body']['data'] : [];
+
+        return ['ok' => $res['ok'], 'boards' => $boards, 'error' => $res['error']];
+    }
+
+    /**
+     * Remove empty string / null / empty array values recursively from platform options.
+     *
+     * @param  array<string, mixed>  $options
+     * @return array<string, mixed>
+     */
+    private function sanitizeOptions(array $options): array
+    {
+        $clean = [];
+        foreach ($options as $key => $value) {
+            if ($value === null || $value === '') {
+                continue;
+            }
+            if (is_array($value)) {
+                $nested = $this->sanitizeOptions($value);
+                if ($nested !== []) {
+                    $clean[$key] = $nested;
+                }
+
+                continue;
+            }
+            $clean[$key] = $value;
+        }
+
+        return $clean;
+    }
+
+    /**
+     * Duplicate an existing post via POST /v1/posts.
+     *
+     * @param  array<string, mixed>  $data
+     * @return array{ok: bool, status: int, body: array<string, mixed>, error: array{code: string, message: string}|null}
+     */
+    public function duplicatePost(array $data, ?string $overrideKey = null, ?string $overrideProfile = null): array
+    {
+        return $this->createPost($data, $overrideKey, $overrideProfile);
+    }
+
+    /**
+     * Upload a local media file to POST /v1/media/upload so its id can be attached to media_ids.
+     *
+     * @return array{ok: bool, status: int, body: array<string, mixed>, error: array{code: string, message: string}|null}
+     */
+    public function uploadMedia(string $filename, string $bytes, ?string $overrideKey = null, ?string $overrideProfile = null): array
+    {
+        $creds = $this->client->resolveEffectiveCredentials($overrideKey, $overrideProfile);
+        if ($creds['api_key'] === '') {
+            return [
+                'ok' => false,
+                'status' => 401,
+                'body' => [],
+                'error' => ['code' => 'unconfigured', 'message' => 'TEBAR_API_KEY belum dikonfigurasi.'],
+            ];
+        }
+
+        $safeName = basename($filename) ?: 'media';
+
+        return $this->client->uploadBinary('/media/upload', $creds['api_key'], $creds['profile_id'], $bytes, [
+            'name' => $safeName,
+        ]);
+    }
+
+    /**
+     * Normalize raw Tebar /v1/posts records into one UI row per platform target.
+     *
+     * @param  array<int, array<string, mixed>>  $items
+     * @param  array<string, array<string, mixed>>  $accountMap
+     * @return array<int, array<string, mixed>>
+     */
+    public function normalizeList(array $items, array $accountMap = []): array
+    {
+        $rows = [];
+
+        foreach ($items as $item) {
+            if (! is_array($item)) {
+                continue;
+            }
+
+            $targets = is_array($item['targets'] ?? null) ? $item['targets'] : [];
+            if ($targets === []) {
+                $targets = [[]];
+            }
+
+            foreach ($targets as $idx => $target) {
+                if (! is_array($target)) {
+                    continue;
+                }
+                $rows[] = $this->normalizeTargetRow($item, $target, (int) $idx, $accountMap);
+            }
+        }
+
+        usort($rows, fn (array $a, array $b) => $b['scheduled_ts'] <=> $a['scheduled_ts']);
+
+        return $rows;
+    }
+
+    /**
+     * Build a single per-platform row from a Post and one PostTarget.
+     *
+     * @param  array<string, mixed>  $post
+     * @param  array<string, mixed>  $target
+     * @param  array<string, array<string, mixed>>  $accountMap
+     * @return array<string, mixed>
+     */
+    private function normalizeTargetRow(array $post, array $target, int $index, array $accountMap): array
+    {
+        $postId = (string) ($post['id'] ?? '');
+        $targetId = (string) ($target['id'] ?? $index);
+        $accountId = (string) ($target['account_id'] ?? '');
+        $matchedAccount = $accountMap[$accountId] ?? null;
+
+        $platformKey = strtolower((string) ($target['platform'] ?? ($matchedAccount['platform'] ?? 'threads')));
+        $platformInfo = $this->client->platformInfo($platformKey);
+
+        $rawUsername = trim((string) ($target['username'] ?? ($matchedAccount['username'] ?? '')));
+        $username = $rawUsername !== ''
+            ? (str_starts_with($rawUsername, '@') ? $rawUsername : '@'.$rawUsername)
+            : '—';
+
+        $displayName = trim((string) ($target['display_name'] ?? ($matchedAccount['display_name'] ?? '')));
+        if ($displayName === '') {
+            $displayName = $rawUsername !== '' ? $rawUsername : $platformInfo['label'].' Account';
+        }
+
+        $fallbackAvatar = $this->client->buildFallbackAvatar($displayName, $platformKey);
+        $avatarUrl = $matchedAccount['avatar_url'] ?? $fallbackAvatar;
+
+        $postStatus = strtolower((string) ($post['status'] ?? 'draft'));
+        $targetStatus = strtolower((string) ($target['status'] ?? ''));
+
+        $rowStatus = $this->resolveRowStatus($postStatus, $targetStatus);
+        [$statusLabel, $badgeCls, $statusOrder] = $this->mapStatus($rowStatus);
+        $isPublished = $rowStatus === 'published';
+
+        $permalink = $isPublished && ! empty($target['permalink']) ? (string) $target['permalink'] : null;
+
+        $scheduleRaw = ! empty($post['scheduled_at'])
+            ? (string) $post['scheduled_at']
+            : (! empty($target['published_at'])
+                ? (string) $target['published_at']
+                : (string) ($post['queued_at'] ?? $post['created_at'] ?? ''));
+
+        $scheduleEmptyLabel = $rowStatus === 'draft' ? 'Belum dijadwalkan' : 'Segera / Langsung';
+        [$scheduleFormatted, $scheduleRelative, $scheduleTs] = $this->client->formatWib($scheduleRaw, $scheduleEmptyLabel);
+
+        $scheduleInput = '';
+        if (! empty($post['scheduled_at'])) {
+            try {
+                $scheduleInput = Carbon::parse((string) $post['scheduled_at'])->setTimezone('Asia/Jakarta')->format('Y-m-d\TH:i');
+            } catch (\Throwable) {
+                $scheduleInput = '';
+            }
+        }
+
+        $content = trim((string) ($target['content'] ?? ''));
+        if ($content === '') {
+            $content = trim((string) ($post['content'] ?? ''));
+        }
+
+        $mediaList = is_array($target['media'] ?? null) && $target['media'] !== []
+            ? $target['media']
+            : (is_array($post['media'] ?? null) ? $post['media'] : []);
+
+        $mediaUrls = [];
+        $thumbUrl = null;
+        foreach ($mediaList as $m) {
+            if (! is_array($m)) {
+                continue;
+            }
+            if (! empty($m['public_url'])) {
+                $mediaUrls[] = (string) $m['public_url'];
+                if ($thumbUrl === null) {
+                    $thumbUrl = (string) ($m['poster_url'] ?? $m['public_url']);
+                }
+            }
+        }
+
+        $postType = strtolower((string) ($post['type'] ?? 'text'));
+        $typeLabel = match ($postType) {
+            'image' => 'Foto',
+            'video' => 'Video',
+            'carousel' => 'Carousel',
+            default => 'Teks',
+        };
+
+        return [
+            'id' => $postId.'::'.$targetId,
+            'post_id' => $postId,
+            'target_id' => $targetId,
+            'account_id' => $accountId,
+            'account_ids' => $accountId !== '' ? [$accountId] : [],
+            'display_name' => $displayName,
+            'username' => $username,
+            'avatar_url' => $avatarUrl,
+            'fallback_avatar' => $fallbackAvatar,
+            'platform' => $platformKey,
+            'platform_label' => $platformInfo['label'],
+            'platform_css' => $platformInfo['css'],
+            'content' => $content,
+            'type' => $postType,
+            'type_label' => $typeLabel,
+            'media_count' => count($mediaList),
+            'media_urls' => $mediaUrls,
+            'thumb_url' => $thumbUrl,
+            'status' => $rowStatus,
+            'status_label' => $statusLabel,
+            'badge_class' => $badgeCls,
+            'status_order' => $statusOrder,
+            'is_published' => $isPublished,
+            'can_edit' => ! $isPublished && $postStatus !== 'published',
+            'permalink' => $permalink,
+            'error_message' => $target['error_message'] ?? null,
+            'scheduled_at' => $scheduleRaw,
+            'scheduled_at_input' => $scheduleInput,
+            'scheduled_at_formatted' => $scheduleFormatted,
+            'scheduled_at_relative' => $scheduleRelative,
+            'scheduled_ts' => $scheduleTs,
+            'created_at' => (string) ($post['created_at'] ?? ''),
+        ];
+    }
+
+    private function resolveRowStatus(string $postStatus, string $targetStatus): string
+    {
+        if ($targetStatus === '' || $targetStatus === 'pending') {
+            return match ($postStatus) {
+                'draft', 'scheduled', 'publishing', 'published', 'failed', 'canceled' => $postStatus,
+                default => 'scheduled',
+            };
+        }
+
+        return $targetStatus;
+    }
+
+    /**
+     * @return array{0: string, 1: string, 2: int}
+     */
+    private function mapStatus(string $rawStatus): array
+    {
+        return match ($rawStatus) {
+            'published' => ['Publish', 'connected', 1],
+            'scheduled' => ['Terjadwal', 'info', 2],
+            'publishing' => ['Diproses', 'warning', 3],
+            'draft' => ['Draft', 'offline', 4],
+            'partial' => ['Sebagian Terbit', 'warning', 5],
+            'failed' => ['Gagal', 'danger', 6],
+            'canceled' => ['Dibatalkan', 'offline', 7],
+            default => [ucfirst($rawStatus), 'offline', 8],
+        };
+    }
+}

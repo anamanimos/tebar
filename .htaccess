@@ -1,0 +1,16 @@
+Options -Indexes
+
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+
+    # Serve static files from /public/ when DocumentRoot is project root
+    RewriteCond %{REQUEST_URI} !^/public/
+    RewriteRule ^assets/(.*)$ public/assets/$1 [L]
+
+    RewriteCond %{REQUEST_URI} !^/public/
+    RewriteRule ^favicon\.ico$ public/favicon.ico [L]
+
+    # Route everything else through Laravel's public/index.php
+    RewriteCond %{REQUEST_URI} !^/public/
+    RewriteRule ^ public/index.php [L]
+</IfModule>

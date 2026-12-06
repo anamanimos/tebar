@@ -1,0 +1,263 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Workspace;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Http;
+use Tests\TestCase;
+
+class TebarWorkspaceTest extends TestCase
+{
+    use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        Cache::flush();
+    }
+
+    public function test_local_workspace_crud_and_switching_work_without_api_key(): void
+    {
+        config(['services.tebar.api_key' => null]);
+
+        $this->get('/workspace')
+            ->assertOk()
+            ->assertSee('Pisahkan akun, post, dan media per klien atau brand.')
+            ->assertSee('Buat workspace');
+
+        $this->post('/workspace', [
+            'name' => 'Kipallakes',
+            'external_id' => 'client-kipallakes',
+        ])->assertRedirect();
+
+        $ws1 = Workspace::query()->where('name', 'Kipallakes')->firstOrFail();
+
+        $this->post('/workspace', [
+            'name' => 'Seragam Malang',
+        ])->assertRedirect();
+
+        $ws2 = Workspace::query()->where('name', 'Seragam Malang')->firstOrFail();
+
+        // Both workspaces appear in /workspace with Bawaan / Belum ada akun / Hubungkan akun, and no "Semua Workspace"
+        $this->get('/workspace')
+            ->assertOk()
+            ->assertSee('Kipallakes')
+            ->assertSee('Seragam Malang')
+            ->assertSee('Bawaan')
+            ->assertSee('Belum ada akun')
+            ->assertSee('Hubungkan akun')
+            ->assertSee('Buat workspace')
+            ->assertSee('Kelola workspace')
+            ->assertSee('Kelola anggota')
+            ->assertDontSee('Semua Workspace');
+
+        // Switch active workspace
+        $this->post('/workspace/switch', [
+            'profile_id' => $ws1->id,
+            'workspace_name' => $ws1->name,
+        ])->assertRedirect();
+
+        $this->assertEquals($ws1->id, session('tebar_profile_id'));
+
+        // Rename ws2
+        $this->patch('/workspace/'.$ws2->id, [
+            'name' => 'Seragam Malang Baru',
+        ])->assertRedirect();
+
+        $this->assertDatabaseHas('workspaces', [
+            'id' => $ws2->id,
+            'name' => 'Seragam Malang Baru',
+        ]);
+
+        // Delete non-default ws2
+        $this->delete('/workspace/'.$ws2->id)->assertRedirect();
+        $this->assertDatabaseMissing('workspaces', ['id' => $ws2->id]);
+    }
+
+    public function test_live_workspaces_display_linked_accounts_and_scope_tebar_profile_header(): void
+    {
+        config([
+            'services.tebar.base_url' => 'https://api.tebar.app/v1',
+            'services.tebar.api_key' => 'tb_live_owner_key',
+            'services.tebar.profile_id' => '',
+        ]);
+
+        Http::fake([
+            'https://api.tebar.app/v1/profiles' => Http::response([
+                'data' => [
+                    [
+                        'id' => 'prof-kipal',
+                        'name' => 'Kipallakes',
+                        'external_id' => 'kipal-1',
+                        'is_default' => true,
+                        'created_at' => '2026-10-01T00:00:00Z',
+                    ],
+                    [
+                        'id' => 'prof-seragam',
+                        'name' => 'Seragam Malang',
+                        'external_id' => null,
+                        'is_default' => false,
+                        'created_at' => '2026-11-01T00:00:00Z',
+                    ],
+                ],
+            ], 200),
+            'https://api.tebar.app/v1/accounts' => Http::response([
+                'data' => [
+                    [
+                        'id' => 'acc-kipal-1',
+                        'profile_id' => 'prof-kipal',
+                        'platform' => 'instagram',
+                        'username' => 'kipallakes.id',
+                        'display_name' => 'Kipallakes Official',
+                        'avatar_url' => null,
+                        'status' => 'active',
+                        'scopes' => [],
+                        'token_expires_at' => null,
+                        'connected_at' => '2026-10-10T00:00:00Z',
+                        'plan_suspended' => false,
+                        'expired_at' => null,
+                        'expired_reason' => null,
+                        'permission_issues' => [],
+                        'followers_count' => 1500,
+                        'following_count' => null,
+                        'media_count' => null,
+                        'counts_updated_at' => null,
+                    ],
+                ],
+            ], 200),
+            'https://api.tebar.app/v1/accounts/acc-kipal-1/move' => Http::response(['moved' => true], 200),
+        ]);
+
+        // Linked account avatar stack renders inside Kipallakes workspace row
+        $this->get('/workspace')
+            ->assertOk()
+            ->assertSee('Kipallakes')
+            ->assertSee('Seragam Malang')
+            ->assertSee('ws-avatar-stack')
+            ->assertSee('Kipallakes Official (@kipallakes.id')
+            ->assertSee('Belum ada akun');
+
+        // Switching workspace scopes /api/accounts with Tebar-Profile header
+        $this->withSession(['tebar_profile_id' => 'prof-kipal'])
+            ->getJson('/api/accounts?refresh=1')
+            ->assertOk();
+
+        Http::assertSent(fn ($req) => str_ends_with($req->url(), '/v1/accounts') && $req->hasHeader('Tebar-Profile', 'prof-kipal'));
+
+        // Moving account sends POST /v1/accounts/{id}/move
+        $this->post('/workspace/move-account/acc-kipal-1', [
+            'profile_id' => 'prof-seragam',
+        ])->assertRedirect();
+
+        Http::assertSent(fn ($req) => str_ends_with($req->url(), '/v1/accounts/acc-kipal-1/move') && $req['profile_id'] === 'prof-seragam');
+    }
+
+    public function test_home_scopes_accounts_to_default_workspace_when_no_profile_id_is_set(): void
+    {
+        config([
+            'services.tebar.base_url' => 'https://api.tebar.app/v1',
+            'services.tebar.api_key' => 'tb_live_owner_key',
+            'services.tebar.profile_id' => '',
+        ]);
+
+        Http::fake(function ($request) {
+            if (str_ends_with($request->url(), '/v1/profiles')) {
+                return Http::response([
+                    'data' => [
+                        [
+                            'id' => 'prof-kipal',
+                            'name' => 'KipaIlakes',
+                            'external_id' => null,
+                            'is_default' => true,
+                            'created_at' => '2026-10-01T00:00:00Z',
+                        ],
+                        [
+                            'id' => 'prof-seragam',
+                            'name' => 'Seragam Malang',
+                            'external_id' => null,
+                            'is_default' => false,
+                            'created_at' => '2026-11-01T00:00:00Z',
+                        ],
+                    ],
+                ], 200);
+            }
+
+            if (str_ends_with($request->url(), '/v1/accounts')) {
+                $header = $request->header('Tebar-Profile')[0] ?? '';
+
+                if ($header === 'prof-kipal') {
+                    return Http::response([
+                        'data' => [[
+                            'id' => 'acc-kipal-1',
+                            'profile_id' => 'prof-kipal',
+                            'platform' => 'facebook',
+                            'username' => 'kipailakes.official',
+                            'display_name' => 'Kipa Ilakes',
+                            'status' => 'active',
+                            'connected_at' => '2026-12-03T09:18:00Z',
+                        ]],
+                    ], 200);
+                }
+
+                if ($header === 'prof-seragam') {
+                    return Http::response([
+                        'data' => [[
+                            'id' => 'acc-seragam-1',
+                            'profile_id' => 'prof-seragam',
+                            'platform' => 'instagram',
+                            'username' => 'vendorseragamkerjakantor',
+                            'display_name' => 'Vendor Seragam Kerja Kantor',
+                            'status' => 'active',
+                            'connected_at' => '2026-12-05T02:35:00Z',
+                        ]],
+                    ], 200);
+                }
+
+                return Http::response([
+                    'data' => [
+                        [
+                            'id' => 'acc-kipal-1',
+                            'profile_id' => 'prof-kipal',
+                            'platform' => 'facebook',
+                            'username' => 'kipailakes.official',
+                            'display_name' => 'Kipa Ilakes',
+                            'status' => 'active',
+                            'connected_at' => '2026-12-03T09:18:00Z',
+                        ],
+                        [
+                            'id' => 'acc-seragam-1',
+                            'profile_id' => 'prof-seragam',
+                            'platform' => 'instagram',
+                            'username' => 'vendorseragamkerjakantor',
+                            'display_name' => 'Vendor Seragam Kerja Kantor',
+                            'status' => 'active',
+                            'connected_at' => '2026-12-05T02:35:00Z',
+                        ],
+                    ],
+                ], 200);
+            }
+
+            return Http::response([], 200);
+        });
+
+        // Default workspace (KipaIlakes) is active -> Beranda must ONLY show KipaIlakes accounts
+        $this->get('/')
+            ->assertOk()
+            ->assertSee('KipaIlakes')
+            ->assertSee('Kipa Ilakes')
+            ->assertDontSee('Vendor Seragam Kerja Kantor');
+
+        // Switching to Seragam Malang -> Beranda must ONLY show Seragam Malang accounts
+        $this->post('/workspace/switch', [
+            'profile_id' => 'prof-seragam',
+            'workspace_name' => 'Seragam Malang',
+        ])->assertRedirect();
+
+        $this->get('/')
+            ->assertOk()
+            ->assertSee('Vendor Seragam Kerja Kantor')
+            ->assertDontSee('Kipa Ilakes');
+    }
+}
