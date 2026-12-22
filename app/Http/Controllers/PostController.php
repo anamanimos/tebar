@@ -356,8 +356,16 @@ class PostController extends Controller
     private function fetchPosts(Request $request, bool $forceRefresh): array
     {
         [$sessionKey, $sessionProfile] = $this->sessionCredentials($request);
+        $limit = max(10, min(100, (int) $request->query('limit', 50)));
+        $cursor = trim((string) $request->query('cursor', ''));
 
-        return $this->postService->listPosts($sessionKey, $sessionProfile, $forceRefresh);
+        return $this->postService->listPosts(
+            $sessionKey,
+            $sessionProfile,
+            $forceRefresh,
+            $limit,
+            $cursor !== '' ? $cursor : null
+        );
     }
 
     /**

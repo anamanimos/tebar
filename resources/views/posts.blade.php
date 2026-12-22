@@ -214,8 +214,27 @@
     </div>
 
     <div class="table-footer">
-      <span id="posts-footer-count">{{ $total }} dari {{ $total }} post ditampilkan</span>
-      <span class="font-mono" id="posts-updated-label">Diperbarui {{ $payload['fetched_at'] }}</span>
+      <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+        <span id="posts-footer-count">{{ $total }} dari {{ $total }} post ditampilkan</span>
+        <span class="font-mono" id="posts-updated-label" style="color:var(--subtle-text);">Diperbarui {{ $payload['fetched_at'] }}</span>
+      </div>
+
+      <div id="posts-pagination-controls" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;" @if($total === 0 && empty($payload['next_cursor'])) hidden @endif>
+        <label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--muted-text);">
+          <span>Per halaman</span>
+          <select id="posts-per-page" class="field-control" style="width:74px;height:30px;padding:0 8px;font-size:12px;">
+            @foreach ([25, 50, 100] as $optLimit)
+              <option value="{{ $optLimit }}" {{ (int) ($payload['limit'] ?? 50) === $optLimit ? 'selected' : '' }}>{{ $optLimit }}</option>
+            @endforeach
+          </select>
+        </label>
+
+        <div style="display:inline-flex;align-items:center;gap:6px;">
+          <button type="button" id="btn-posts-prev" class="btn-secondary" style="height:30px;padding:0 10px;font-size:12px;" @if(empty($payload['cursor'])) disabled @endif>&larr; Sebelumnya</button>
+          <span class="badge-type" id="posts-page-label" style="font-size:11.5px;">Halaman 1</span>
+          <button type="button" id="btn-posts-next" class="btn-secondary" style="height:30px;padding:0 10px;font-size:12px;" @if(empty($payload['next_cursor'])) disabled @endif>Berikutnya &rarr;</button>
+        </div>
+      </div>
     </div>
   </section>
 

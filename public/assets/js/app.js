@@ -873,7 +873,10 @@
     }
 
     const summary = document.getElementById("posts-summary");
-    if (summary) summary.textContent = `Menampilkan ${list.length} dari ${posts.length} post · Sumber: ${payload.endpoint || "https://api.tebar.app/v1/posts"}`;
+    if (summary) {
+      const moreNote = payload.next_cursor ? " · Halaman berikutnya tersedia" : "";
+      summary.textContent = `Menampilkan ${list.length} dari ${posts.length} post pada halaman ini${moreNote} · Sumber: ${payload.endpoint || "https://api.tebar.app/v1/posts"}`;
+    }
     const footerCount = document.getElementById("posts-footer-count");
     if (footerCount) footerCount.textContent = `${list.length} dari ${posts.length} post ditampilkan`;
 
@@ -936,24 +939,96 @@
     window.addEventListener("resize", closeActionDropdown);
     document.querySelector(".app-main")?.addEventListener("scroll", closeActionDropdown, { passive: true });
 
-    const reload = async () => {
+    const cursorHistory = [payload.cursor || null];
+    let pageIndex = 0;
+    let currentLimit = Number(payload.limit || 50);
+    let isLoadingPage = false;
+
+    function renderPostsPagination() {
+      const bar = document.getElementById("posts-pagination-controls");
+      const prevBtn = document.getElementById("btn-posts-prev");
+      const nextBtn = document.getElementById("btn-posts-next");
+      const pageLabel = document.getElementById("posts-page-label");
+      const perPageSelect = document.getElementById("posts-per-page");
+
+      if (bar) bar.hidden = posts.length === 0 && !payload.next_cursor && pageIndex === 0;
+      if (prevBtn) prevBtn.disabled = isLoadingPage || pageIndex <= 0;
+      if (nextBtn) nextBtn.disabled = isLoadingPage || !payload.next_cursor;
+      if (pageLabel) {
+        pageLabel.textContent = `Halaman ${pageIndex + 1}` + (payload.next_cursor ? "+" : "");
+      }
+      if (perPageSelect && Number(perPageSelect.value) !== currentLimit) {
+        perPageSelect.value = String(currentLimit);
+      }
+    }
+
+    async function loadPostsPage(targetCursor, nextIndex, options = {}) {
+      if (isLoadingPage) return;
+      isLoadingPage = true;
+      renderPostsPagination();
+
       const apiUrl = window.__TEBAR_POSTS_API__ || "/api/posts";
-      showToast("Memuat ulang daftar post dari /v1/posts...");
+      const params = new URLSearchParams({
+        limit: String(currentLimit),
+      });
+      if (targetCursor) params.set("cursor", targetCursor);
+      if (options.refresh) params.set("refresh", "1");
+
       try {
-        const res = await fetch(`${apiUrl}?refresh=1`, { headers: { Accept: "application/json" } });
+        const res = await fetch(`${apiUrl}?${params.toString()}`, { headers: { Accept: "application/json" } });
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         payload = await res.json();
         posts = Array.isArray(payload.posts) ? payload.posts : [];
+        pageIndex = nextIndex;
+        if (options.pushCursor) {
+          cursorHistory[pageIndex] = targetCursor || null;
+          cursorHistory.length = pageIndex + 1;
+        } else if (options.resetHistory) {
+          cursorHistory.length = 0;
+          cursorHistory.push(null);
+          pageIndex = 0;
+        }
+
         updatePostsCounts();
         renderPostsTable();
         const updatedEl = document.getElementById("posts-updated-label");
         if (updatedEl && payload.fetched_at) updatedEl.textContent = `Diperbarui ${payload.fetched_at}`;
         if (payload.error) showToast(`Gagal memuat API (${payload.error.code}): ${payload.error.message}`);
         else if (payload.source === "unconfigured") showToast("TEBAR_API_KEY belum diisi. Silakan klik Set API Key.");
-        else showToast(`Berhasil memuat ${posts.length} post dari Tebar API`);
+        else if (options.announce) showToast(`Berhasil memuat ${posts.length} post dari Tebar API`);
+
+        const tableWrap = document.getElementById("posts-table");
+        tableWrap?.scrollIntoView({ behavior: "smooth", block: "nearest" });
       } catch (err) {
         showToast(`Gagal menghubungi server Laravel: ${err.message}`);
+      } finally {
+        isLoadingPage = false;
+        renderPostsPagination();
       }
+    }
+
+    document.getElementById("btn-posts-next")?.addEventListener("click", () => {
+      if (!payload.next_cursor) return;
+      loadPostsPage(payload.next_cursor, pageIndex + 1, { pushCursor: true });
+    });
+
+    document.getElementById("btn-posts-prev")?.addEventListener("click", () => {
+      if (pageIndex <= 0) return;
+      const prevIdx = pageIndex - 1;
+      loadPostsPage(cursorHistory[prevIdx] || null, prevIdx, {});
+    });
+
+    document.getElementById("posts-per-page")?.addEventListener("change", (e) => {
+      const val = Number(e.target.value || 50);
+      currentLimit = [25, 50, 100].includes(val) ? val : 50;
+      loadPostsPage(null, 0, { resetHistory: true });
+    });
+
+    renderPostsPagination();
+
+    const reload = async () => {
+      showToast("Memuat ulang daftar post dari /v1/posts...");
+      await loadPostsPage(cursorHistory[pageIndex] || null, pageIndex, { refresh: true, announce: true });
     };
 
     const syncDesktop = document.getElementById("btn-sync-posts");

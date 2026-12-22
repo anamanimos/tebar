@@ -2,6 +2,8 @@
 
 namespace Tests\Feature;
 
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
@@ -9,10 +11,13 @@ use Tests\TestCase;
 
 class TebarPostsTest extends TestCase
 {
+    use RefreshDatabase;
+
     protected function setUp(): void
     {
         parent::setUp();
         Cache::flush();
+        $this->actingAs(User::factory()->admin()->create());
     }
 
     public function test_posts_page_renders_empty_state_without_dummy_data_when_unconfigured(): void
@@ -295,5 +300,72 @@ class TebarPostsTest extends TestCase
         $response = $this->get('/posts/export');
         $response->assertOk();
         $this->assertStringContainsString('text/csv', (string) $response->headers->get('Content-Type'));
+    }
+
+    public function test_posts_supports_cursor_pagination_and_limit_controls(): void
+    {
+        config([
+            'services.tebar.base_url' => 'https://api.tebar.app/v1',
+            'services.tebar.api_key' => 'tb_live_test_key',
+            'services.tebar.profile_id' => 'prof-1',
+        ]);
+
+        Http::fake(function ($request) {
+            if (str_ends_with($request->url(), '/v1/accounts')) {
+                return Http::response(['data' => []], 200);
+            }
+
+            if (str_contains($request->url(), '/v1/posts')) {
+                parse_str((string) parse_url($request->url(), PHP_URL_QUERY), $q);
+                $cursor = $q['cursor'] ?? null;
+
+                if ($cursor === 'cur_page_2') {
+                    return Http::response([
+                        'data' => [[
+                            'id' => 'post-page-2',
+                            'profile_id' => 'prof-1',
+                            'content' => 'Postingan halaman kedua',
+                            'type' => 'text',
+                            'status' => 'published',
+                            'targets' => [],
+                        ]],
+                        'next_cursor' => null,
+                    ], 200);
+                }
+
+                return Http::response([
+                    'data' => [[
+                        'id' => 'post-page-1',
+                        'profile_id' => 'prof-1',
+                        'content' => 'Postingan halaman pertama',
+                        'type' => 'text',
+                        'status' => 'published',
+                        'targets' => [],
+                    ]],
+                    'next_cursor' => 'cur_page_2',
+                ], 200);
+            }
+
+            return Http::response([], 200);
+        });
+
+        $this->get('/posts?limit=25')
+            ->assertOk()
+            ->assertSee('Postingan halaman pertama')
+            ->assertSee('id="btn-posts-prev"', false)
+            ->assertSee('id="btn-posts-next"', false)
+            ->assertSee('id="posts-per-page"', false);
+
+        $this->getJson('/api/posts?limit=25')
+            ->assertOk()
+            ->assertJsonPath('limit', 25)
+            ->assertJsonPath('next_cursor', 'cur_page_2')
+            ->assertJsonPath('posts.0.content', 'Postingan halaman pertama');
+
+        $this->getJson('/api/posts?limit=25&cursor=cur_page_2')
+            ->assertOk()
+            ->assertJsonPath('cursor', 'cur_page_2')
+            ->assertJsonPath('next_cursor', null)
+            ->assertJsonPath('posts.0.content', 'Postingan halaman kedua');
     }
 }

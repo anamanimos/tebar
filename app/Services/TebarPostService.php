@@ -29,8 +29,10 @@ class TebarPostService
      *   profile_id: string|null
      * }
      */
-    public function listPosts(?string $overrideKey = null, ?string $overrideProfile = null, bool $forceRefresh = false, int $limit = 50): array
+    public function listPosts(?string $overrideKey = null, ?string $overrideProfile = null, bool $forceRefresh = false, int $limit = 50, ?string $cursor = null): array
     {
+        $limit = max(1, min(100, $limit));
+        $cleanCursor = $cursor !== null && trim($cursor) !== '' ? trim($cursor) : null;
         $endpoint = $this->client->baseUrl().'/posts';
         $creds = $this->client->resolveEffectiveCredentials($overrideKey, $overrideProfile, $forceRefresh);
         $apiKey = $creds['api_key'];
@@ -43,7 +45,9 @@ class TebarPostService
                 return [
                     'posts' => [],
                     'accounts' => [],
+                    'cursor' => $cleanCursor,
                     'next_cursor' => null,
+                    'limit' => $limit,
                     'source' => 'unconfigured',
                     'endpoint' => $endpoint,
                     'error' => null,
@@ -58,7 +62,9 @@ class TebarPostService
             return [
                 'posts' => [],
                 'accounts' => [],
+                'cursor' => $cleanCursor,
                 'next_cursor' => null,
+                'limit' => $limit,
                 'source' => 'unconfigured',
                 'endpoint' => $endpoint,
                 'error' => null,
@@ -68,16 +74,21 @@ class TebarPostService
             ];
         }
 
-        $cacheKey = 'tebar_posts_'.sha1($endpoint.'|'.$apiKey.'|'.$profileId.'|'.$limit);
+        $cacheKey = 'tebar_posts_'.sha1($endpoint.'|'.$apiKey.'|'.$profileId.'|'.$limit.'|'.($cleanCursor ?? ''));
         if ($forceRefresh) {
             Cache::forget($cacheKey);
         }
 
-        $result = Cache::remember($cacheKey, now()->addSeconds(20), function () use ($apiKey, $profileId, $limit) {
-            return $this->client->request('GET', '/posts', $apiKey, $profileId, [
-                'limit' => $limit,
-                'sort' => 'newest',
-            ]);
+        $query = [
+            'limit' => $limit,
+            'sort' => 'newest',
+        ];
+        if ($cleanCursor !== null) {
+            $query['cursor'] = $cleanCursor;
+        }
+
+        $result = Cache::remember($cacheKey, now()->addSeconds(20), function () use ($apiKey, $profileId, $query) {
+            return $this->client->request('GET', '/posts', $apiKey, $profileId, $query);
         });
 
         if (! $result['ok']) {
@@ -86,7 +97,9 @@ class TebarPostService
             return [
                 'posts' => [],
                 'accounts' => [],
+                'cursor' => $cleanCursor,
                 'next_cursor' => null,
+                'limit' => $limit,
                 'source' => 'live_error',
                 'endpoint' => $endpoint,
                 'error' => $result['error'],
@@ -111,7 +124,9 @@ class TebarPostService
         return [
             'posts' => $this->normalizeList(is_array($raw) ? $raw : [], $accountMap),
             'accounts' => $accountsPayload['accounts'],
-            'next_cursor' => is_string($nextCursor) ? $nextCursor : null,
+            'cursor' => $cleanCursor,
+            'next_cursor' => is_string($nextCursor) && $nextCursor !== '' ? $nextCursor : null,
+            'limit' => $limit,
             'source' => 'live',
             'endpoint' => $endpoint,
             'error' => null,
