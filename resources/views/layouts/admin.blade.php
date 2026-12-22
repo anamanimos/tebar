@@ -20,8 +20,6 @@
     .sidebar-user-pop-item { width: 100%; display: flex; align-items: center; gap: 9px; padding: 8px 10px; border-radius: 8px; border: none; background: transparent; font-size: 13px; font-weight: 500; color: var(--heading, #0f172a); text-decoration: none; cursor: pointer; font-family: inherit; text-align: left; }
     .sidebar-user-pop-item:hover { background: var(--surface-subtle, #f8fafc); }
     .sidebar-user-pop-item.is-danger { color: #dc2626; }
-    .main-container { padding: 20px 24px !important; }
-    .topbar { padding: 12px 24px !important; min-height: 56px !important; }
     .section-header-bar { margin-bottom: 18px !important; }
     .card.bulk-section { padding: 18px 20px !important; }
   </style>
