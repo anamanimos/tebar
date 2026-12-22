@@ -35,9 +35,16 @@
 
   <div class="app-shell" id="app-shell">
     <aside class="app-sidebar" aria-label="Sidebar Administrator TEBAR">
-      <div style="display:flex;align-items:center;gap:10px;padding:4px 6px 14px;">
-        <img src="{{ asset('assets/images/tebar-icon.png') }}?v={{ filemtime(public_path('assets/images/tebar-icon.png')) }}" alt="TEBAR" style="width:36px;height:36px;object-fit:contain;" />
-        <strong style="font-size:17px;font-weight:800;letter-spacing:-0.4px;color:var(--heading);">TEBAR</strong>
+      <div class="workspace-switcher-wrap">
+        <a href="{{ route('admin.sso') }}" class="workspace-switcher-btn" style="text-decoration:none;">
+          <span class="workspace-switcher-icon" style="background:transparent;border:none;padding:0;width:44px;height:44px;box-shadow:none;">
+            <img src="{{ asset('assets/images/tebar-icon.png') }}?v={{ filemtime(public_path('assets/images/tebar-icon.png')) }}" alt="TEBAR DAMAIJAYA" style="width:100%;height:100%;object-fit:contain;display:block;" />
+          </span>
+          <span class="workspace-switcher-meta">
+            <span class="workspace-switcher-name" style="display:block;font-weight:800;letter-spacing:-0.2px;">TEBAR DAMAIJAYA</span>
+            <span class="workspace-switcher-sub" style="display:block;">Administrator</span>
+          </span>
+        </a>
       </div>
 
       <nav class="sidebar-nav">
