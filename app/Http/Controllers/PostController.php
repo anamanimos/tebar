@@ -356,7 +356,9 @@ class PostController extends Controller
     private function fetchPosts(Request $request, bool $forceRefresh): array
     {
         [$sessionKey, $sessionProfile] = $this->sessionCredentials($request);
-        $limit = max(10, min(100, (int) $request->query('limit', 50)));
+        $rawLimit = trim((string) $request->query('limit', '50'));
+        $fetchAll = strtolower($rawLimit) === 'all';
+        $limit = $fetchAll ? 100 : max(10, min(100, (int) $rawLimit));
         $cursor = trim((string) $request->query('cursor', ''));
         $page = max(1, (int) $request->query('page', 1));
 
@@ -366,7 +368,8 @@ class PostController extends Controller
             $forceRefresh,
             $limit,
             $cursor !== '' ? $cursor : null,
-            $page
+            $page,
+            $fetchAll
         );
     }
 

@@ -379,5 +379,16 @@ class TebarPostsTest extends TestCase
             ->assertJsonPath('cursor', 'cur_page_2')
             ->assertJsonPath('next_cursor', null)
             ->assertJsonPath('posts.0.content', 'Postingan halaman kedua');
+
+        // Selecting "Semua" (limit=all) aggregates all cursor pages
+        $this->getJson('/api/posts?limit=all')
+            ->assertOk()
+            ->assertJsonPath('limit', 'all')
+            ->assertJsonPath('known_pages', 1)
+            ->assertJsonPath('has_more_pages', false)
+            ->assertJsonPath('total_label', '2')
+            ->assertJsonCount(2, 'posts')
+            ->assertJsonPath('posts.0.content', 'Postingan halaman pertama')
+            ->assertJsonPath('posts.1.content', 'Postingan halaman kedua');
     }
 }

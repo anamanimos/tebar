@@ -949,7 +949,7 @@
     document.querySelector(".app-main")?.addEventListener("scroll", closeActionDropdown, { passive: true });
 
     let currentPage = Number(payload.page || 1);
-    let currentLimit = Number(payload.limit || 50);
+    let currentLimit = String(payload.limit || 50) === "all" ? "all" : Number(payload.limit || 50);
     let isLoadingPage = false;
 
     function buildPageItems(page, knownPages, hasMore) {
@@ -991,7 +991,7 @@
       const hasMore = Boolean(payload.has_more_pages);
 
       if (bar) bar.hidden = posts.length === 0 && knownPages <= 1 && !hasMore;
-      if (perPageSelect && Number(perPageSelect.value) !== currentLimit) {
+      if (perPageSelect && String(perPageSelect.value) !== String(currentLimit)) {
         perPageSelect.value = String(currentLimit);
       }
 
@@ -1055,8 +1055,14 @@
     });
 
     document.getElementById("posts-per-page")?.addEventListener("change", (e) => {
-      const val = Number(e.target.value || 50);
-      currentLimit = [25, 50, 100].includes(val) ? val : 50;
+      const raw = String(e.target.value || "50");
+      if (raw === "all") {
+        currentLimit = "all";
+        showToast("Memuat semua post...");
+      } else {
+        const val = Number(raw);
+        currentLimit = [25, 50, 100].includes(val) ? val : 50;
+      }
       loadPostsPage(1, {});
     });
 

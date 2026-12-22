@@ -232,10 +232,11 @@
       <div id="posts-pagination-controls" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;" @if($total === 0 && $knownPages <= 1 && !$hasMorePages) hidden @endif>
         <label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--muted-text);">
           <span>Per halaman</span>
-          <select id="posts-per-page" class="field-control" style="width:74px;height:30px;padding:0 8px;font-size:12px;">
+          <select id="posts-per-page" class="field-control" style="width:88px;height:30px;padding:0 8px;font-size:12px;">
             @foreach ([25, 50, 100] as $optLimit)
-              <option value="{{ $optLimit }}" {{ (int) ($payload['limit'] ?? 50) === $optLimit ? 'selected' : '' }}>{{ $optLimit }}</option>
+              <option value="{{ $optLimit }}" {{ (string) ($payload['limit'] ?? 50) === (string) $optLimit ? 'selected' : '' }}>{{ $optLimit }}</option>
             @endforeach
+            <option value="all" {{ (string) ($payload['limit'] ?? 50) === 'all' ? 'selected' : '' }}>Semua</option>
           </select>
         </label>
 

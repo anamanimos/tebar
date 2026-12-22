@@ -29,11 +29,11 @@ class TebarPostService
      *   profile_id: string|null
      * }
      */
-    public function listPosts(?string $overrideKey = null, ?string $overrideProfile = null, bool $forceRefresh = false, int $limit = 50, ?string $cursor = null, int $page = 1): array
+    public function listPosts(?string $overrideKey = null, ?string $overrideProfile = null, bool $forceRefresh = false, int $limit = 50, ?string $cursor = null, int $page = 1, bool $fetchAll = false): array
     {
         $limit = max(1, min(100, $limit));
-        $targetPage = max(1, $page);
-        $cleanCursor = $cursor !== null && trim($cursor) !== '' ? trim($cursor) : null;
+        $targetPage = $fetchAll ? 1 : max(1, $page);
+        $cleanCursor = (! $fetchAll && $cursor !== null && trim($cursor) !== '') ? trim($cursor) : null;
         $endpoint = $this->client->baseUrl().'/posts';
         $creds = $this->client->resolveEffectiveCredentials($overrideKey, $overrideProfile, $forceRefresh);
         $apiKey = $creds['api_key'];
@@ -55,7 +55,7 @@ class TebarPostService
                     'total_label' => '0',
                     'cursor' => null,
                     'next_cursor' => null,
-                    'limit' => $limit,
+                    'limit' => $fetchAll ? 'all' : $limit,
                     'source' => 'unconfigured',
                     'endpoint' => $endpoint,
                     'error' => null,
@@ -79,7 +79,7 @@ class TebarPostService
                 'total_label' => '0',
                 'cursor' => null,
                 'next_cursor' => null,
-                'limit' => $limit,
+                'limit' => $fetchAll ? 'all' : $limit,
                 'source' => 'unconfigured',
                 'endpoint' => $endpoint,
                 'error' => null,
@@ -87,6 +87,10 @@ class TebarPostService
                 'has_api_key' => false,
                 'profile_id' => $profileId !== '' ? $profileId : null,
             ];
+        }
+
+        if ($fetchAll) {
+            return $this->fetchAllPosts($endpoint, $apiKey, $profileId, $overrideKey, $overrideProfile, $forceRefresh, $fetchedAt);
         }
 
         $streamKey = sha1($endpoint.'|'.$apiKey.'|'.$profileId.'|'.$limit);
@@ -261,6 +265,123 @@ class TebarPostService
             'cursor' => $state['cursors'][$targetPage] ?? $cleanCursor,
             'next_cursor' => is_string($nextCursor) && $nextCursor !== '' ? $nextCursor : null,
             'limit' => $limit,
+            'source' => 'live',
+            'endpoint' => $endpoint,
+            'error' => null,
+            'fetched_at' => $fetchedAt,
+            'has_api_key' => true,
+            'profile_id' => $profileId !== '' ? $profileId : null,
+        ];
+    }
+
+    /**
+     * Walk all cursor pages (limit=100 per call, capped at 50 pages) when the user selects "Semua".
+     *
+     * @return array<string, mixed>
+     */
+    private function fetchAllPosts(
+        string $endpoint,
+        string $apiKey,
+        string $profileId,
+        ?string $overrideKey,
+        ?string $overrideProfile,
+        bool $forceRefresh,
+        string $fetchedAt
+    ): array {
+        $allCacheKey = 'tebar_posts_all_'.sha1($endpoint.'|'.$apiKey.'|'.$profileId);
+        if ($forceRefresh) {
+            Cache::forget($allCacheKey);
+        }
+
+        $aggregated = Cache::remember($allCacheKey, now()->addSeconds(45), function () use ($apiKey, $profileId) {
+            $rawAll = [];
+            $seenCursors = [];
+            $cur = null;
+            $err = null;
+
+            for ($i = 0; $i < 50; $i++) {
+                $query = ['limit' => 100, 'sort' => 'newest'];
+                if ($cur !== null && $cur !== '') {
+                    $query['cursor'] = $cur;
+                }
+
+                $res = $this->client->request('GET', '/posts', $apiKey, $profileId, $query);
+                if (! $res['ok']) {
+                    $err = $res['error'];
+                    break;
+                }
+
+                $items = is_array($res['body']['data'] ?? null) ? $res['body']['data'] : [];
+                foreach ($items as $it) {
+                    if (is_array($it)) {
+                        $rawAll[] = $it;
+                    }
+                }
+
+                $next = $res['body']['next_cursor'] ?? null;
+                if (! is_string($next) || $next === '' || isset($seenCursors[$next])) {
+                    break;
+                }
+                $seenCursors[$next] = true;
+                $cur = $next;
+            }
+
+            return [
+                'ok' => $err === null || $rawAll !== [],
+                'raw' => $rawAll,
+                'error' => $err,
+            ];
+        });
+
+        if (! ($aggregated['ok'] ?? false)) {
+            Cache::forget($allCacheKey);
+
+            return [
+                'posts' => [],
+                'accounts' => [],
+                'page' => 1,
+                'known_pages' => 1,
+                'has_more_pages' => false,
+                'start_row' => 0,
+                'end_row' => 0,
+                'known_total_rows' => 0,
+                'total_label' => '0',
+                'cursor' => null,
+                'next_cursor' => null,
+                'limit' => 'all',
+                'source' => 'live_error',
+                'endpoint' => $endpoint,
+                'error' => $aggregated['error'],
+                'fetched_at' => $fetchedAt,
+                'has_api_key' => true,
+                'profile_id' => $profileId !== '' ? $profileId : null,
+            ];
+        }
+
+        $accountMap = [];
+        $accountsPayload = $this->accountService->listAccounts($overrideKey, $overrideProfile, $forceRefresh);
+        foreach ($accountsPayload['accounts'] as $acc) {
+            if (! empty($acc['id'])) {
+                $accountMap[$acc['id']] = $acc;
+            }
+        }
+
+        $normalized = $this->normalizeList($aggregated['raw'] ?? [], $accountMap);
+        $count = count($normalized);
+
+        return [
+            'posts' => $normalized,
+            'accounts' => $accountsPayload['accounts'],
+            'page' => 1,
+            'known_pages' => 1,
+            'has_more_pages' => false,
+            'start_row' => $count > 0 ? 1 : 0,
+            'end_row' => $count,
+            'known_total_rows' => $count,
+            'total_label' => (string) $count,
+            'cursor' => null,
+            'next_cursor' => null,
+            'limit' => 'all',
             'source' => 'live',
             'endpoint' => $endpoint,
             'error' => null,
