@@ -29,11 +29,20 @@ class TebarPostService
      *   profile_id: string|null
      * }
      */
-    public function listPosts(?string $overrideKey = null, ?string $overrideProfile = null, bool $forceRefresh = false, int $limit = 50, ?string $cursor = null, int $page = 1, bool $fetchAll = false): array
-    {
+    public function listPosts(
+        ?string $overrideKey = null,
+        ?string $overrideProfile = null,
+        bool $forceRefresh = false,
+        int $limit = 50,
+        ?string $cursor = null,
+        int $page = 1,
+        bool $fetchAll = false,
+        array $filters = []
+    ): array {
         $limit = max(1, min(100, $limit));
         $targetPage = $fetchAll ? 1 : max(1, $page);
         $cleanCursor = (! $fetchAll && $cursor !== null && trim($cursor) !== '') ? trim($cursor) : null;
+        $hasActiveFilter = $this->hasActiveFilters($filters);
         $endpoint = $this->client->baseUrl().'/posts';
         $creds = $this->client->resolveEffectiveCredentials($overrideKey, $overrideProfile, $forceRefresh);
         $apiKey = $creds['api_key'];
@@ -89,8 +98,21 @@ class TebarPostService
             ];
         }
 
-        if ($fetchAll) {
-            return $this->fetchAllPosts($endpoint, $apiKey, $profileId, $overrideKey, $overrideProfile, $forceRefresh, $fetchedAt);
+        if ($fetchAll || $hasActiveFilter || ! empty($filters['counts_only'])) {
+            $allResult = $this->fetchAllPosts($endpoint, $apiKey, $profileId, $overrideKey, $overrideProfile, $forceRefresh, $fetchedAt);
+            if (! $hasActiveFilter && empty($filters['counts_only'])) {
+                return $allResult;
+            }
+
+            if (! empty($filters['counts_only'])) {
+                return [
+                    'ok' => $allResult['source'] !== 'live_error',
+                    'filter_counts' => $this->computeFilterCounts($allResult['posts'] ?? []),
+                    'total_rows' => count($allResult['posts'] ?? []),
+                ];
+            }
+
+            return $this->filterAndPaginatePosts($allResult, $filters, $targetPage, $limit, $fetchAll);
         }
 
         $streamKey = sha1($endpoint.'|'.$apiKey.'|'.$profileId.'|'.$limit);
@@ -718,6 +740,8 @@ class TebarPostService
             default => 'Teks',
         };
 
+        $isScheduled = $rowStatus === 'scheduled' && ! empty($post['scheduled_at']);
+
         return [
             'id' => $postId.'::'.$targetId,
             'post_id' => $postId,
@@ -738,6 +762,7 @@ class TebarPostService
             'media_urls' => $mediaUrls,
             'thumb_url' => $thumbUrl,
             'status' => $rowStatus,
+            'schedule_state' => $isScheduled ? 'scheduled' : 'unscheduled',
             'status_label' => $statusLabel,
             'badge_class' => $badgeCls,
             'status_order' => $statusOrder,
@@ -752,6 +777,126 @@ class TebarPostService
             'scheduled_ts' => $scheduleTs,
             'created_at' => (string) ($post['created_at'] ?? ''),
         ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $filters
+     */
+    private function hasActiveFilters(array $filters): bool
+    {
+        return ! empty($filters['platforms'])
+            || ! empty($filters['statuses'])
+            || ! empty($filters['schedules'])
+            || trim((string) ($filters['q'] ?? '')) !== '';
+    }
+
+    /**
+     * @param  array<string, mixed>  $allResult
+     * @param  array<string, mixed>  $filters
+     * @return array<string, mixed>
+     */
+    private function filterAndPaginatePosts(array $allResult, array $filters, int $page, int $limit, bool $fetchAll): array
+    {
+        if (($allResult['source'] ?? '') === 'live_error') {
+            return $allResult;
+        }
+
+        $platforms = array_values(array_filter(array_map('strval', (array) ($filters['platforms'] ?? []))));
+        $statuses = array_values(array_filter(array_map('strval', (array) ($filters['statuses'] ?? []))));
+        $schedules = array_values(array_filter(array_map('strval', (array) ($filters['schedules'] ?? []))));
+        $search = mb_strtolower(trim((string) ($filters['q'] ?? '')));
+
+        $allRows = is_array($allResult['posts'] ?? null) ? $allResult['posts'] : [];
+        $filtered = array_values(array_filter($allRows, function (array $row) use ($platforms, $statuses, $schedules, $search): bool {
+            if ($platforms !== [] && ! in_array((string) ($row['platform'] ?? ''), $platforms, true)) {
+                return false;
+            }
+            if ($statuses !== [] && ! in_array((string) ($row['status'] ?? ''), $statuses, true)) {
+                return false;
+            }
+            if ($schedules !== [] && ! in_array((string) ($row['schedule_state'] ?? 'unscheduled'), $schedules, true)) {
+                return false;
+            }
+            if ($search !== '') {
+                $hay = mb_strtolower(implode(' ', [
+                    (string) ($row['display_name'] ?? ''),
+                    (string) ($row['username'] ?? ''),
+                    (string) ($row['platform_label'] ?? ''),
+                    (string) ($row['content'] ?? ''),
+                ]));
+                if (! str_contains($hay, $search)) {
+                    return false;
+                }
+            }
+
+            return true;
+        }));
+
+        $totalFiltered = count($filtered);
+        if ($fetchAll) {
+            $slice = $filtered;
+            $page = 1;
+            $totalPages = 1;
+            $startRow = $totalFiltered > 0 ? 1 : 0;
+            $endRow = $totalFiltered;
+        } else {
+            $totalPages = max(1, (int) ceil($totalFiltered / $limit));
+            $page = min($page, $totalPages);
+            $offset = ($page - 1) * $limit;
+            $slice = array_slice($filtered, $offset, $limit);
+            $startRow = $totalFiltered > 0 ? ($offset + 1) : 0;
+            $endRow = $totalFiltered > 0 ? ($offset + count($slice)) : 0;
+        }
+
+        return [
+            'posts' => $slice,
+            'accounts' => $allResult['accounts'] ?? [],
+            'page' => $page,
+            'known_pages' => $totalPages,
+            'has_more_pages' => false,
+            'start_row' => $startRow,
+            'end_row' => $endRow,
+            'known_total_rows' => $totalFiltered,
+            'total_label' => (string) $totalFiltered,
+            'cursor' => null,
+            'next_cursor' => null,
+            'limit' => $fetchAll ? 'all' : $limit,
+            'filter_counts' => $this->computeFilterCounts($allRows),
+            'source' => $allResult['source'] ?? 'live',
+            'endpoint' => $allResult['endpoint'] ?? '',
+            'error' => null,
+            'fetched_at' => $allResult['fetched_at'] ?? '',
+            'has_api_key' => (bool) ($allResult['has_api_key'] ?? true),
+            'profile_id' => $allResult['profile_id'] ?? null,
+        ];
+    }
+
+    /**
+     * @param  array<int, array<string, mixed>>  $rows
+     * @return array{platforms: array<string, int>, statuses: array<string, int>, schedules: array<string, int>}
+     */
+    private function computeFilterCounts(array $rows): array
+    {
+        $counts = [
+            'platforms' => [],
+            'statuses' => [],
+            'schedules' => ['scheduled' => 0, 'unscheduled' => 0],
+        ];
+
+        foreach ($rows as $row) {
+            $plat = (string) ($row['platform'] ?? '');
+            if ($plat !== '') {
+                $counts['platforms'][$plat] = ($counts['platforms'][$plat] ?? 0) + 1;
+            }
+            $st = (string) ($row['status'] ?? '');
+            if ($st !== '') {
+                $counts['statuses'][$st] = ($counts['statuses'][$st] ?? 0) + 1;
+            }
+            $sched = (string) ($row['schedule_state'] ?? 'unscheduled');
+            $counts['schedules'][$sched] = ($counts['schedules'][$sched] ?? 0) + 1;
+        }
+
+        return $counts;
     }
 
     private function resolveRowStatus(string $postStatus, string $targetStatus): string

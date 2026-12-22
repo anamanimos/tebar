@@ -391,4 +391,88 @@ class TebarPostsTest extends TestCase
             ->assertJsonPath('posts.0.content', 'Postingan halaman pertama')
             ->assertJsonPath('posts.1.content', 'Postingan halaman kedua');
     }
+
+    public function test_posts_server_side_filter_for_unscheduled_and_status_across_pages(): void
+    {
+        config([
+            'services.tebar.base_url' => 'https://api.tebar.app/v1',
+            'services.tebar.api_key' => 'tb_live_test_key',
+            'services.tebar.profile_id' => 'prof-1',
+        ]);
+
+        Http::fake(function ($request) {
+            if (str_ends_with($request->url(), '/v1/accounts')) {
+                return Http::response(['data' => []], 200);
+            }
+
+            if (str_contains($request->url(), '/v1/posts')) {
+                parse_str((string) parse_url($request->url(), PHP_URL_QUERY), $q);
+                $cursor = $q['cursor'] ?? null;
+
+                if ($cursor === 'cur_p2') {
+                    return Http::response([
+                        'data' => [
+                            [
+                                'id' => 'post-pub-no-sched',
+                                'profile_id' => 'prof-1',
+                                'content' => 'Terbit langsung tanpa jadwal',
+                                'type' => 'text',
+                                'status' => 'published',
+                                'scheduled_at' => null,
+                                'targets' => [['id' => 't2', 'account_id' => 'a1', 'platform' => 'instagram', 'status' => 'published']],
+                            ],
+                            [
+                                'id' => 'post-draft-1',
+                                'profile_id' => 'prof-1',
+                                'content' => 'Draft belum dijadwalkan',
+                                'type' => 'text',
+                                'status' => 'draft',
+                                'scheduled_at' => null,
+                                'targets' => [['id' => 't3', 'account_id' => 'a1', 'platform' => 'threads', 'status' => 'pending']],
+                            ],
+                        ],
+                        'next_cursor' => null,
+                    ], 200);
+                }
+
+                return Http::response([
+                    'data' => [[
+                        'id' => 'post-sched-1',
+                        'profile_id' => 'prof-1',
+                        'content' => 'Post terjadwal halaman satu',
+                        'type' => 'text',
+                        'status' => 'scheduled',
+                        'scheduled_at' => '2026-12-30T10:00:00Z',
+                        'targets' => [['id' => 't1', 'account_id' => 'a1', 'platform' => 'instagram', 'status' => 'pending']],
+                    ]],
+                    'next_cursor' => 'cur_p2',
+                ], 200);
+            }
+
+            return Http::response([], 200);
+        });
+
+        // Filter unscheduled returns BOTH page-2 items (published & draft) and excludes scheduled post
+        $this->getJson('/api/posts?schedules=unscheduled')
+            ->assertOk()
+            ->assertJsonPath('known_total_rows', 2)
+            ->assertJsonCount(2, 'posts')
+            ->assertJsonPath('posts.0.schedule_state', 'unscheduled')
+            ->assertJsonPath('posts.1.schedule_state', 'unscheduled');
+
+        // Filter statuses=draft finds draft even though page 1 only has scheduled posts
+        $this->getJson('/api/posts?statuses=draft')
+            ->assertOk()
+            ->assertJsonCount(1, 'posts')
+            ->assertJsonPath('posts.0.content', 'Draft belum dijadwalkan');
+
+        // counts_only returns full cross-page counts for Filter modal
+        $this->getJson('/api/posts?counts_only=1')
+            ->assertOk()
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('filter_counts.schedules.scheduled', 1)
+            ->assertJsonPath('filter_counts.schedules.unscheduled', 2)
+            ->assertJsonPath('filter_counts.statuses.draft', 1)
+            ->assertJsonPath('filter_counts.statuses.published', 1);
+    }
 }

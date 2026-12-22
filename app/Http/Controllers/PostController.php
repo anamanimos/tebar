@@ -362,6 +362,19 @@ class PostController extends Controller
         $cursor = trim((string) $request->query('cursor', ''));
         $page = max(1, (int) $request->query('page', 1));
 
+        $splitParam = fn (string $key): array => array_values(array_filter(
+            array_map('trim', explode(',', (string) $request->query($key, ''))),
+            fn (string $v) => $v !== ''
+        ));
+
+        $filters = [
+            'platforms' => $splitParam('platforms'),
+            'statuses' => $splitParam('statuses'),
+            'schedules' => $splitParam('schedules'),
+            'q' => trim((string) $request->query('q', '')),
+            'counts_only' => $request->boolean('counts_only'),
+        ];
+
         return $this->postService->listPosts(
             $sessionKey,
             $sessionProfile,
@@ -369,7 +382,8 @@ class PostController extends Controller
             $limit,
             $cursor !== '' ? $cursor : null,
             $page,
-            $fetchAll
+            $fetchAll,
+            $filters
         );
     }
 

@@ -52,6 +52,11 @@
     { key: "canceled", label: "Dibatalkan" }
   ];
 
+  const POST_SCHEDULES = [
+    { key: "scheduled", label: "Terjadwal" },
+    { key: "unscheduled", label: "Tidak Terjadwal" }
+  ];
+
   let payload = window.__TEBAR_DATA__ || { accounts: [], posts: [], source: "unconfigured", error: null };
   let accounts = Array.isArray(payload.accounts) ? payload.accounts : [];
   let posts = Array.isArray(payload.posts) ? payload.posts : [];
@@ -72,6 +77,7 @@
     search: "",
     platforms: [],
     statuses: initialStatus.slice(),
+    schedules: [],
     sortKey: "scheduled_ts",
     sortDir: "desc"
   };
@@ -118,7 +124,7 @@
     const resetBtn = document.getElementById("btn-reset-filters");
     const applyBtn = document.getElementById("btn-apply-filter");
 
-    if (!openBtn || !modal || !sectionsEl) return { syncIndicators: () => {} };
+    if (!openBtn || !modal || !sectionsEl) return { syncIndicators: () => {}, refreshCounts: () => {} };
 
     let draft = {};
 
@@ -178,7 +184,10 @@
           const selected = draft[g.stateKey] || [];
           const optionsHtml = g.options
             .map((opt) => {
-              const cnt = items.filter((item) => item[g.itemField] === opt.key).length;
+              const customCnt = typeof config.getCount === "function" ? config.getCount(g, opt, items) : null;
+              const cnt = customCnt !== null && customCnt !== undefined
+                ? customCnt
+                : items.filter((item) => item[g.itemField] === opt.key).length;
               const isChecked = selected.includes(opt.key);
               return `
                 <label class="filter-check-pill ${isChecked ? "checked" : ""}">
@@ -230,6 +239,9 @@
       });
       renderModalSections();
       modal.classList.add("open");
+      if (typeof config.onOpen === "function") {
+        config.onOpen(renderModalSections);
+      }
     }
 
     function closeModal() {
@@ -803,6 +815,7 @@
     const filtered = posts.filter((post) => {
       if (postsState.platforms.length > 0 && !postsState.platforms.includes(post.platform)) return false;
       if (postsState.statuses.length > 0 && !postsState.statuses.includes(post.status)) return false;
+      if (postsState.schedules.length > 0 && !postsState.schedules.includes(post.schedule_state || "unscheduled")) return false;
       if (q) {
         const hay = `${post.display_name} ${post.username} ${post.platform_label} ${post.content}`.toLowerCase();
         if (!hay.includes(q)) return false;
@@ -906,21 +919,64 @@
     const tbody = document.getElementById("posts-tbody");
     if (!tbody) return;
 
+    let globalFilterCounts = payload.filter_counts || null;
+    let isLoadingCounts = false;
+
+    const hasServerFilters = () =>
+      postsState.platforms.length > 0 ||
+      postsState.statuses.length > 0 ||
+      postsState.schedules.length > 0 ||
+      postsState.search.trim() !== "";
+
     createMultiselectFilter({
       state: postsState,
       getItems: () => posts,
       groups: [
         { title: "Platform", stateKey: "platforms", itemField: "platform", options: ALL_PLATFORMS },
-        { title: "Status Post", stateKey: "statuses", itemField: "status", options: POST_STATUSES }
+        { title: "Status Post", stateKey: "statuses", itemField: "status", options: POST_STATUSES },
+        { title: "Jadwal", stateKey: "schedules", itemField: "schedule_state", options: POST_SCHEDULES }
       ],
-      onChange: renderPostsTable
+      getCount: (group, opt) => {
+        if (!globalFilterCounts) return null;
+        if (group.stateKey === "platforms") return Number(globalFilterCounts.platforms?.[opt.key] ?? 0);
+        if (group.stateKey === "statuses") return Number(globalFilterCounts.statuses?.[opt.key] ?? 0);
+        if (group.stateKey === "schedules") return Number(globalFilterCounts.schedules?.[opt.key] ?? 0);
+        return null;
+      },
+      onOpen: async (rerenderModal) => {
+        if (globalFilterCounts || isLoadingCounts || !payload.has_api_key) return;
+        if (!payload.has_more_pages && Number(payload.known_pages || 1) <= 1) return;
+        isLoadingCounts = true;
+        try {
+          const apiUrl = window.__TEBAR_POSTS_API__ || "/api/posts";
+          const res = await fetch(`${apiUrl}?counts_only=1`, { headers: { Accept: "application/json" } });
+          if (res.ok) {
+            const json = await res.json();
+            if (json.ok && json.filter_counts) {
+              globalFilterCounts = json.filter_counts;
+              rerenderModal();
+            }
+          }
+        } catch (_) {
+          // Non-fatal; falls back to current page counts
+        } finally {
+          isLoadingCounts = false;
+        }
+      },
+      onChange: () => {
+        loadPostsPage(1, {});
+      }
     });
 
     const searchInput = document.getElementById("search-posts");
+    let searchTimer = null;
     if (searchInput) {
       searchInput.addEventListener("input", () => {
         postsState.search = searchInput.value;
-        renderPostsTable();
+        clearTimeout(searchTimer);
+        searchTimer = setTimeout(() => {
+          loadPostsPage(1, {});
+        }, 280);
       });
     }
 
@@ -1018,6 +1074,10 @@
         page: String(Math.max(1, targetPage)),
         limit: String(currentLimit),
       });
+      if (postsState.platforms.length > 0) params.set("platforms", postsState.platforms.join(","));
+      if (postsState.statuses.length > 0) params.set("statuses", postsState.statuses.join(","));
+      if (postsState.schedules.length > 0) params.set("schedules", postsState.schedules.join(","));
+      if (postsState.search.trim() !== "") params.set("q", postsState.search.trim());
       if (options.refresh) params.set("refresh", "1");
 
       try {
@@ -1025,6 +1085,7 @@
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         payload = await res.json();
         posts = Array.isArray(payload.posts) ? payload.posts : [];
+        if (payload.filter_counts) globalFilterCounts = payload.filter_counts;
         currentPage = Number(payload.page || targetPage || 1);
 
         updatePostsCounts();
