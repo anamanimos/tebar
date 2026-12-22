@@ -49,3 +49,7 @@ Boost replaces these bootstrap instructions with guidelines tailored to the appl
 ## Deployment Rule (GitHub -> VPS)
 - Always commit and push changes to GitHub (`origin main`) first before deploying to the VPS (`tebar.damaijaya.my.id`).
 - On the VPS, deploy by pulling from GitHub (`git pull origin main`) rather than overwriting with ad-hoc tarballs, so GitHub and production stay in sync.
+
+## UI & Confirmation Rule (SweetAlert2)
+- All user-facing confirmations (logout, delete, disconnect, etc.) must use SweetAlert2 (`Swal.fire`) instead of native browser `confirm()` / `alert()`.
+- Always apply `buttonsStyling: false` and `customClass: { popup: 'tebar-swal-popup', title: 'tebar-swal-title', htmlContainer: 'tebar-swal-html', actions: 'tebar-swal-actions', confirmButton: 'btn-primary', cancelButton: 'btn-secondary' }` so SweetAlert2 dialogs match the TEBAR theme.
