@@ -223,6 +223,38 @@ class WhatsappController extends Controller
         return back()->with('status', 'WA Newsletter berhasil diputuskan.');
     }
 
+    public function moveWorkspace(Request $request, WhatsappConnection $connection): JsonResponse
+    {
+        if (! $this->canManage($request, $connection)) {
+            return response()->json(['ok' => false, 'message' => 'Tidak diizinkan.'], 403);
+        }
+
+        $validated = $request->validate([
+            'workspace_id' => ['required', 'string', 'max:120'],
+        ]);
+        $targetWs = trim((string) $validated['workspace_id']);
+        $user = $request->user();
+
+        if ($user && ! $user->canAccessWorkspaceId($targetWs)) {
+            return response()->json(['ok' => false, 'message' => 'Anda tidak memiliki akses ke workspace tujuan.'], 403);
+        }
+
+        $connection->update(['workspace_id' => $targetWs]);
+        if (\App\Models\WhatsappConversation::tableReady()) {
+            \App\Models\WhatsappConversation::query()
+                ->where('whatsapp_connection_id', $connection->id)
+                ->update(['workspace_id' => $targetWs]);
+        }
+        if (\App\Models\WhatsappNewsletter::tableReady()) {
+            \App\Models\WhatsappNewsletter::query()
+                ->where('whatsapp_connection_id', $connection->id)
+                ->update(['workspace_id' => $targetWs]);
+        }
+        Cache::flush();
+
+        return response()->json(['ok' => true, 'message' => 'Akun WhatsApp berhasil dipindahkan.']);
+    }
+
     private function activeWorkspaceId(Request $request): ?string
     {
         $ws = $request->session()->get('tebar_profile_id')

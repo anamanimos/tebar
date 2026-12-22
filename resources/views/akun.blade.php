@@ -28,9 +28,7 @@
       <button type="button" class="btn-icon" id="btn-sync-mobile" title="Muat ulang">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg>
       </button>
-      <button type="button" class="btn-primary" data-open-api-modal>
-        <span>API Key</span>
-      </button>
+      <button type="button" class="btn-primary" id="btn-open-connect-modal-mobile" style="height:32px;padding:0 12px;font-size:12.5px;">+ Hubungkan</button>
     </div>
   </header>
 @endsection
@@ -40,9 +38,15 @@
     $accounts = $payload['accounts'] ?? [];
     $total = count($accounts);
     $activeCount = count(array_filter($accounts, fn ($a) => $a['status'] === 'active'));
+    $hasActiveWaForNewsletter = collect($accounts)->contains(function ($a) {
+        return ($a['platform'] ?? '') === 'whatsapp'
+            && ($a['provider'] ?? '') === 'gowa_whatsapp'
+            && ($a['status'] ?? '') === 'active';
+    });
+    $wsActiveName = $workspaceContext['active_name'] ?? 'Workspace Utama';
+    $isAdminUser = auth()->user()?->isAdmin() ?? false;
   @endphp
 
-  <!-- Section Header promoted to replace duplicate page title + action buttons -->
   <div class="section-header-bar">
     <div class="section-heading-group">
       <div class="section-icon-tile">
@@ -57,11 +61,14 @@
       </div>
     </div>
 
-    <div style="display:flex;align-items:center;gap:10px;">
+    <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
       <span style="display:inline-flex;align-items:center;gap:6px;font-size:12.5px;font-weight:600;color:var(--success-text);">
         <span style="width:7px;height:7px;border-radius:9999px;background:var(--success-dot);"></span>
         <span id="section-ratio-text">{{ $activeCount }}/{{ $total }} terhubung</span>
       </span>
+      <button type="button" id="btn-open-connect-modal" class="btn-primary" style="height:32px;padding:0 12px;font-size:12px;">
+        <span>+ Hubungkan akun</span>
+      </button>
       <a href="{{ route('akun.export') }}" class="btn-secondary" style="height:32px;padding:0 11px;font-size:12px;">
         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
         <span>CSV</span>
@@ -69,7 +76,6 @@
     </div>
   </div>
 
-  <!-- API Status Notice (shown when in unconfigured mode or when live API returns an error) -->
   @if ($payload['source'] === 'live_error' && $payload['error'])
     <div class="api-notice is-error" role="alert">
       <div class="api-notice-left">
@@ -93,14 +99,12 @@
     </div>
   @endif
 
-  <!-- Standard Filter Bar & Multiselect Modal -->
   @include('partials.filter-toolbar', [
     'searchId' => 'search-akun',
     'searchPlaceholder' => 'Cari nama atau @username...',
     'modalTitle' => 'Filter Daftar Akun',
   ])
 
-  <!-- Account Table Card -->
   <section class="card">
     <div class="table-wrap">
       <table class="hidro-table" id="accounts-table" @if($total === 0) style="display:none;" @endif>
@@ -130,6 +134,7 @@
                 <span class="sort-indicator" data-sort-icon="status">&#8597;</span>
               </span>
             </th>
+            <th style="width:48px;"></th>
           </tr>
         </thead>
         <tbody id="accounts-tbody">
@@ -161,6 +166,7 @@
                   <span>{{ $acc['status_label'] }}</span>
                 </span>
               </td>
+              <td style="width:48px;"></td>
             </tr>
           @endforeach
         </tbody>
@@ -183,4 +189,451 @@
       <span class="font-mono" id="last-updated-label">Diperbarui {{ $payload['fetched_at'] }}</span>
     </div>
   </section>
+
+  <!-- Modal Hubungkan Akun Baru (WhatsApp GOWA, GOWA Existing, Remote Link, WA Newsletter) -->
+  <div class="modal-backdrop" id="connect-account-modal" role="dialog" aria-modal="true" aria-labelledby="connect-account-title">
+    <div class="modal-card" style="max-width:500px;">
+      <div class="modal-head">
+        <h3 id="connect-account-title">Hubungkan akun baru</h3>
+        <button type="button" class="btn-icon" style="width:30px;height:30px;" id="btn-close-connect-modal" aria-label="Tutup">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+
+      <!-- Step 1: Pilih Platform / Opsi Link -->
+      <div class="modal-body" id="connect-step-1" style="gap:14px;">
+        <div style="display:grid;grid-template-columns:repeat(auto-fill, minmax(150px, 1fr));gap:10px;">
+          <button type="button" id="btn-choose-wa-direct" style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:18px 14px;border:1px solid var(--border);border-radius:12px;background:var(--surface, #fff);cursor:pointer;text-align:center;">
+            <img src="{{ asset('assets/images/whatsapp-logo.avif') }}" alt="WhatsApp" style="width:38px;height:38px;border-radius:9999px;object-fit:cover;box-shadow:0 2px 6px rgba(0,0,0,0.08);" />
+            <div>
+              <strong style="display:block;font-size:13.5px;color:var(--heading);">WhatsApp</strong>
+              <span style="font-size:11.5px;color:var(--muted-text);">Scan QR / Pairing</span>
+            </div>
+          </button>
+
+          <button type="button" id="btn-choose-wa-newsletter" {{ $hasActiveWaForNewsletter ? '' : 'disabled' }} title="{{ $hasActiveWaForNewsletter ? 'Pilih WA Newsletter' : 'Hubungkan akun WhatsApp terlebih dahulu' }}" style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:18px 14px;border:1px solid var(--border);border-radius:12px;background:var(--surface, #fff);cursor:{{ $hasActiveWaForNewsletter ? 'pointer' : 'not-allowed' }};opacity:{{ $hasActiveWaForNewsletter ? '1' : '0.45' }};text-align:center;">
+            <img src="{{ asset('assets/images/whatsapp-logo.avif') }}" alt="WA Newsletter" style="width:38px;height:38px;border-radius:9999px;object-fit:cover;box-shadow:0 2px 6px rgba(0,0,0,0.08);" />
+            <div>
+              <strong style="display:block;font-size:13.5px;color:var(--heading);">WA Newsletter</strong>
+              <span style="font-size:11.5px;color:var(--muted-text);">{{ $hasActiveWaForNewsletter ? 'Channel Admin' : 'Butuh WA Terhubung' }}</span>
+            </div>
+          </button>
+        </div>
+
+        <button type="button" id="btn-open-remote-link-step" style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:13px 15px;border:1px solid var(--border);border-radius:12px;background:var(--surface-subtle, #f8fafc);cursor:pointer;text-align:left;width:100%;">
+          <div style="display:flex;align-items:flex-start;gap:10px;">
+            <span style="color:var(--muted-text);margin-top:2px;">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+            </span>
+            <div>
+              <div style="font-size:13px;font-weight:600;color:var(--heading);">Akunnya login di HP atau komputer lain?</div>
+              <div style="font-size:11.5px;color:var(--muted-text);margin-top:2px;">Kirim link ke perangkat itu, atau ke klienmu. Akun terhubung tanpa perlu login ke Tebar di sana.</div>
+            </div>
+          </div>
+          <span style="color:var(--muted-text);font-size:16px;">&rsaquo;</span>
+        </button>
+      </div>
+
+      <!-- Step 2 (Admin): Pilih Ambil dari GOWA atau Tambah Baru -->
+      @if ($isAdminUser)
+      <div class="modal-body" id="connect-step-wa-choice" style="display:none;gap:14px;">
+        <div style="font-size:13px;color:var(--muted-text);line-height:1.5;">
+          Akun WhatsApp baru akan otomatis diberi nama sesuai workspace <strong>{{ $wsActiveName }}</strong>.
+        </div>
+        <div style="display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;">
+          <button type="button" class="btn-secondary" id="btn-wa-choice-back">Kembali</button>
+          <button type="button" class="btn-secondary" id="btn-wa-pick-gowa">Ambil dari Akun GOWA</button>
+          <button type="button" class="btn-primary" id="btn-wa-new-qr">Tambah Baru (Scan QR)</button>
+        </div>
+      </div>
+
+      <!-- Step 2b (Admin): List Device dari Server GOWA -->
+      <div class="modal-body" id="connect-step-gowa-list" style="display:none;gap:12px;">
+        <div style="font-size:13px;font-weight:600;color:var(--heading);">Pilih Device dari Server GOWA</div>
+        <div id="gowa-devices-list" style="display:flex;flex-direction:column;gap:8px;max-height:290px;overflow-y:auto;"></div>
+        <div style="display:flex;justify-content:flex-end;gap:8px;border-top:1px solid var(--border-subtle);padding-top:10px;">
+          <button type="button" class="btn-secondary" id="btn-gowa-list-back">Kembali</button>
+        </div>
+      </div>
+      @endif
+
+      <!-- Step QR & Pairing WhatsApp -->
+      <div class="modal-body" id="connect-step-wa-qr" style="display:none;gap:12px;">
+        <div id="wa-qr-status-text" style="font-size:13px;color:var(--muted-text);">Mempersiapkan sesi WhatsApp...</div>
+        <div id="wa-qr-box" style="display:flex;align-items:center;justify-content:center;padding:14px;border:1px solid var(--border);border-radius:12px;background:#fff;min-height:210px;">
+          <span style="font-size:12.5px;color:var(--muted-text);">Memuat QR Code...</span>
+        </div>
+        <div style="display:flex;gap:8px;align-items:center;">
+          <input type="text" id="wa-pair-phone" class="field-control" placeholder="Atau masukkan No WA (cth: 62812...)" style="flex:1;height:36px;padding:0 10px;border:1px solid var(--border);border-radius:8px;font-size:12.5px;" />
+          <button type="button" id="btn-wa-pair" class="btn-secondary" style="height:36px;padding:0 12px;font-size:12px;">Kode Pairing</button>
+        </div>
+        <div id="wa-pair-code-box" style="display:none;padding:10px;border-radius:8px;background:#f0fdf4;border:1px solid #bbf7d0;color:#166534;font-family:'JetBrains Mono',monospace;font-size:16px;font-weight:700;text-align:center;letter-spacing:2px;"></div>
+        <div id="wa-post-connect-actions" style="display:none;padding:10px 12px;border-radius:10px;background:#eff6ff;border:1px solid #bfdbfe;gap:8px;flex-direction:column;">
+          <div style="font-size:12.5px;font-weight:600;color:#1e3a8a;">WhatsApp terhubung! Mau sekalian hubungkan WA Newsletter yang Anda kelola?</div>
+          <div style="display:flex;gap:8px;justify-content:flex-end;">
+            <button type="button" class="btn-secondary" id="btn-wa-post-reload" style="height:32px;font-size:12px;">Nanti Saja</button>
+            <button type="button" class="btn-primary" id="btn-wa-post-newsletter" style="height:32px;font-size:12px;">Pilih WA Newsletter</button>
+          </div>
+        </div>
+        <div style="display:flex;justify-content:flex-end;gap:8px;">
+          <button type="button" class="btn-secondary" id="btn-wa-qr-back">Kembali</button>
+          <button type="button" class="btn-secondary" id="btn-wa-qr-refresh">Refresh QR</button>
+        </div>
+      </div>
+
+      <!-- Step Remote Connect Link -->
+      <div class="modal-body" id="connect-step-remote" style="display:none;gap:12px;">
+        <div style="font-size:13px;color:var(--muted-text);line-height:1.5;">
+          Untuk akun yang login di HP atau komputer lain. Buka link di perangkat itu, pilih platform, lalu beri izin. Tidak perlu login ke Tebar di sana.<br>
+          Akunnya masuk ke workspace <strong>{{ $wsActiveName }}</strong>.
+        </div>
+        <div>
+          <div style="font-size:12px;font-weight:600;color:var(--heading);margin-bottom:6px;">Platform</div>
+          <button type="button" style="display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border-radius:8px;border:1px solid #16a34a;background:#f0fdf4;color:#166534;font-size:12.5px;font-weight:600;">
+            <img src="{{ asset('assets/images/whatsapp-logo.avif') }}" alt="" style="width:16px;height:16px;border-radius:9999px;object-fit:cover;" />
+            <span>WhatsApp</span>
+          </button>
+        </div>
+        <div id="remote-link-result" style="display:none;gap:8px;flex-direction:column;">
+          <div style="display:flex;gap:8px;">
+            <input type="text" id="remote-link-url" readonly style="flex:1;height:36px;padding:0 10px;border:1px solid var(--border);border-radius:8px;font-family:'JetBrains Mono',monospace;font-size:12px;background:#f8fafc;" />
+            <button type="button" id="btn-copy-remote-link" class="btn-primary" style="height:36px;padding:0 12px;font-size:12px;">Salin</button>
+          </div>
+          <div id="remote-link-exp" style="font-size:11.5px;color:var(--muted-text);"></div>
+        </div>
+        <div style="display:flex;justify-content:flex-end;gap:8px;">
+          <button type="button" class="btn-secondary" id="btn-remote-back">Kembali</button>
+          <button type="button" class="btn-primary" id="btn-create-remote-link">Buat link</button>
+        </div>
+      </div>
+
+      <!-- Step WA Newsletter -->
+      <div class="modal-body" id="connect-step-newsletter" style="display:none;gap:12px;">
+        <div style="font-size:13px;color:var(--muted-text);">Pilih WA Newsletter yang Anda kelola (Admin/Owner) untuk dihubungkan ke workspace ini:</div>
+        <div id="wa-newsletter-list" style="display:flex;flex-direction:column;gap:8px;max-height:280px;overflow-y:auto;"></div>
+        <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:6px;">
+          <button type="button" class="btn-secondary" id="btn-nl-back">Kembali</button>
+          <button type="button" class="btn-primary" id="btn-nl-done">Selesai</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="action-dropdown-menu" id="row-action-menu" role="menu" aria-label="Menu Aksi Akun"></div>
+
+  <script>
+    window.__TEBAR_WA_CONNECT_URL__ = @json(route('api.whatsapp.connect'));
+    window.__TEBAR_WA_GOWA_DEVICES_URL__ = @json(route('api.whatsapp.gowa-devices'));
+    window.__TEBAR_WA_ATTACH_URL__ = @json(route('api.whatsapp.attach-existing'));
+    window.__TEBAR_WA_BASE__ = @json(url('/api/whatsapp'));
+    window.__TEBAR_WA_DELETE_BASE__ = @json(url('/whatsapp/connections'));
+    window.__TEBAR_CONNECT_INVITE_URL__ = @json(route('api.connect-invites.store'));
+    window.__TEBAR_WA_NEWSLETTERS_AVAILABLE_URL__ = @json(route('api.whatsapp.newsletters.available'));
+    window.__TEBAR_WA_NEWSLETTERS_STORE_URL__ = @json(route('api.whatsapp.newsletters.store'));
+    window.__TEBAR_WORKSPACES_LIST__ = @json($workspaceContext['workspaces'] ?? []);
+    window.__TEBAR_ACTIVE_WORKSPACE_ID__ = @json($payload['profile_id'] ?? ($workspaceContext['active_id'] ?? ''));
+    window.__TEBAR_IS_ADMIN__ = @json($isAdminUser);
+    window.__TEBAR_ACTIVE_WS_NAME__ = @json($wsActiveName);
+
+    (() => {
+      const modal = document.getElementById('connect-account-modal');
+      const openBtn = document.getElementById('btn-open-connect-modal');
+      const openMobileBtn = document.getElementById('btn-open-connect-modal-mobile');
+      const closeBtn = document.getElementById('btn-close-connect-modal');
+      const step1 = document.getElementById('connect-step-1');
+      const stepWaChoice = document.getElementById('connect-step-wa-choice');
+      const stepGowaList = document.getElementById('connect-step-gowa-list');
+      const stepWaQr = document.getElementById('connect-step-wa-qr');
+      const stepRemote = document.getElementById('connect-step-remote');
+      const stepNl = document.getElementById('connect-step-newsletter');
+      const csrf = document.querySelector('meta[name="csrf-token"]')?.content || '';
+
+      let pollTimer = null;
+      let currentConnId = null;
+
+      function hideAllSteps() {
+        [step1, stepWaChoice, stepGowaList, stepWaQr, stepRemote, stepNl].forEach((el) => {
+          if (el) el.style.display = 'none';
+        });
+      }
+
+      function showStep(el) {
+        hideAllSteps();
+        if (el) el.style.display = 'flex';
+      }
+
+      function stopPoll() {
+        if (pollTimer) {
+          clearInterval(pollTimer);
+          pollTimer = null;
+        }
+      }
+
+      function openModal() {
+        showStep(step1);
+        modal?.classList.add('open');
+      }
+
+      function closeModal() {
+        stopPoll();
+        modal?.classList.remove('open');
+      }
+
+      openBtn?.addEventListener('click', openModal);
+      openMobileBtn?.addEventListener('click', openModal);
+      closeBtn?.addEventListener('click', closeModal);
+      modal?.addEventListener('click', (e) => {
+        if (e.target === modal) closeModal();
+      });
+
+      // Step 1 -> WhatsApp
+      document.getElementById('btn-choose-wa-direct')?.addEventListener('click', () => {
+        if (window.__TEBAR_IS_ADMIN__ && stepWaChoice) {
+          showStep(stepWaChoice);
+        } else {
+          startNewWaQr();
+        }
+      });
+
+      document.getElementById('btn-wa-choice-back')?.addEventListener('click', () => showStep(step1));
+      document.getElementById('btn-wa-new-qr')?.addEventListener('click', startNewWaQr);
+      document.getElementById('btn-wa-pick-gowa')?.addEventListener('click', () => {
+        showStep(stepGowaList);
+        loadGowaDevices();
+      });
+      document.getElementById('btn-gowa-list-back')?.addEventListener('click', () => showStep(stepWaChoice));
+
+      async function loadGowaDevices() {
+        const listEl = document.getElementById('gowa-devices-list');
+        if (!listEl) return;
+        listEl.innerHTML = '<div style="font-size:13px;color:var(--muted-text);padding:12px 0;">Memuat device dari server GOWA...</div>';
+        try {
+          const res = await fetch(window.__TEBAR_WA_GOWA_DEVICES_URL__, { headers: { Accept: 'application/json' } });
+          const data = await res.json();
+          const devices = data.devices || [];
+          if (!res.ok || !devices.length) {
+            listEl.innerHTML = `<div style="font-size:13px;color:var(--muted-text);">${data.message || 'Belum ada device di GOWA.'}</div>`;
+            return;
+          }
+          listEl.innerHTML = devices.map((d, i) => {
+            const stateText = d.is_logged_in ? '<span style="color:#16a34a;">Logged in</span>' : '<span style="color:#b45309;">Disconnected</span>';
+            const subInfo = [d.phone ? '+' + d.phone : d.device_id, stateText, d.linked_workspace_name ? 'Workspace: ' + d.linked_workspace_name : ''].filter(Boolean).join(' · ');
+            return `
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border:1px solid var(--border);border-radius:10px;">
+                <div style="min-width:0;">
+                  <div style="font-size:13px;font-weight:600;color:var(--heading);">${d.name || d.device_id}</div>
+                  <div style="font-size:11.5px;color:var(--muted-text);">${subInfo}</div>
+                </div>
+                <button type="button" class="btn-primary" data-attach-idx="${i}" style="height:32px;padding:0 12px;font-size:12px;flex-shrink:0;">Hubungkan</button>
+              </div>
+            `;
+          }).join('');
+
+          listEl.querySelectorAll('[data-attach-idx]').forEach((b) => {
+            b.addEventListener('click', async () => {
+              const d = devices[Number(b.dataset.attachIdx)];
+              if (!d) return;
+              b.disabled = true;
+              b.textContent = 'Menghubungkan...';
+              const r = await fetch(window.__TEBAR_WA_ATTACH_URL__, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-CSRF-TOKEN': csrf },
+                body: JSON.stringify({ device_id: d.device_id, workspace_id: window.__TEBAR_ACTIVE_WORKSPACE_ID__ }),
+              });
+              if (r.ok) {
+                window.location.reload();
+              } else {
+                const err = await r.json().catch(() => ({}));
+                if (typeof Swal !== 'undefined') {
+                  Swal.fire({ icon: 'error', title: 'Gagal Menghubungkan', text: err.message || 'Gagal menghubungkan device.', buttonsStyling: false, customClass: { popup: 'tebar-swal-popup', title: 'tebar-swal-title', htmlContainer: 'tebar-swal-html', actions: 'tebar-swal-actions', confirmButton: 'btn-primary' } });
+                }
+                b.disabled = false;
+                b.textContent = 'Hubungkan';
+              }
+            });
+          });
+        } catch {
+          listEl.innerHTML = '<div style="font-size:13px;color:#dc2626;">Gagal terhubung ke server.</div>';
+        }
+      }
+
+      async function startNewWaQr() {
+        showStep(stepWaQr);
+        stopPoll();
+        const statusEl = document.getElementById('wa-qr-status-text');
+        const qrBox = document.getElementById('wa-qr-box');
+        const pairBox = document.getElementById('wa-pair-code-box');
+        const postBox = document.getElementById('wa-post-connect-actions');
+        if (pairBox) pairBox.style.display = 'none';
+        if (postBox) postBox.style.display = 'none';
+        statusEl.textContent = `Membuat sesi WhatsApp untuk ${window.__TEBAR_ACTIVE_WS_NAME__}...`;
+        qrBox.innerHTML = '<span style="font-size:12.5px;color:var(--muted-text);">Memuat QR Code...</span>';
+
+        try {
+          const res = await fetch(window.__TEBAR_WA_CONNECT_URL__, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-CSRF-TOKEN': csrf },
+            body: JSON.stringify({ label: window.__TEBAR_ACTIVE_WS_NAME__, workspace_id: window.__TEBAR_ACTIVE_WORKSPACE_ID__ }),
+          });
+          const data = await res.json();
+          if (!res.ok || !data.ok) {
+            statusEl.textContent = data.message || 'Gagal membuat sesi WhatsApp.';
+            qrBox.innerHTML = '';
+            return;
+          }
+          currentConnId = data.connection_id;
+          statusEl.textContent = 'Scan QR Code berikut dari WhatsApp di HP Anda (Perangkat Tertaut):';
+          qrBox.innerHTML = data.qr_link ? `<img src="${data.qr_link}" alt="QR WhatsApp" style="max-width:210px;max-height:210px;display:block;" />` : 'QR belum tersedia.';
+
+          pollTimer = setInterval(async () => {
+            if (!currentConnId) return;
+            const stRes = await fetch(`${window.__TEBAR_WA_BASE__}/${currentConnId}/status`, { headers: { Accept: 'application/json' } });
+            const st = await stRes.json().catch(() => ({}));
+            if (st.connected) {
+              stopPoll();
+              statusEl.textContent = `WhatsApp ${st.display_name || ''} berhasil terhubung!`;
+              qrBox.innerHTML = '<div style="color:#16a34a;font-weight:700;font-size:14px;">Terhubung</div>';
+              if (postBox) postBox.style.display = 'flex';
+            }
+          }, 3000);
+        } catch {
+          statusEl.textContent = 'Gagal menghubungi server.';
+        }
+      }
+
+      document.getElementById('btn-wa-qr-back')?.addEventListener('click', () => {
+        stopPoll();
+        showStep(window.__TEBAR_IS_ADMIN__ && stepWaChoice ? stepWaChoice : step1);
+      });
+
+      document.getElementById('btn-wa-qr-refresh')?.addEventListener('click', async () => {
+        if (!currentConnId) return startNewWaQr();
+        const res = await fetch(`${window.__TEBAR_WA_BASE__}/${currentConnId}/qr`, {
+          method: 'POST',
+          headers: { Accept: 'application/json', 'X-CSRF-TOKEN': csrf },
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.ok && data.qr_link) {
+          document.getElementById('wa-qr-box').innerHTML = `<img src="${data.qr_link}" alt="QR WhatsApp" style="max-width:210px;max-height:210px;display:block;" />`;
+        }
+      });
+
+      document.getElementById('btn-wa-pair')?.addEventListener('click', async () => {
+        const phone = document.getElementById('wa-pair-phone')?.value.trim() || '';
+        if (!phone || !currentConnId) return;
+        const res = await fetch(`${window.__TEBAR_WA_BASE__}/${currentConnId}/pair`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-CSRF-TOKEN': csrf },
+          body: JSON.stringify({ phone }),
+        });
+        const data = await res.json().catch(() => ({}));
+        const box = document.getElementById('wa-pair-code-box');
+        if (res.ok && data.pair_code && box) {
+          box.style.display = 'block';
+          box.textContent = data.pair_code;
+        }
+      });
+
+      document.getElementById('btn-wa-post-reload')?.addEventListener('click', () => window.location.reload());
+      document.getElementById('btn-wa-post-newsletter')?.addEventListener('click', () => {
+        showStep(stepNl);
+        loadNewsletters();
+      });
+
+      // Remote connect link
+      document.getElementById('btn-open-remote-link-step')?.addEventListener('click', () => showStep(stepRemote));
+      document.getElementById('btn-remote-back')?.addEventListener('click', () => showStep(step1));
+      document.getElementById('btn-create-remote-link')?.addEventListener('click', async () => {
+        const res = await fetch(window.__TEBAR_CONNECT_INVITE_URL__, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-CSRF-TOKEN': csrf },
+          body: JSON.stringify({ platform: 'whatsapp', workspace_id: window.__TEBAR_ACTIVE_WORKSPACE_ID__ }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.ok && data.url) {
+          document.getElementById('remote-link-result').style.display = 'flex';
+          document.getElementById('remote-link-url').value = data.url;
+          document.getElementById('remote-link-exp').textContent = `Berlaku hingga ${data.expires_at || '24 jam'}`;
+        }
+      });
+      document.getElementById('btn-copy-remote-link')?.addEventListener('click', () => {
+        const el = document.getElementById('remote-link-url');
+        if (!el) return;
+        navigator.clipboard?.writeText(el.value);
+      });
+
+      // WA Newsletter picker
+      async function loadNewsletters() {
+        const nlList = document.getElementById('wa-newsletter-list');
+        if (!nlList) return;
+        nlList.innerHTML = '<div style="font-size:13px;color:var(--muted-text);padding:12px 0;">Memuat daftar newsletter dari GOWA...</div>';
+        try {
+          const res = await fetch(window.__TEBAR_WA_NEWSLETTERS_AVAILABLE_URL__, { headers: { Accept: 'application/json' } });
+          const data = await res.json();
+          const items = data.newsletters || [];
+          if (!items.length) {
+            nlList.innerHTML = '<div style="font-size:13px;color:var(--muted-text);padding:12px 0;">Tidak ditemukan newsletter dengan role Admin/Owner pada perangkat WA yang aktif.</div>';
+            return;
+          }
+          nlList.innerHTML = items.map((item, idx) => `
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border:1px solid var(--border);border-radius:10px;">
+              <div style="display:flex;align-items:center;gap:10px;min-width:0;">
+                ${item.avatar_url
+                  ? `<img src="${item.avatar_url}" alt="" style="width:34px;height:34px;border-radius:50%;object-fit:cover;flex-shrink:0;">`
+                  : `<div style="width:34px;height:34px;border-radius:50%;background:#e2e8f0;color:#334155;font-weight:700;font-size:13px;display:flex;align-items:center;justify-content:center;flex-shrink:0;">${(item.name || 'N').charAt(0).toUpperCase()}</div>`
+                }
+                <div style="min-width:0;">
+                  <div style="font-size:13px;font-weight:600;color:var(--heading);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${item.name}</div>
+                  <div style="font-size:11.5px;color:var(--muted-text);">${item.device_label} · ${item.role}</div>
+                </div>
+              </div>
+              <button type="button" class="${item.already_added ? 'btn-secondary' : 'btn-primary'}" data-nl-idx="${idx}" ${item.already_added ? 'disabled' : ''} style="height:32px;padding:0 12px;font-size:12px;flex-shrink:0;">
+                ${item.already_added ? 'Sudah terhubung' : 'Hubungkan'}
+              </button>
+            </div>
+          `).join('');
+
+          nlList.querySelectorAll('[data-nl-idx]').forEach((b) => {
+            b.addEventListener('click', async () => {
+              const item = items[Number(b.dataset.nlIdx)];
+              if (!item) return;
+              b.disabled = true;
+              b.textContent = 'Menghubungkan...';
+              const saveRes = await fetch(window.__TEBAR_WA_NEWSLETTERS_STORE_URL__, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-CSRF-TOKEN': csrf },
+                body: JSON.stringify({
+                  connection_id: item.connection_id,
+                  newsletter_jid: item.newsletter_jid,
+                  name: item.name,
+                  avatar_url: item.avatar_url || null,
+                }),
+              });
+              if (saveRes.ok) {
+                b.className = 'btn-secondary';
+                b.textContent = 'Sudah terhubung';
+              } else {
+                const err = await saveRes.json().catch(() => ({}));
+                if (typeof Swal !== 'undefined') {
+                  Swal.fire({ icon: 'error', title: 'Gagal Menghubungkan', text: err.message || 'Gagal menghubungkan newsletter.', buttonsStyling: false, customClass: { popup: 'tebar-swal-popup', title: 'tebar-swal-title', htmlContainer: 'tebar-swal-html', actions: 'tebar-swal-actions', confirmButton: 'btn-primary' } });
+                }
+                b.disabled = false;
+                b.textContent = 'Hubungkan';
+              }
+            });
+          });
+        } catch {
+          nlList.innerHTML = '<div style="font-size:13px;color:#dc2626;padding:12px 0;">Gagal memuat daftar newsletter.</div>';
+        }
+      }
+
+      document.getElementById('btn-choose-wa-newsletter')?.addEventListener('click', () => {
+        if (document.getElementById('btn-choose-wa-newsletter')?.disabled) return;
+        showStep(stepNl);
+        loadNewsletters();
+      });
+      document.getElementById('btn-nl-back')?.addEventListener('click', () => showStep(step1));
+      document.getElementById('btn-nl-done')?.addEventListener('click', () => window.location.reload());
+    })();
+  </script>
 @endsection

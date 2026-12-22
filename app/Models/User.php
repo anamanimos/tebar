@@ -38,4 +38,29 @@ class User extends Authenticatable
     {
         return strtolower((string) $this->role) === 'admin';
     }
+
+    public function accessibleWorkspacesQuery(): \Illuminate\Database\Eloquent\Builder
+    {
+        $query = Workspace::query();
+        if ($this->isAdmin() || ! \Illuminate\Support\Facades\Schema::hasColumn('workspaces', 'owner_id')) {
+            return $query;
+        }
+
+        return $query->where(function ($q): void {
+            $q->where('owner_id', $this->id)->orWhere('is_default', true);
+        });
+    }
+
+    public function canAccessWorkspaceId(string $workspaceId): bool
+    {
+        if ($this->isAdmin()) {
+            return true;
+        }
+        $clean = trim($workspaceId);
+        if ($clean === '' || ! \Illuminate\Support\Facades\Schema::hasTable('workspaces')) {
+            return true;
+        }
+
+        return $this->accessibleWorkspacesQuery()->where('id', $clean)->exists();
+    }
 }

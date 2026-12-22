@@ -9,6 +9,7 @@
     instagram: '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="2" y="2" width="20" height="20" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r="1" fill="currentColor" stroke="none"/></svg>',
     tiktok: '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M9 12a4 4 0 1 0 4 4V4a5 5 0 0 0 5 5"/></svg>',
     x: '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M4 4l16 16M20 4L4 20"/></svg>',
+    whatsapp: '<img src="/assets/images/whatsapp-logo.avif" alt="WhatsApp" style="width:14px;height:14px;border-radius:9999px;object-fit:cover;display:block;" />',
     facebook: '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M18 2h-3a5 5 0 0 0-5 5v3H7v4h3v8h4v-8h3l1-4h-4V7a1 1 0 0 1 1-1h3z"/></svg>',
     youtube: '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polygon points="6 4 20 12 6 20 6 4" fill="currentColor" stroke="none"/></svg>',
     threads: '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/></svg>',
@@ -22,6 +23,7 @@
   const ALL_PLATFORMS = [
     { key: "instagram", label: "Instagram" },
     { key: "threads", label: "Threads" },
+    { key: "whatsapp", label: "WhatsApp" },
     { key: "tiktok", label: "TikTok" },
     { key: "facebook", label: "Facebook" },
     { key: "x", label: "X / Twitter" },
@@ -281,6 +283,22 @@
     const followersText = typeof acc.followers_count === "number"
       ? ` · ${acc.followers_count.toLocaleString("id-ID")} pengikut`
       : "";
+    const isWa = acc.provider === "gowa_whatsapp" && acc.wa_connection_id;
+    const isWaNl = acc.provider === "gowa_whatsapp_newsletter" && acc.wa_newsletter_id;
+    const actionCell = (isWa || isWaNl)
+      ? `<td style="text-align:right;width:48px;">
+          <button
+            type="button"
+            class="action-dropdown-trigger"
+            data-akun-action-trigger="${escapeHtml(acc.id)}"
+            aria-haspopup="menu"
+            aria-expanded="false"
+            aria-label="Menu aksi ${escapeHtml(acc.display_name)}"
+          >
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></svg>
+          </button>
+        </td>`
+      : `<td style="width:48px;"></td>`;
 
     return `
       <tr>
@@ -316,6 +334,7 @@
           </span>
           ${issueNote}
         </td>
+        ${actionCell}
       </tr>
     `;
   }
@@ -459,6 +478,175 @@
 
     updateAkunCounts();
     renderAccountsTable();
+
+    const akunMenu = document.getElementById("row-action-menu");
+    let activeAkunTrigger = null;
+
+    function closeAkunMenu() {
+      if (akunMenu) akunMenu.classList.remove("open");
+      if (activeAkunTrigger) {
+        activeAkunTrigger.setAttribute("aria-expanded", "false");
+        activeAkunTrigger = null;
+      }
+    }
+
+    const swalClass = {
+      popup: "tebar-swal-popup",
+      title: "tebar-swal-title",
+      htmlContainer: "tebar-swal-html",
+      actions: "tebar-swal-actions",
+      confirmButton: "btn-primary",
+      cancelButton: "btn-secondary",
+    };
+
+    async function moveWaToWorkspace(acc) {
+      const wsList = Array.isArray(window.__TEBAR_WORKSPACES_LIST__) ? window.__TEBAR_WORKSPACES_LIST__ : [];
+      const activeWs = String(window.__TEBAR_ACTIVE_WORKSPACE_ID__ || "");
+      const choices = wsList.filter((w) => String(w.id) !== activeWs);
+
+      if (choices.length === 0) {
+        if (typeof Swal !== "undefined") {
+          await Swal.fire({
+            icon: "info",
+            title: "Tidak Ada Workspace Tujuan",
+            text: "Buat workspace lain terlebih dahulu di menu Kelola Workspace.",
+            buttonsStyling: false,
+            customClass: swalClass,
+          });
+        }
+        return;
+      }
+
+      const optionsHtml = choices.map((w) => `<option value="${escapeHtml(w.id)}">${escapeHtml(w.name)}</option>`).join("");
+      const resSwal = await Swal.fire({
+        title: `Pindahkan ${acc.display_name}`,
+        html: `
+          <div style="text-align:left;font-size:13px;color:#475569;margin-bottom:10px;">Cek dulu apa yang ikut pindah ke workspace tujuan:</div>
+          <div style="text-align:left;margin-bottom:12px;">
+            <label style="display:block;font-size:12.5px;font-weight:600;color:#0f172a;margin-bottom:5px;">Ke workspace</label>
+            <select id="swal-move-ws-select" style="width:100%;height:38px;padding:0 10px;border:1px solid #cbd5e1;border-radius:8px;font-family:inherit;">${optionsHtml}</select>
+          </div>
+          <div style="text-align:left;padding:10px 12px;border-radius:10px;background:#f8fafc;border:1px solid #e2e8f0;font-size:12px;color:#475569;line-height:1.5;">
+            <div><strong>Ikut pindah:</strong> percakapan Inbox &amp; WA Newsletter terkait</div>
+          </div>
+        `,
+        showCancelButton: true,
+        confirmButtonText: "Pindahkan",
+        cancelButtonText: "Batal",
+        buttonsStyling: false,
+        customClass: swalClass,
+        preConfirm: () => document.getElementById("swal-move-ws-select")?.value || "",
+      });
+
+      if (!resSwal.isConfirmed || !resSwal.value) return;
+      const moveRes = await fetch(`${window.__TEBAR_WA_BASE__ || "/api/whatsapp"}/${acc.wa_connection_id}/move`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "application/json", "X-CSRF-TOKEN": csrfToken() },
+        body: JSON.stringify({ workspace_id: resSwal.value }),
+      });
+      const moveData = await moveRes.json().catch(() => ({}));
+      if (moveRes.ok && moveData.ok) {
+        await Swal.fire({ icon: "success", title: "Berhasil Dipindahkan", text: moveData.message || "Akun dipindahkan.", buttonsStyling: false, customClass: swalClass });
+        window.location.reload();
+      } else {
+        Swal.fire({ icon: "error", title: "Gagal Memindahkan", text: moveData.message || "Terjadi kesalahan.", buttonsStyling: false, customClass: swalClass });
+      }
+    }
+
+    tbody.addEventListener("click", async (e) => {
+      const trigger = e.target.closest("[data-akun-action-trigger]");
+      if (!trigger || !akunMenu) return;
+      e.stopPropagation();
+
+      const accId = trigger.getAttribute("data-akun-action-trigger");
+      const acc = accounts.find((a) => String(a.id) === String(accId));
+      if (!acc) return;
+
+      if (activeAkunTrigger === trigger && akunMenu.classList.contains("open")) {
+        closeAkunMenu();
+        return;
+      }
+
+      activeAkunTrigger = trigger;
+      trigger.setAttribute("aria-expanded", "true");
+
+      const isWa = acc.provider === "gowa_whatsapp" && acc.wa_connection_id;
+      const isWaNl = acc.provider === "gowa_whatsapp_newsletter" && acc.wa_newsletter_id;
+
+      if (isWaNl) {
+        akunMenu.innerHTML = `<button type="button" class="action-dropdown-item" role="menuitem" data-akun-disconnect-nl="${acc.wa_newsletter_id}" style="color:#b91c1c;"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/><line x1="12" y1="2" x2="12" y2="12"/></svg><span>Putuskan</span></button>`;
+      } else if (isWa) {
+        akunMenu.innerHTML = `
+          <button type="button" class="action-dropdown-item" role="menuitem" data-akun-menu="move">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
+            <span>Pindahkan</span>
+          </button>
+          <button type="button" class="action-dropdown-item" role="menuitem" data-akun-menu="disconnect" style="color:#b91c1c;">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/><line x1="12" y1="2" x2="12" y2="12"/></svg>
+            <span>Putuskan</span>
+          </button>
+        `;
+      }
+
+      const rect = trigger.getBoundingClientRect();
+      akunMenu.classList.add("open");
+      const menuWidth = akunMenu.offsetWidth || 168;
+      const left = Math.min(window.innerWidth - menuWidth - 10, Math.max(10, rect.right - menuWidth));
+      const top = Math.min(window.innerHeight - (akunMenu.offsetHeight || 90) - 10, rect.bottom + 6);
+      akunMenu.style.left = `${left}px`;
+      akunMenu.style.top = `${top}px`;
+
+      akunMenu.querySelector("[data-akun-disconnect-nl]")?.addEventListener("click", async () => {
+        closeAkunMenu();
+        const c = await Swal.fire({
+          icon: "warning",
+          title: "Putuskan WA Newsletter?",
+          text: `Putuskan "${acc.display_name}" dari workspace ini?`,
+          showCancelButton: true,
+          confirmButtonText: "Ya, Putuskan",
+          cancelButtonText: "Batal",
+          buttonsStyling: false,
+          customClass: swalClass,
+        });
+        if (!c.isConfirmed) return;
+        const r = await fetch(`/api/whatsapp/newsletters/${acc.wa_newsletter_id}`, {
+          method: "DELETE",
+          headers: { Accept: "application/json", "X-CSRF-TOKEN": csrfToken() },
+        });
+        if (r.ok) window.location.reload();
+      });
+
+      akunMenu.querySelector('[data-akun-menu="move"]')?.addEventListener("click", () => {
+        closeAkunMenu();
+        moveWaToWorkspace(acc);
+      });
+
+      akunMenu.querySelector('[data-akun-menu="disconnect"]')?.addEventListener("click", async () => {
+        closeAkunMenu();
+        const c = await Swal.fire({
+          icon: "warning",
+          title: "Putuskan WhatsApp?",
+          text: `Putuskan akun WhatsApp "${acc.display_name}" dari GOWA & workspace ini?`,
+          showCancelButton: true,
+          confirmButtonText: "Ya, Putuskan",
+          cancelButtonText: "Batal",
+          buttonsStyling: false,
+          customClass: swalClass,
+        });
+        if (!c.isConfirmed) return;
+        const r = await fetch(`${window.__TEBAR_WA_DELETE_BASE__ || "/whatsapp/connections"}/${acc.wa_connection_id}`, {
+          method: "DELETE",
+          headers: { Accept: "application/json", "X-CSRF-TOKEN": csrfToken() },
+        });
+        if (r.ok) window.location.reload();
+      });
+    });
+
+    document.addEventListener("click", (e) => {
+      if (akunMenu && !akunMenu.contains(e.target) && !e.target.closest("[data-akun-action-trigger]")) {
+        closeAkunMenu();
+      }
+    });
   }
 
   /* ========================================================================

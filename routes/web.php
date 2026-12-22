@@ -74,6 +74,7 @@ Route::post('/api/whatsapp/attach-existing', [WhatsappController::class, 'attach
 Route::post('/api/whatsapp/{connection}/qr', [WhatsappController::class, 'refreshQr'])->name('api.whatsapp.qr');
 Route::post('/api/whatsapp/{connection}/pair', [WhatsappController::class, 'requestPairingCode'])->name('api.whatsapp.pair');
 Route::get('/api/whatsapp/{connection}/status', [WhatsappController::class, 'checkStatus'])->name('api.whatsapp.status');
+Route::post('/api/whatsapp/{connection}/move', [WhatsappController::class, 'moveWorkspace'])->name('api.whatsapp.move');
 Route::delete('/whatsapp/connections/{connection}', [WhatsappController::class, 'destroy'])->name('whatsapp.destroy');
 Route::get('/api/whatsapp/newsletters/available', [WhatsappController::class, 'availableNewsletters'])->name('api.whatsapp.newsletters.available');
 Route::post('/api/whatsapp/newsletters', [WhatsappController::class, 'storeNewsletter'])->name('api.whatsapp.newsletters.store');
