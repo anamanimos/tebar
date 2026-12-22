@@ -3174,19 +3174,29 @@
            </button>`
         : "";
 
-      const editBtn = `<button type="button" class="action-dropdown-item" role="menuitem" data-ws-edit="${escapeHtml(ws.id)}">
-           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
-           <span>Edit</span>
-         </button>`;
+      const membersBtn = ws.can_manage
+        ? `<button type="button" class="action-dropdown-item" role="menuitem" data-ws-members="${escapeHtml(ws.id)}">
+             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+             <span>Kelola anggota</span>
+           </button>`
+        : "";
 
-      const deleteBtn = !ws.is_default
+      const editBtn = ws.can_manage
+        ? `<button type="button" class="action-dropdown-item" role="menuitem" data-ws-edit="${escapeHtml(ws.id)}">
+             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
+             <span>Edit</span>
+           </button>`
+        : "";
+
+      const deleteBtn = ws.can_manage && !ws.is_default
         ? `<button type="button" class="action-dropdown-item" style="color:#b91c1c;" role="menuitem" data-ws-delete="${escapeHtml(ws.id)}">
              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
              <span>Hapus</span>
            </button>`
         : "";
 
-      menu.innerHTML = activateBtn + editBtn + deleteBtn;
+      menu.innerHTML = activateBtn + membersBtn + editBtn + deleteBtn;
+      if (!menu.innerHTML.trim()) return;
       menu.classList.add("open");
 
       const rect = triggerBtn.getBoundingClientRect();
@@ -3207,6 +3217,11 @@
           document.getElementById("ws-switch-name").value = ws.name;
           form.submit();
         }
+      });
+
+      menu.querySelector("[data-ws-members]")?.addEventListener("click", () => {
+        closeWsDropdown();
+        document.dispatchEvent(new CustomEvent("tebar:open-ws-members", { detail: { id: ws.id } }));
       });
 
       menu.querySelector("[data-ws-edit]")?.addEventListener("click", () => {
@@ -3270,6 +3285,38 @@
         accountsHtml = `<div class="ws-avatar-stack">${avatars}${moreBadge}</div>`;
       }
 
+      const membersCount = Number(ws.members_count || 0);
+      const isEmployee = ws.access_role === "employee";
+      const accessHtml = isEmployee
+        ? `<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+             <span class="badge-type">Anggota</span>
+             ${ws.owner_name ? `<span style="font-size:12px;color:var(--muted-text);">Pemilik: ${escapeHtml(ws.owner_name)}</span>` : ""}
+           </div>`
+        : `<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+             <span class="badge-status connected" style="padding:2px 8px;font-size:11px;">
+               <span class="dot"></span>
+               <span>Pemilik / Admin</span>
+             </span>
+             ${membersCount > 0 ? `<span style="font-size:12px;color:var(--muted-text);">${membersCount} anggota</span>` : ""}
+           </div>`;
+
+      const manageMembersBtn = ws.can_manage
+        ? `<button type="button" class="btn-secondary js-ws-members-open" data-ws-id="${escapeHtml(ws.id)}" style="height:32px;padding:0 11px;font-size:12px;">Anggota (${membersCount})</button>`
+        : "";
+
+      const dotsBtn = ws.can_manage || !ws.is_active
+        ? `<button
+             type="button"
+             class="ws-dots-btn"
+             data-ws-action-trigger="${escapeHtml(ws.id)}"
+             aria-haspopup="menu"
+             aria-expanded="false"
+             aria-label="Opsi workspace ${escapeHtml(ws.name)}"
+           >
+             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></svg>
+           </button>`
+        : "";
+
       return `
         <tr>
           <td>
@@ -3280,9 +3327,11 @@
               ${activePill}
             </div>
           </td>
+          <td>${accessHtml}</td>
           <td>${accountsHtml}</td>
           <td style="text-align:right;">
             <div class="ws-row-actions">
+              ${manageMembersBtn}
               <form method="POST" action="${escapeHtml(window.__TEBAR_WORKSPACE_SWITCH_URL__)}" style="display:inline;">
                 <input type="hidden" name="_token" value="${escapeHtml(csrfToken())}" />
                 <input type="hidden" name="profile_id" value="${escapeHtml(ws.id)}" />
@@ -3290,17 +3339,7 @@
                 <input type="hidden" name="redirect_to" value="akun" />
                 <button type="submit" class="btn-secondary" style="height:32px;padding:0 12px;font-size:12.5px;">Hubungkan akun</button>
               </form>
-
-              <button
-                type="button"
-                class="ws-dots-btn"
-                data-ws-action-trigger="${escapeHtml(ws.id)}"
-                aria-haspopup="menu"
-                aria-expanded="false"
-                aria-label="Opsi workspace ${escapeHtml(ws.name)}"
-              >
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></svg>
-              </button>
+              ${dotsBtn}
             </div>
           </td>
         </tr>

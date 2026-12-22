@@ -237,13 +237,20 @@
         </button>
       </div>
       <div class="modal-body" style="gap:14px;">
-        <form id="ws-add-member-form" style="display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap;">
-          <div class="field-group" style="flex:1;min-width:220px;">
-            <label for="ws-member-email-input">Berikan Akses ke User</label>
-            <input type="email" id="ws-member-email-input" list="ws-available-users-datalist" class="field-control" placeholder="Pilih atau ketik email user..." autocomplete="off" required />
-            <datalist id="ws-available-users-datalist"></datalist>
+        <form id="ws-add-member-form" style="display:flex;flex-direction:column;gap:8px;">
+          <div class="field-group">
+            <label for="ws-member-user-select">Pilih User Terdaftar</label>
+            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+              <select id="ws-member-user-select" class="field-control" style="flex:1;min-width:220px;">
+                <option value="">Memuat daftar user...</option>
+              </select>
+              <button type="submit" id="ws-add-member-submit" class="btn-primary" style="height:38px;padding:0 14px;flex-shrink:0;">Tambah Akses</button>
+            </div>
           </div>
-          <button type="submit" class="btn-primary" style="height:38px;padding:0 14px;">Tambah Akses</button>
+          <div style="font-size:11.5px;color:var(--muted-text);">
+            Atau masukkan email user secara manual:
+            <input type="email" id="ws-member-email-input" class="field-control" style="margin-top:5px;height:34px;font-size:12.5px;" placeholder="email@domain.com (opsional jika sudah memilih di atas)" autocomplete="off" />
+          </div>
         </form>
 
         <div id="ws-member-feedback" style="font-size:12.5px;" hidden></div>
@@ -272,8 +279,9 @@
       const listEl = document.getElementById('ws-members-list');
       const countEl = document.getElementById('ws-members-count-label');
       const formEl = document.getElementById('ws-add-member-form');
+      const userSelect = document.getElementById('ws-member-user-select');
       const emailInput = document.getElementById('ws-member-email-input');
-      const datalistEl = document.getElementById('ws-available-users-datalist');
+      const submitBtn = document.getElementById('ws-add-member-submit');
       const feedbackEl = document.getElementById('ws-member-feedback');
       const csrf = document.querySelector('meta[name="csrf-token"]')?.content || '';
       let activeWsId = '';
@@ -299,9 +307,22 @@
         const rowBtn = document.querySelector('.js-ws-members-open[data-ws-id="' + activeWsId + '"]');
         if (rowBtn) rowBtn.textContent = 'Anggota (' + members.length + ')';
 
-        if (datalistEl) {
+        if (window.__TEBAR_DATA__ && Array.isArray(window.__TEBAR_DATA__.workspaces)) {
+          const item = window.__TEBAR_DATA__.workspaces.find((w) => w.id === activeWsId);
+          if (item) {
+            item.members = members;
+            item.members_count = members.length;
+          }
+        }
+
+        if (userSelect) {
           const avail = Array.isArray(data.available_users) ? data.available_users : [];
-          datalistEl.innerHTML = avail.map((u) => '<option value="' + esc(u.email) + '">' + esc(u.name) + ' (' + esc(u.role) + ')</option>').join('');
+          if (avail.length === 0) {
+            userSelect.innerHTML = '<option value="">Semua user aktif sudah memiliki akses</option>';
+          } else {
+            userSelect.innerHTML = '<option value="">-- Pilih user yang ingin diberi akses --</option>' +
+              avail.map((u) => '<option value="' + esc(u.email) + '">' + esc(u.name) + ' (' + esc(u.email) + ')</option>').join('');
+          }
         }
 
         if (!listEl) return;
@@ -322,6 +343,7 @@
       }
 
       async function openMembersModal(wsId) {
+        if (!wsId) return;
         activeWsId = wsId;
         showFeedback('', false);
         if (emailInput) emailInput.value = '';
@@ -344,29 +366,51 @@
         modal?.classList.remove('open');
       }
 
-      document.querySelectorAll('.js-ws-members-open').forEach((btn) => {
-        btn.addEventListener('click', () => openMembersModal(btn.getAttribute('data-ws-id') || ''));
+      // Event delegation works both for initial SSR rows and after search/filter re-renders
+      document.addEventListener('click', (e) => {
+        const trigger = e.target.closest('.js-ws-members-open');
+        if (trigger) {
+          openMembersModal(trigger.getAttribute('data-ws-id') || '');
+        }
+      });
+      document.addEventListener('tebar:open-ws-members', (e) => {
+        if (e.detail?.id) openMembersModal(e.detail.id);
       });
       document.getElementById('btn-close-ws-members')?.addEventListener('click', closeMembersModal);
       document.getElementById('btn-cancel-ws-members')?.addEventListener('click', closeMembersModal);
+      modal?.addEventListener('click', (e) => {
+        if (e.target === modal) closeMembersModal();
+      });
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && modal?.classList.contains('open')) closeMembersModal();
+      });
 
       formEl?.addEventListener('submit', async (e) => {
         e.preventDefault();
-        if (!activeWsId || !emailInput?.value.trim()) return;
+        const chosenEmail = (emailInput?.value.trim() || userSelect?.value.trim() || '');
+        if (!activeWsId) return;
+        if (!chosenEmail) {
+          showFeedback('Pilih user terlebih dahulu atau masukkan email user.', true);
+          return;
+        }
         showFeedback('', false);
+        if (submitBtn) submitBtn.disabled = true;
         try {
           const resp = await fetch('/workspace/' + encodeURIComponent(activeWsId) + '/members', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': csrf },
-            body: JSON.stringify({ email: emailInput.value.trim() }),
+            body: JSON.stringify({ email: chosenEmail }),
           });
           const data = await resp.json();
           if (!resp.ok || !data.ok) throw new Error(data.message || 'Gagal menambahkan anggota.');
-          emailInput.value = '';
+          if (emailInput) emailInput.value = '';
+          if (userSelect) userSelect.value = '';
           renderMembersPayload(data);
           showFeedback('Hak akses workspace berhasil diberikan.', false);
         } catch (err) {
           showFeedback(err.message || 'Gagal menambahkan anggota.', true);
+        } finally {
+          if (submitBtn) submitBtn.disabled = false;
         }
       });
 
@@ -412,6 +456,24 @@
           }).then((r) => {
             if (r.isConfirmed) runDetach();
           });
+        }
+      });
+
+      function maybeOpenFromHash() {
+        if (window.location.hash === '#anggota' && window.__TEBAR_WORKSPACE_ACTIVE_ID__) {
+          const activeBtn = document.querySelector('.js-ws-members-open[data-ws-id="' + window.__TEBAR_WORKSPACE_ACTIVE_ID__ + '"]');
+          if (activeBtn) {
+            openMembersModal(window.__TEBAR_WORKSPACE_ACTIVE_ID__);
+          }
+        }
+      }
+      maybeOpenFromHash();
+      window.addEventListener('hashchange', maybeOpenFromHash);
+      document.getElementById('btn-popover-manage-members')?.addEventListener('click', (e) => {
+        if (window.__TEBAR_WORKSPACE_ACTIVE_ID__) {
+          e.preventDefault();
+          document.getElementById('workspace-popover')?.classList.remove('open');
+          openMembersModal(window.__TEBAR_WORKSPACE_ACTIVE_ID__);
         }
       });
     })();
