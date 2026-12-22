@@ -49,6 +49,10 @@ class TebarPostService
                     'page' => 1,
                     'known_pages' => 1,
                     'has_more_pages' => false,
+                    'start_row' => 0,
+                    'end_row' => 0,
+                    'known_total_rows' => 0,
+                    'total_label' => '0',
                     'cursor' => null,
                     'next_cursor' => null,
                     'limit' => $limit,
@@ -69,6 +73,10 @@ class TebarPostService
                 'page' => 1,
                 'known_pages' => 1,
                 'has_more_pages' => false,
+                'start_row' => 0,
+                'end_row' => 0,
+                'known_total_rows' => 0,
+                'total_label' => '0',
                 'cursor' => null,
                 'next_cursor' => null,
                 'limit' => $limit,
@@ -205,14 +213,51 @@ class TebarPostService
         }
 
         $raw = $targetResult['body']['data'] ?? [];
+        $normalized = $this->normalizeList(is_array($raw) ? $raw : [], $accountMap);
         $nextCursor = $targetResult['body']['next_cursor'] ?? null;
 
+        // Calculate accurate row range & known minimum total from cached pages
+        $startRow = 1;
+        $knownTotalRows = 0;
+        $maxPageNum = max(array_keys($state['cursors']));
+        for ($p = 1; $p <= $maxPageNum; $p++) {
+            $pCur = $state['cursors'][$p] ?? null;
+            $cachedPage = Cache::get('tebar_posts_page_'.$streamKey.'_'.md5((string) ($pCur ?? '')));
+            if (! is_array($cachedPage) || ! ($cachedPage['ok'] ?? false)) {
+                $rowCount = count($normalized);
+            } else {
+                $pRaw = is_array($cachedPage['body']['data'] ?? null) ? $cachedPage['body']['data'] : [];
+                $rowCount = 0;
+                foreach ($pRaw as $item) {
+                    if (! is_array($item)) {
+                        continue;
+                    }
+                    $tgts = is_array($item['targets'] ?? null) ? $item['targets'] : [];
+                    $rowCount += max(1, count($tgts));
+                }
+            }
+            if ($p < $targetPage) {
+                $startRow += $rowCount;
+            }
+            $knownTotalRows += $rowCount;
+        }
+
+        $currentCount = count($normalized);
+        $effectiveStart = $currentCount > 0 ? $startRow : 0;
+        $effectiveEnd = $currentCount > 0 ? ($startRow + $currentCount - 1) : 0;
+        $knownTotalRows = max($knownTotalRows, $effectiveEnd);
+        $totalLabel = $state['has_more'] ? $knownTotalRows.'+' : (string) $knownTotalRows;
+
         return [
-            'posts' => $this->normalizeList(is_array($raw) ? $raw : [], $accountMap),
+            'posts' => $normalized,
             'accounts' => $accountsPayload['accounts'],
             'page' => $targetPage,
             'known_pages' => count($state['cursors']),
             'has_more_pages' => (bool) $state['has_more'],
+            'start_row' => $effectiveStart,
+            'end_row' => $effectiveEnd,
+            'known_total_rows' => $knownTotalRows,
+            'total_label' => $totalLabel,
             'cursor' => $state['cursors'][$targetPage] ?? $cleanCursor,
             'next_cursor' => is_string($nextCursor) && $nextCursor !== '' ? $nextCursor : null,
             'limit' => $limit,

@@ -41,6 +41,11 @@
     $posts = $payload['posts'] ?? [];
     $total = count($posts);
     $publishedCount = count(array_filter($posts, fn ($p) => $p['status'] === 'published'));
+    $currentPageNum = (int) ($payload['page'] ?? 1);
+    $startRow = (int) ($payload['start_row'] ?? ($total > 0 ? 1 : 0));
+    $endRow = (int) ($payload['end_row'] ?? $total);
+    $totalLabel = (string) ($payload['total_label'] ?? $total);
+    $rangeText = $total > 0 ? ($startRow === $endRow ? (string) $startRow : "{$startRow}\u{2013}{$endRow}") : '0';
   @endphp
 
   <!-- Section Header promoted to replace duplicate page title + action buttons -->
@@ -52,9 +57,9 @@
       <div>
         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
           <h1 class="section-title" style="font-size:18px;">Daftar Post</h1>
-          <span class="badge-type" id="posts-count-pill">{{ $total }} post</span>
+          <span class="badge-type" id="posts-count-pill">{{ $totalLabel }} post</span>
         </div>
-        <p class="section-sub" id="posts-summary">Menampilkan {{ $total }} dari {{ $total }} post &middot; Sumber: {{ $payload['endpoint'] }}</p>
+        <p class="section-sub" id="posts-summary">Menampilkan {{ $rangeText }} dari {{ $totalLabel }} post (Halaman {{ $currentPageNum }}) &middot; Sumber: {{ $payload['endpoint'] }}</p>
       </div>
     </div>
 
@@ -215,7 +220,7 @@
 
     <div class="table-footer">
       <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
-        <span id="posts-footer-count">{{ $total }} dari {{ $total }} post ditampilkan</span>
+        <span id="posts-footer-count">Menampilkan {{ $rangeText }} dari {{ $totalLabel }} post (Halaman {{ $currentPageNum }})</span>
         <span class="font-mono" id="posts-updated-label" style="color:var(--subtle-text);">Diperbarui {{ $payload['fetched_at'] }}</span>
       </div>
 

@@ -826,15 +826,16 @@
   function updatePostsCounts() {
     const pubCount = posts.filter((p) => p.status === "published").length;
     const total = posts.length;
+    const totalLabel = String(payload.total_label ?? total);
 
     const badge = document.getElementById("posts-published-badge");
     if (badge) badge.textContent = `${pubCount} Sudah Publish`;
     const mobBadge = document.getElementById("mobile-posts-published");
     if (mobBadge) mobBadge.textContent = `${pubCount} terbit`;
     const ratio = document.getElementById("posts-ratio-text");
-    if (ratio) ratio.textContent = `${pubCount}/${total} publish`;
+    if (ratio) ratio.textContent = `${pubCount}/${total} publish (hal. ini)`;
     const pillCount = document.getElementById("posts-count-pill");
-    if (pillCount) pillCount.textContent = `${total} post`;
+    if (pillCount) pillCount.textContent = `${totalLabel} post`;
     renderTopbarMode();
   }
 
@@ -872,13 +873,21 @@
       tbody.innerHTML = list.map(renderPostRow).join("");
     }
 
+    const pageNum = Number(payload.page || 1);
+    const totalLabel = String(payload.total_label ?? posts.length);
+    const startRow = Number(payload.start_row ?? (posts.length > 0 ? 1 : 0));
+    const endRow = Number(payload.end_row ?? posts.length);
+    const rangeText = posts.length > 0 ? (startRow === endRow ? String(startRow) : `${startRow}–${endRow}`) : "0";
+    const displayLabel = list.length !== posts.length
+      ? `Menampilkan ${list.length} dari ${posts.length} post di Halaman ${pageNum} (total ${totalLabel} post)`
+      : `Menampilkan ${rangeText} dari ${totalLabel} post (Halaman ${pageNum})`;
+
     const summary = document.getElementById("posts-summary");
     if (summary) {
-      const moreNote = payload.next_cursor ? " · Halaman berikutnya tersedia" : "";
-      summary.textContent = `Menampilkan ${list.length} dari ${posts.length} post pada halaman ini${moreNote} · Sumber: ${payload.endpoint || "https://api.tebar.app/v1/posts"}`;
+      summary.textContent = `${displayLabel} · Sumber: ${payload.endpoint || "https://api.tebar.app/v1/posts"}`;
     }
     const footerCount = document.getElementById("posts-footer-count");
-    if (footerCount) footerCount.textContent = `${list.length} dari ${posts.length} post ditampilkan`;
+    if (footerCount) footerCount.textContent = displayLabel;
 
     document.querySelectorAll("[data-post-sort-icon]").forEach((icon) => {
       const k = icon.getAttribute("data-post-sort-icon");
@@ -1020,11 +1029,6 @@
 
         updatePostsCounts();
         renderPostsTable();
-        const summaryEl = document.getElementById("posts-summary");
-        if (summaryEl) {
-          const moreNote = payload.has_more_pages ? " · Masih ada halaman berikutnya" : "";
-          summaryEl.textContent = `Menampilkan ${getFilteredSortedPosts().length} post (Halaman ${currentPage})${moreNote} · Sumber: ${payload.endpoint || "https://api.tebar.app/v1/posts"}`;
-        }
         const updatedEl = document.getElementById("posts-updated-label");
         if (updatedEl && payload.fetched_at) updatedEl.textContent = `Diperbarui ${payload.fetched_at}`;
         if (payload.error) showToast(`Gagal memuat API (${payload.error.code}): ${payload.error.message}`);
