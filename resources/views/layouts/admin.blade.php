@@ -109,28 +109,32 @@
       </div>
     </aside>
 
-    <div class="app-main">
-      <div class="topbar" style="display:flex;align-items:center;justify-content:space-between;gap:12px;">
-        <div class="topbar-left" style="display:flex;align-items:center;gap:10px;min-width:0;">
-          <button type="button" class="btn-icon" id="btn-toggle-sidebar" title="Toggle Sidebar" aria-label="Toggle Sidebar">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="9" y1="3" x2="9" y2="21"/></svg>
+    <div class="app-workspace">
+      <header class="desktop-topbar" role="banner">
+        <div class="topbar-left">
+          <button type="button" class="sidebar-toggle-btn" id="btn-toggle-sidebar" title="Tutup/buka sidebar">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="9" y1="3" x2="9" y2="21"/></svg>
           </button>
-          <nav class="breadcrumb" aria-label="Breadcrumb">
+          <div class="desktop-breadcrumb">
             @yield('breadcrumb')
-          </nav>
+          </div>
         </div>
-        <div class="topbar-right" style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
-          <span class="badge-status connected">
+
+        <div class="topbar-right">
+          <span class="live-pill">
             <span class="dot"></span>
             <span>Panel Admin &middot; {{ now()->timezone('Asia/Jakarta')->format('H:i:s') }} WIB</span>
           </span>
+          <a href="{{ route('home') }}" class="btn-icon" title="Kembali ke Aplikasi Utama">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18"/><path d="M9 10v10"/></svg>
+          </a>
         </div>
-      </div>
+      </header>
 
       @yield('mobile-header')
 
-      <main class="main-scroll">
-        <div class="main-container">
+      <main class="app-main">
+        <div class="page-container">
           @yield('content')
         </div>
       </main>
@@ -138,6 +142,7 @@
   </div>
 
   <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+  <script src="{{ asset('assets/js/app.js') }}?v={{ filemtime(public_path('assets/js/app.js')) }}"></script>
   <script>
     (() => {
       const btn = document.getElementById('btn-sidebar-user-menu');
