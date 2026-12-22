@@ -34,7 +34,7 @@ class TebarAccountService
         $fetchedAt = $creds['fetched_at'];
 
         if ($apiKey === '') {
-            $waAccounts = $this->safeGowaAccounts($profileId);
+            $waAccounts = $this->safeGowaAccounts($profileId, $forceRefresh);
 
             return [
                 'accounts' => $waAccounts,
@@ -58,7 +58,7 @@ class TebarAccountService
 
         if (! $result['ok']) {
             Cache::forget($cacheKey);
-            $waAccounts = $this->safeGowaAccounts($profileId);
+            $waAccounts = $this->safeGowaAccounts($profileId, $forceRefresh);
 
             return [
                 'accounts' => $waAccounts,
@@ -73,7 +73,7 @@ class TebarAccountService
 
         $raw = $result['body']['data'] ?? [];
         $tebarAccounts = $this->normalizeList(is_array($raw) ? $raw : []);
-        $waAccounts = $this->safeGowaAccounts($profileId);
+        $waAccounts = $this->safeGowaAccounts($profileId, $forceRefresh);
         $merged = array_values(array_merge($waAccounts, $tebarAccounts));
         usort($merged, fn (array $a, array $b) => ($b['connected_ts'] ?? 0) <=> ($a['connected_ts'] ?? 0));
 
@@ -91,9 +91,14 @@ class TebarAccountService
     /**
      * @return array<int, array<string, mixed>>
      */
-    private function safeGowaAccounts(string $profileId): array
+    private function safeGowaAccounts(string $profileId, bool $forceRefresh = false): array
     {
         try {
+            if ($forceRefresh) {
+                $authUser = \Illuminate\Support\Facades\Auth::user();
+                Cache::forget('gowa_norm_accounts:'.md5($profileId.'|'.($authUser?->id ?? 'guest')));
+            }
+
             return app(GowaService::class)->listNormalizedAccounts($profileId !== '' ? $profileId : null);
         } catch (\Throwable) {
             return [];

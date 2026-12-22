@@ -444,26 +444,27 @@ class GowaService
         }
 
         $cacheKey = 'gowa_avatar:'.$connection->id.':'.md5($target);
-
-        return \Illuminate\Support\Facades\Cache::remember($cacheKey, now()->addHours(6), function () use ($connection, $target): ?string {
+        $sentinel = \Illuminate\Support\Facades\Cache::remember($cacheKey, now()->addHours(6), function () use ($connection, $target): string {
             try {
                 $cfg = $this->resolveConfig();
-                $res = $this->httpClient($cfg['username'], $cfg['password'], 5)
+                $res = $this->httpClient($cfg['username'], $cfg['password'], 2)
                     ->withHeaders(['X-Device-Id' => $connection->device_id])
                     ->get($cfg['base_url'].'/user/avatar', ['phone' => $target]);
 
                 if (! $res->successful()) {
-                    return null;
+                    return '__none__';
                 }
 
                 $body = $res->json();
                 $url = $body['results']['url'] ?? $body['url'] ?? null;
 
-                return is_string($url) && filter_var($url, FILTER_VALIDATE_URL) ? $url : null;
+                return is_string($url) && filter_var($url, FILTER_VALIDATE_URL) ? $url : '__none__';
             } catch (Throwable) {
-                return null;
+                return '__none__';
             }
         });
+
+        return $sentinel !== '__none__' && is_string($sentinel) && $sentinel !== '' ? $sentinel : null;
     }
 
     /**
@@ -680,6 +681,12 @@ class GowaService
             ->orderByDesc('id')
             ->get();
 
+        $cacheKey = 'gowa_norm_accounts:'.md5(($workspaceId ?? '').'|'.($authUser?->id ?? 'guest'));
+        $cached = \Illuminate\Support\Facades\Cache::get($cacheKey);
+        if (is_array($cached)) {
+            return $cached;
+        }
+
         $platformInfo = $this->client->platformInfo('whatsapp');
         $out = [];
 
@@ -774,6 +781,8 @@ class GowaService
                 ];
             }
         }
+
+        \Illuminate\Support\Facades\Cache::put($cacheKey, $out, now()->addSeconds(60));
 
         return $out;
     }

@@ -198,6 +198,7 @@ class WhatsappController extends Controller
             'name' => $validated['name'],
             'avatar_url' => $validated['avatar_url'] ?? null,
         ]);
+        Cache::flush();
 
         return response()->json(['ok' => true, 'newsletter' => $nl], 201);
     }
@@ -215,6 +216,7 @@ class WhatsappController extends Controller
         }
 
         $newsletter->delete();
+        Cache::flush();
 
         if ($request->expectsJson()) {
             return response()->json(['ok' => true]);
