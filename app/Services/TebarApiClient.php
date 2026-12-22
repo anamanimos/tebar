@@ -19,6 +19,7 @@ class TebarApiClient
     public const PLATFORM_META = [
         'instagram' => ['label' => 'Instagram', 'css' => 'plat-instagram'],
         'threads' => ['label' => 'Threads', 'css' => 'plat-threads'],
+        'whatsapp' => ['label' => 'WhatsApp', 'css' => 'plat-whatsapp'],
         'tiktok' => ['label' => 'TikTok', 'css' => 'plat-tiktok'],
         'facebook' => ['label' => 'Facebook', 'css' => 'plat-facebook'],
         'x' => ['label' => 'X / Twitter', 'css' => 'plat-x'],

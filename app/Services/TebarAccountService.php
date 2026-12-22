@@ -34,9 +34,11 @@ class TebarAccountService
         $fetchedAt = $creds['fetched_at'];
 
         if ($apiKey === '') {
+            $waAccounts = $this->safeGowaAccounts($profileId);
+
             return [
-                'accounts' => [],
-                'source' => 'unconfigured',
+                'accounts' => $waAccounts,
+                'source' => $waAccounts !== [] ? 'local' : 'unconfigured',
                 'endpoint' => $endpoint,
                 'error' => null,
                 'fetched_at' => $fetchedAt,
@@ -56,9 +58,10 @@ class TebarAccountService
 
         if (! $result['ok']) {
             Cache::forget($cacheKey);
+            $waAccounts = $this->safeGowaAccounts($profileId);
 
             return [
-                'accounts' => [],
+                'accounts' => $waAccounts,
                 'source' => 'live_error',
                 'endpoint' => $endpoint,
                 'error' => $result['error'],
@@ -69,9 +72,13 @@ class TebarAccountService
         }
 
         $raw = $result['body']['data'] ?? [];
+        $tebarAccounts = $this->normalizeList(is_array($raw) ? $raw : []);
+        $waAccounts = $this->safeGowaAccounts($profileId);
+        $merged = array_values(array_merge($waAccounts, $tebarAccounts));
+        usort($merged, fn (array $a, array $b) => ($b['connected_ts'] ?? 0) <=> ($a['connected_ts'] ?? 0));
 
         return [
-            'accounts' => $this->normalizeList(is_array($raw) ? $raw : []),
+            'accounts' => $merged,
             'source' => 'live',
             'endpoint' => $endpoint,
             'error' => null,
@@ -79,6 +86,18 @@ class TebarAccountService
             'has_api_key' => true,
             'profile_id' => $profileId !== '' ? $profileId : null,
         ];
+    }
+
+    /**
+     * @return array<int, array<string, mixed>>
+     */
+    private function safeGowaAccounts(string $profileId): array
+    {
+        try {
+            return app(GowaService::class)->listNormalizedAccounts($profileId !== '' ? $profileId : null);
+        } catch (\Throwable) {
+            return [];
+        }
     }
 
     /**
