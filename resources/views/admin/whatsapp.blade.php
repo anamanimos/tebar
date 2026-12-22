@@ -1,4 +1,4 @@
-@extends('layouts.app')
+@extends('layouts.admin')
 
 @section('title', 'WhatsApp (GOWA) — Panel Admin TEBAR')
 

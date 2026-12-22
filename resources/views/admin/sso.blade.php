@@ -1,4 +1,4 @@
-@extends('layouts.app')
+@extends('layouts.admin')
 
 @section('title', 'ERP Damai Jaya — Panel Admin TEBAR')
 
