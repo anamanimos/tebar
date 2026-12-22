@@ -21,6 +21,7 @@
     .sidebar-user-pop-item:hover { background: var(--surface-subtle, #f8fafc); }
     .sidebar-user-pop-item.is-danger { color: #dc2626; }
     .main-container { padding: 20px 24px !important; }
+    .topbar { padding: 12px 24px !important; min-height: 56px !important; }
     .section-header-bar { margin-bottom: 18px !important; }
     .card.bulk-section { padding: 18px 20px !important; }
   </style>
