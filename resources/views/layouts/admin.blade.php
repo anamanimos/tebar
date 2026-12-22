@@ -110,8 +110,8 @@
     </aside>
 
     <div class="app-main">
-      <div class="topbar">
-        <div class="topbar-left">
+      <div class="topbar" style="display:flex;align-items:center;justify-content:space-between;gap:12px;">
+        <div class="topbar-left" style="display:flex;align-items:center;gap:10px;min-width:0;">
           <button type="button" class="btn-icon" id="btn-toggle-sidebar" title="Toggle Sidebar" aria-label="Toggle Sidebar">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="9" y1="3" x2="9" y2="21"/></svg>
           </button>
@@ -119,11 +119,11 @@
             @yield('breadcrumb')
           </nav>
         </div>
-        <div class="topbar-right">
-          <div class="status-pill live">
+        <div class="topbar-right" style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
+          <span class="badge-status connected">
             <span class="dot"></span>
             <span>Panel Admin &middot; {{ now()->timezone('Asia/Jakarta')->format('H:i:s') }} WIB</span>
-          </div>
+          </span>
         </div>
       </div>
 
