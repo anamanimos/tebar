@@ -366,7 +366,15 @@
           showCancelButton: true,
           confirmButtonText: 'Ya, Keluar',
           cancelButtonText: 'Batal',
-          confirmButtonColor: '#2563eb',
+          buttonsStyling: false,
+          customClass: {
+            popup: 'tebar-swal-popup',
+            title: 'tebar-swal-title',
+            htmlContainer: 'tebar-swal-html',
+            actions: 'tebar-swal-actions',
+            confirmButton: 'btn-primary',
+            cancelButton: 'btn-secondary',
+          },
         }).then((r) => {
           if (r.isConfirmed) form.submit();
         });
