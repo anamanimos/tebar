@@ -129,8 +129,8 @@
     <div class="settings-content-col">
       <section class="card bulk-section" style="display:flex;flex-direction:column;gap:14px;">
         <div>
-          <h2 style="margin:0;font-size:15px;font-weight:700;color:var(--heading);">Konfigurasi OAuth &amp; API ERP Damai Jaya</h2>
-          <p style="margin:3px 0 0;font-size:12.5px;color:var(--muted-text);">Kredensial ini dipakai untuk login SSO dan menarik daftar user dari ERP Damai Jaya.</p>
+          <h2 style="margin:0;font-size:15px;font-weight:700;color:var(--heading);">Konfigurasi SSO &amp; API ERP Damai Jaya</h2>
+          <p style="margin:3px 0 0;font-size:12.5px;color:var(--muted-text);">Menggunakan alur Integrasi SSO Step-by-Step (<code>/auth/sso_request?app=UUID</code> &amp; <code>/api/auth/verify-sso</code>) serta API Key untuk menarik daftar user dari ERP Damai Jaya.</p>
         </div>
 
         <div>
@@ -145,7 +145,7 @@
 
         <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;">
           <div>
-            <label class="form-label" for="erp-client-id">Client ID</label>
+            <label class="form-label" for="erp-client-id">UUID Aplikasi / Client ID (SSO)</label>
             <input id="erp-client-id" type="text" name="client_id" value="{{ $sso['client_id'] }}" required class="form-control" />
           </div>
           <div>
