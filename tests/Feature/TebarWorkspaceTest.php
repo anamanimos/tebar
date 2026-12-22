@@ -2,6 +2,8 @@
 
 namespace Tests\Feature;
 
+use App\Models\User;
+use App\Models\WhatsappConnection;
 use App\Models\Workspace;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
@@ -259,5 +261,42 @@ class TebarWorkspaceTest extends TestCase
             ->assertOk()
             ->assertSee('Vendor Seragam Kerja Kantor')
             ->assertDontSee('Kipa Ilakes');
+    }
+
+    public function test_local_workspaces_display_linked_whatsapp_accounts_without_api_key(): void
+    {
+        config(['services.tebar.api_key' => null]);
+
+        $user = User::factory()->create([
+            'role' => 'admin',
+            'is_active' => true,
+        ]);
+
+        $ws1 = Workspace::query()->create([
+            'name' => 'KipaIlakes',
+            'is_default' => true,
+        ]);
+        $ws2 = Workspace::query()->create([
+            'name' => 'Jersey',
+            'is_default' => false,
+        ]);
+
+        WhatsappConnection::query()->create([
+            'user_id' => $user->id,
+            'workspace_id' => $ws1->id,
+            'device_id' => 'dev-kikes',
+            'display_name' => 'Kikes',
+            'phone' => '6285111363380',
+            'status' => 'active',
+        ]);
+
+        $this->actingAs($user)
+            ->get('/workspace?refresh=1')
+            ->assertOk()
+            ->assertSee('KipaIlakes')
+            ->assertSee('ws-avatar-stack')
+            ->assertSee('Kikes (+6285111363380')
+            ->assertSee('Jersey')
+            ->assertSee('Belum ada akun');
     }
 }

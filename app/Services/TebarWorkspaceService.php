@@ -2,7 +2,9 @@
 
 namespace App\Services;
 
+use App\Models\User;
 use App\Models\Workspace;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Schema;
 
@@ -34,25 +36,33 @@ class TebarWorkspaceService
         $fetchedAt = $creds['fetched_at'];
 
         if ($apiKey === '') {
+            $authUser = Auth::user();
+            $localQuery = $authUser instanceof User
+                ? $authUser->accessibleWorkspacesQuery()
+                : Workspace::query();
             $local = Schema::hasTable('workspaces')
-                ? Workspace::query()
+                ? $localQuery
                     ->orderByDesc('is_default')
                     ->orderBy('created_at')
                     ->get()
                 : collect();
 
-            $workspaces = $local->map(function (Workspace $ws) {
+            $accountsByProfile = $this->groupAccountsByProfile($overrideKey, $forceRefresh);
+
+            $workspaces = $local->map(function (Workspace $ws) use ($accountsByProfile) {
                 [$createdFormatted] = $this->client->formatWib($ws->created_at?->toIso8601String());
+                $id = (string) $ws->id;
+                $linkedAccounts = $accountsByProfile[$id] ?? [];
 
                 return [
-                    'id' => (string) $ws->id,
+                    'id' => $id,
                     'name' => $ws->name,
                     'initial' => mb_strtoupper(mb_substr(trim($ws->name), 0, 1) ?: 'W'),
                     'external_id' => $ws->external_id,
                     'is_default' => (bool) $ws->is_default,
                     'created_at_formatted' => $createdFormatted,
-                    'accounts' => [],
-                    'accounts_count' => 0,
+                    'accounts' => $linkedAccounts,
+                    'accounts_count' => count($linkedAccounts),
                 ];
             })->all();
 
@@ -89,14 +99,7 @@ class TebarWorkspaceService
         }
 
         // Fetch owner-wide accounts (empty profile_id override) to attach accounts per workspace
-        $allAccounts = $this->accountService->listAccounts($overrideKey, '', $forceRefresh);
-        $accountsByProfile = [];
-        foreach ($allAccounts['accounts'] as $acc) {
-            $pid = (string) ($acc['profile_id'] ?? '');
-            if ($pid !== '') {
-                $accountsByProfile[$pid][] = $acc;
-            }
-        }
+        $accountsByProfile = $this->groupAccountsByProfile($overrideKey, $forceRefresh);
 
         $raw = is_array($result['body']['data'] ?? null) ? $result['body']['data'] : [];
         $workspaces = [];
@@ -264,6 +267,26 @@ class TebarWorkspaceService
         }
 
         return ['ok' => $res['ok'], 'error' => $res['error']];
+    }
+
+    /**
+     * Group all accessible connected accounts by workspace profile_id.
+     *
+     * @return array<string, array<int, array<string, mixed>>>
+     */
+    private function groupAccountsByProfile(?string $overrideKey, bool $forceRefresh): array
+    {
+        $allAccounts = $this->accountService->listAccounts($overrideKey, '', $forceRefresh);
+        $accountsByProfile = [];
+
+        foreach ($allAccounts['accounts'] as $acc) {
+            $pid = trim((string) ($acc['profile_id'] ?? ''));
+            if ($pid !== '') {
+                $accountsByProfile[$pid][] = $acc;
+            }
+        }
+
+        return $accountsByProfile;
     }
 
     private function forgetCache(string $apiKey): void
