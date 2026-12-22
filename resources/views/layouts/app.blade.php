@@ -151,11 +151,17 @@
         <span style="color:var(--subtle-text);font-size:13px;">&#8599;</span>
       </button>
 
+      @php
+        $authUser = auth()->user();
+        $authName = $authUser?->name ?: 'Admin Tebar';
+        $authRole = strtoupper((string) ($authUser?->role ?? 'user'));
+        $authInitial = mb_strtoupper(mb_substr(trim((string) $authName), 0, 1) ?: 'U');
+      @endphp
       <div class="sidebar-footer">
-        <div class="sidebar-user-avatar">A</div>
+        <div class="sidebar-user-avatar">{{ $authInitial }}</div>
         <div class="sidebar-user-meta">
-          <div class="sidebar-user-name">Admin Tebar</div>
-          <div class="sidebar-user-role">Laravel {{ app()->version() }}</div>
+          <div class="sidebar-user-name">{{ $authName }}</div>
+          <div class="sidebar-user-role">{{ $authRole }}</div>
         </div>
         <form method="POST" action="{{ route('logout') }}" id="sidebar-logout-form" style="margin:0;">
           @csrf
