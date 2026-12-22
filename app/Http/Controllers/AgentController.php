@@ -5,9 +5,11 @@ namespace App\Http\Controllers;
 use App\Models\Agent;
 use App\Models\AgentKnowledgeItem;
 use App\Models\AgentRun;
+use App\Models\User;
 use App\Models\WhatsappConnection;
 use App\Services\AgentRunnerService;
 use App\Services\BulkAiService;
+use App\Services\WorkspaceContextResolver;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -23,6 +25,7 @@ class AgentController extends Controller
     public function __construct(
         private AgentRunnerService $runner,
         private BulkAiService $aiService,
+        private WorkspaceContextResolver $workspaceResolver,
     ) {}
 
     public function index(Request $request): View
@@ -39,9 +42,7 @@ class AgentController extends Controller
             : collect();
 
         $waMap = WhatsappConnection::tableReady()
-            ? WhatsappConnection::query()
-                ->accessibleBy($user, $workspaceId)
-                ->where('status', 'active')
+            ? $this->workspaceWaConnectionsQuery($user, $workspaceId)
                 ->get()
                 ->keyBy('id')
             : collect();
@@ -89,18 +90,19 @@ class AgentController extends Controller
 
         $workspaceId = $this->activeWorkspaceId($request);
         $user = $request->user();
+        $targetWorkspaceId = trim((string) ($agent->workspace_id ?? '')) !== ''
+            ? trim((string) $agent->workspace_id)
+            : $workspaceId;
 
         $allKnowledge = AgentKnowledgeItem::tableReady()
-            ? AgentKnowledgeItem::query()->accessibleBy($user, $workspaceId)->orderByDesc('id')->get()
+            ? AgentKnowledgeItem::query()->accessibleBy($user, $targetWorkspaceId)->orderByDesc('id')->get()
             : collect();
 
         $attachedIds = array_map('intval', is_array($agent->knowledge_item_ids) ? $agent->knowledge_item_ids : []);
         $attachedKnowledge = $allKnowledge->whereIn('id', $attachedIds)->values();
 
         $waConnections = WhatsappConnection::tableReady()
-            ? WhatsappConnection::query()
-                ->accessibleBy($user, $workspaceId)
-                ->where('status', 'active')
+            ? $this->workspaceWaConnectionsQuery($user, $targetWorkspaceId)
                 ->orderBy('display_name')
                 ->get()
             : collect();
@@ -148,7 +150,20 @@ class AgentController extends Controller
         ]);
 
         if (array_key_exists('wa_connection_ids', $validated)) {
-            $validated['wa_connection_ids'] = array_values(array_unique(array_map('intval', $validated['wa_connection_ids'])));
+            $requestedIds = array_values(array_unique(array_map('intval', $validated['wa_connection_ids'])));
+            if (WhatsappConnection::tableReady()) {
+                $targetWorkspaceId = trim((string) ($agent->workspace_id ?? '')) !== ''
+                    ? trim((string) $agent->workspace_id)
+                    : $this->activeWorkspaceId($request);
+                $allowedIds = $this->workspaceWaConnectionsQuery($request->user(), $targetWorkspaceId)
+                    ->whereIn('id', $requestedIds)
+                    ->pluck('id')
+                    ->map(fn ($id) => (int) $id)
+                    ->all();
+                $validated['wa_connection_ids'] = array_values(array_intersect($requestedIds, $allowedIds));
+            } else {
+                $validated['wa_connection_ids'] = [];
+            }
         }
         if (array_key_exists('knowledge_item_ids', $validated)) {
             $validated['knowledge_item_ids'] = array_values(array_unique(array_map('intval', $validated['knowledge_item_ids'])));
@@ -387,12 +402,23 @@ class AgentController extends Controller
         }
     }
 
+    private function workspaceWaConnectionsQuery(?User $user, ?string $workspaceId)
+    {
+        $query = WhatsappConnection::query()->where('status', 'active');
+        $ws = trim((string) $workspaceId);
+
+        if ($ws !== '') {
+            return $query->accessibleBy($user, $ws);
+        }
+
+        // Prevent cross-workspace leaks if no active workspace ID exists.
+        return $query->whereNull('workspace_id')->accessibleBy($user, null);
+    }
+
     private function activeWorkspaceId(Request $request): ?string
     {
-        $ws = $request->session()->get('tebar_profile_id')
-            ?? $request->session()->get('active_workspace_id')
-            ?? $request->user()?->tebar_workspace_id;
+        $ws = trim($this->workspaceResolver->activeWorkspaceId($request, $request->user()));
 
-        return is_string($ws) && trim($ws) !== '' ? trim($ws) : null;
+        return $ws !== '' ? $ws : null;
     }
 }

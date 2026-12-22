@@ -8,6 +8,7 @@ use App\Models\Setting;
 use App\Models\User;
 use App\Models\WhatsappConnection;
 use App\Models\WhatsappConversation;
+use App\Models\Workspace;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
@@ -208,5 +209,64 @@ class TebarAgentTest extends TestCase
             ->assertOk()
             ->assertSee('https://llm.rapforum.online/v1')
             ->assertSee('rap/deepseek-v4');
+    }
+
+    public function test_agent_detail_only_displays_whatsapp_accounts_from_agent_workspace(): void
+    {
+        $user = $this->makeUser();
+
+        $wsA = Workspace::query()->create([
+            'id' => 'ws-kipailakes',
+            'name' => 'KipaIlakes',
+            'owner_id' => $user->id,
+            'is_default' => true,
+        ]);
+        $wsB = Workspace::query()->create([
+            'id' => 'ws-sevencols',
+            'name' => 'Sevencols',
+            'owner_id' => $user->id,
+            'is_default' => false,
+        ]);
+
+        $waA = WhatsappConnection::query()->create([
+            'user_id' => $user->id,
+            'workspace_id' => $wsA->id,
+            'device_id' => 'dev-kikes',
+            'display_name' => 'Kikes',
+            'phone' => '6285111363380',
+            'status' => 'active',
+        ]);
+        $waB = WhatsappConnection::query()->create([
+            'user_id' => $user->id,
+            'workspace_id' => $wsB->id,
+            'device_id' => 'dev-sevencols',
+            'display_name' => 'Sevencols WA',
+            'phone' => '62881082706878',
+            'status' => 'active',
+        ]);
+
+        $agent = Agent::query()->create([
+            'workspace_id' => $wsA->id,
+            'user_id' => $user->id,
+            'name' => 'CS Toko',
+            'is_active' => false,
+            'wa_connection_ids' => [],
+        ]);
+
+        // Even without session('tebar_profile_id') set, WorkspaceContextResolver resolves ws-kipailakes
+        // and AgentController::show() must not leak WA accounts from ws-sevencols.
+        $this->actingAs($user)
+            ->get('/agents/'.$agent->id)
+            ->assertOk()
+            ->assertSee('Kikes')
+            ->assertDontSee('Sevencols WA');
+
+        // Updating wa_connection_ids must also ignore connections belonging to other workspaces.
+        $this->actingAs($user)
+            ->patchJson('/agents/'.$agent->id, [
+                'wa_connection_ids' => [$waA->id, $waB->id],
+            ])
+            ->assertOk()
+            ->assertJsonPath('agent.wa_connection_ids', [$waA->id]);
     }
 }
