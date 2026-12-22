@@ -582,6 +582,41 @@ class BulkAiService
     }
 
     /**
+     * Generate a plain chat reply using configured AI provider (OpenAI-compatible or Cloudflare).
+     *
+     * @return array{reply: string, model: string}
+     */
+    public function generateChatReply(string $systemPrompt, string $userPrompt, ?string $modelOverride = null): array
+    {
+        $cfg = $this->resolveConfig();
+        $provider = $cfg['provider'];
+
+        if ($provider === 'cloudflare') {
+            $cf = $cfg['cloudflare'];
+            if ($modelOverride !== null && trim($modelOverride) !== '') {
+                $cf['text_model'] = ltrim(trim($modelOverride), '/');
+            }
+            $reply = trim($this->callCloudflareText($cf, $systemPrompt, $userPrompt));
+
+            return [
+                'reply' => $reply,
+                'model' => (string) ($cf['text_model'] ?: '@cf/meta/llama-3.3-70b-instruct-fp8-fast'),
+            ];
+        }
+
+        $oa = $cfg['openai'];
+        if ($modelOverride !== null && trim($modelOverride) !== '') {
+            $oa['text_model'] = trim($modelOverride);
+        }
+        $reply = trim($this->callOpenAiText($oa, $systemPrompt, $userPrompt));
+
+        return [
+            'reply' => $reply,
+            'model' => (string) ($oa['text_model'] ?: 'gpt-4o-mini'),
+        ];
+    }
+
+    /**
      * @param  array<string, string>  $cfg
      */
     private function callCloudflareImage(array $cfg, string $referenceBytes, string $prompt, string $mode): string

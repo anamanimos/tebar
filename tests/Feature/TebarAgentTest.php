@@ -1,0 +1,164 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Agent;
+use App\Models\AgentKnowledgeItem;
+use App\Models\Setting;
+use App\Models\User;
+use App\Models\WhatsappConnection;
+use App\Models\WhatsappConversation;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Http;
+use Tests\TestCase;
+
+class TebarAgentTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private function makeUser(): User
+    {
+        return User::factory()->create([
+            'role' => 'admin',
+            'is_active' => true,
+        ]);
+    }
+
+    public function test_agents_index_detail_and_knowledge_pages_render_and_crud_works(): void
+    {
+        $user = $this->makeUser();
+
+        $this->actingAs($user)->get('/agents')->assertOk()->assertSee('Buat agent');
+        $this->actingAs($user)->get('/agents/knowledge')->assertOk()->assertSee('Knowledge');
+
+        // Create text knowledge
+        $kbRes = $this->actingAs($user)->postJson('/agents/knowledge', [
+            'type' => 'text',
+            'title' => 'FAQ Pengiriman',
+            'content' => 'Pengiriman dilakukan Senin-Sabtu. COD tersedia untuk Jabodetabek.',
+        ]);
+        $kbRes->assertCreated()->assertJsonPath('item.title', 'FAQ Pengiriman');
+        $kbId = $kbRes->json('item.id');
+
+        // Create link knowledge
+        Http::fake([
+            'https://tokomu.example.com/faq' => Http::response('<html><title>FAQ Toko</title><body><p>Garansi retur 7 hari.</p></body></html>', 200),
+        ]);
+        $linkRes = $this->actingAs($user)->postJson('/agents/knowledge', [
+            'type' => 'link',
+            'url' => 'https://tokomu.example.com/faq',
+        ]);
+        $linkRes->assertCreated()->assertJsonPath('item.title', 'FAQ Toko');
+
+        // Create agent
+        $agentRes = $this->actingAs($user)->postJson('/agents', [
+            'name' => 'Marketer',
+        ]);
+        $agentRes->assertCreated()->assertJsonPath('agent.name', 'Marketer');
+        $agentId = $agentRes->json('agent.id');
+
+        $this->actingAs($user)->get('/agents/'.$agentId)
+            ->assertOk()
+            ->assertSee('Marketer')
+            ->assertSee('Uji coba');
+
+        // Update agent settings & attach knowledge
+        $this->actingAs($user)->patchJson('/agents/'.$agentId, [
+            'is_active' => true,
+            'instructions' => 'Jawab ramah dengan sapaan Kak.',
+            'knowledge_item_ids' => [$kbId],
+            'ai_notice_enabled' => true,
+            'max_steps' => 5,
+        ])->assertOk()->assertJsonPath('agent.is_active', true);
+
+        // Handoff keyword test
+        $handoffRes = $this->actingAs($user)->postJson('/agents/'.$agentId.'/test', [
+            'message' => 'Tolong sambungkan ke admin ya',
+        ]);
+        $handoffRes->assertOk()->assertJsonPath('status', 'handed_off');
+
+        // AI test reply
+        Setting::setMany([
+            'ai.provider' => 'openai',
+            'ai.openai.api_key' => 'sk-test-agent',
+            'ai.openai.base_url' => 'https://api.openai.com/v1',
+        ]);
+        Http::fake([
+            'https://api.openai.com/v1/chat/completions' => Http::response([
+                'choices' => [['message' => ['content' => 'Halo Kak, pengiriman dilakukan Senin-Sabtu ya!']]],
+            ], 200),
+        ]);
+
+        $replyRes = $this->actingAs($user)->postJson('/agents/'.$agentId.'/test', [
+            'message' => 'Kapan jadwal kirim?',
+        ]);
+        $replyRes->assertOk()->assertJsonPath('status', 'replied');
+        $this->assertStringContainsString('Dibalas otomatis oleh AI', $replyRes->json('reply'));
+
+        // Delete knowledge & agent
+        $this->actingAs($user)->deleteJson('/agents/knowledge/'.$kbId)->assertOk();
+        $this->actingAs($user)->deleteJson('/agents/'.$agentId)->assertOk();
+        $this->assertNull(Agent::query()->find($agentId));
+        $this->assertNull(AgentKnowledgeItem::query()->find($kbId));
+    }
+
+    public function test_active_agent_replies_to_incoming_whatsapp_webhook(): void
+    {
+        $user = $this->makeUser();
+        $conn = WhatsappConnection::query()->create([
+            'user_id' => $user->id,
+            'workspace_id' => 'ws-agent',
+            'device_id' => 'dev-agent-1',
+            'display_name' => 'CS Kikes',
+            'phone' => '628111111111',
+            'status' => 'active',
+        ]);
+
+        Agent::query()->create([
+            'workspace_id' => 'ws-agent',
+            'user_id' => $user->id,
+            'name' => 'CS Auto',
+            'is_active' => true,
+            'instructions' => 'Jawab ramah.',
+            'handoff_keywords' => ['admin'],
+            'wa_connection_ids' => [$conn->id],
+        ]);
+
+        Setting::setMany([
+            'ai.provider' => 'openai',
+            'ai.openai.api_key' => 'sk-test-agent',
+            'ai.openai.base_url' => 'https://api.openai.com/v1',
+        ]);
+
+        Http::fake([
+            'https://api.openai.com/v1/chat/completions' => Http::response([
+                'choices' => [['message' => ['content' => 'Halo Kak, stok tersedia!']]],
+            ], 200),
+            '*/send/message' => Http::response([
+                'code' => 'SUCCESS',
+                'results' => ['message_id' => 'wamid-ai-1'],
+            ], 200),
+        ]);
+
+        $this->postJson('/webhooks/gowa', [
+            'event' => 'message',
+            'device_id' => 'dev-agent-1',
+            'payload' => [
+                'id' => 'wamid-in-55',
+                'from' => '6281999888777@s.whatsapp.net',
+                'pushname' => 'Andi',
+                'body' => 'Apakah stok ready?',
+                'from_me' => false,
+                'type' => 'text',
+            ],
+        ])->assertOk();
+
+        $conv = WhatsappConversation::query()->where('whatsapp_connection_id', $conn->id)->first();
+        $this->assertNotNull($conv);
+        $this->assertDatabaseHas('whatsapp_messages', [
+            'whatsapp_conversation_id' => $conv->id,
+            'direction' => 'outgoing',
+            'body' => 'Halo Kak, stok tersedia!',
+        ]);
+    }
+}

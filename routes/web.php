@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\AccountController;
 use App\Http\Controllers\AdminUserController;
+use App\Http\Controllers\AgentController;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\BulkPostController;
 use App\Http\Controllers\DraftController;
@@ -86,6 +87,18 @@ Route::get('/api/inbox/conversations', [InboxController::class, 'conversations']
 Route::get('/api/inbox/conversations/{conversation}', [InboxController::class, 'show'])->name('api.inbox.show');
 Route::post('/api/inbox/conversations/{conversation}/reply', [InboxController::class, 'reply'])->name('api.inbox.reply');
 Route::patch('/api/inbox/conversations/{conversation}/status', [InboxController::class, 'updateStatus'])->name('api.inbox.status');
+
+// AI Agents & Knowledge
+Route::get('/agents', [AgentController::class, 'index'])->name('agents.index');
+Route::post('/agents', [AgentController::class, 'store'])->name('agents.store');
+Route::get('/agents/knowledge', [AgentController::class, 'knowledge'])->name('agents.knowledge');
+Route::post('/agents/knowledge', [AgentController::class, 'storeKnowledge'])->name('agents.knowledge.store');
+Route::delete('/agents/knowledge/{item}', [AgentController::class, 'destroyKnowledge'])->name('agents.knowledge.destroy');
+Route::post('/agents/generate-instructions', [AgentController::class, 'generateInstructions'])->name('agents.generate-instructions');
+Route::get('/agents/{agent}', [AgentController::class, 'show'])->name('agents.show');
+Route::patch('/agents/{agent}', [AgentController::class, 'update'])->name('agents.update');
+Route::delete('/agents/{agent}', [AgentController::class, 'destroy'])->name('agents.destroy');
+Route::post('/agents/{agent}/test', [AgentController::class, 'testChat'])->name('agents.test');
 
 Route::get('/admin/whatsapp', [SettingsController::class, 'adminWhatsapp'])->name('admin.whatsapp');
 Route::post('/admin/whatsapp', [SettingsController::class, 'saveAdminWhatsapp'])->name('admin.whatsapp.update');

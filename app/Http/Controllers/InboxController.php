@@ -328,6 +328,50 @@ class InboxController extends Controller
 
         $conversation->update($convUpdates);
 
+        if (! $fromMe && ! str_ends_with($from, '@g.us') && \App\Models\Agent::tableReady() && $conversation->status !== WhatsappConversation::STATUS_NEEDS_HUMAN) {
+            $activeAgent = \App\Models\Agent::query()
+                ->where('is_active', true)
+                ->when($connection->workspace_id, fn ($q) => $q->where('workspace_id', $connection->workspace_id))
+                ->get()
+                ->first(fn (\App\Models\Agent $a) => in_array((int) $connection->id, array_map('intval', $a->wa_connection_ids ?? []), true));
+
+            if ($activeAgent) {
+                $aiRes = app(\App\Services\AgentRunnerService::class)->handleMessage(
+                    $activeAgent,
+                    $body,
+                    'whatsapp',
+                    $conversation->contact_name,
+                    $conversation->id
+                );
+
+                if ($aiRes['status'] === 'handed_off') {
+                    $conversation->update(['status' => WhatsappConversation::STATUS_NEEDS_HUMAN]);
+                } elseif ($aiRes['status'] === 'replied' && is_string($aiRes['reply']) && $aiRes['reply'] !== '') {
+                    try {
+                        $recipient = $conversation->contact_phone ?: $conversation->contact_jid;
+                        $sendRes = $this->gowaService->sendTextMessage($connection, $recipient, $aiRes['reply']);
+                        $replyTime = now();
+                        WhatsappMessage::query()->create([
+                            'whatsapp_conversation_id' => $conversation->id,
+                            'external_id' => $sendRes['message_id'],
+                            'direction' => 'outgoing',
+                            'sender_name' => $activeAgent->name,
+                            'body' => $aiRes['reply'],
+                            'message_type' => 'text',
+                            'status' => 'sent',
+                            'sent_at' => $replyTime,
+                        ]);
+                        $conversation->update([
+                            'last_message_preview' => Str::limit($aiRes['reply'], 180),
+                            'last_message_at' => $replyTime,
+                        ]);
+                    } catch (Throwable) {
+                        // Keep incoming message recorded even if GOWA send fails
+                    }
+                }
+            }
+        }
+
         return response()->json(['ok' => true]);
     }
 
