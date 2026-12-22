@@ -161,4 +161,31 @@ class TebarAgentTest extends TestCase
             'body' => 'Halo Kak, stok tersedia!',
         ]);
     }
+
+    public function test_split_settings_pages_and_ai_api_test_endpoint_work(): void
+    {
+        $user = $this->makeUser();
+
+        $this->actingAs($user)->get('/settings')->assertOk()->assertSee('Konfigurasi API Tebar');
+        $this->actingAs($user)->get('/settings/tebar')->assertOk()->assertSee('Konfigurasi API Tebar');
+        $this->actingAs($user)->get('/settings/ai')->assertOk()->assertSee('Tes Koneksi API AI');
+        $this->actingAs($user)->get('/settings/storage')->assertOk()->assertSee('Penyimpanan & Retensi Media');
+
+        Http::fake([
+            'https://api.openai.com/v1/chat/completions' => Http::response([
+                'choices' => [['message' => ['content' => 'Koneksi AI aktif!']]],
+            ], 200),
+        ]);
+
+        $res = $this->actingAs($user)->postJson('/settings/ai/test-text', [
+            'ai_provider' => 'openai',
+            'openai_base_url' => 'https://api.openai.com/v1',
+            'openai_api_key' => 'sk-test-123',
+            'openai_text_model' => 'gpt-4o-mini',
+        ]);
+
+        $res->assertOk()
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('reply', 'Koneksi AI aktif!');
+    }
 }

@@ -54,7 +54,12 @@ Route::delete('/workspace/{id}', [WorkspaceController::class, 'destroy'])->name(
 Route::post('/workspace/move-account/{accountId}', [WorkspaceController::class, 'moveAccount'])->name('workspace.move-account');
 
 Route::get('/settings', [SettingsController::class, 'index'])->name('settings.index');
+Route::get('/settings/tebar', [SettingsController::class, 'tebar'])->name('settings.tebar');
+Route::get('/settings/ai', [SettingsController::class, 'ai'])->name('settings.ai');
+Route::get('/settings/storage', [SettingsController::class, 'storage'])->name('settings.storage');
 Route::post('/settings', [SettingsController::class, 'update'])->name('settings.update');
+Route::post('/settings/ai/test-text', [SettingsController::class, 'testAiText'])->name('settings.ai.test-text');
+Route::post('/settings/telegram-test', [SettingsController::class, 'testTelegramStorage'])->name('settings.telegram.test');
 
 Route::get('/gallery', [GalleryController::class, 'index'])->name('gallery.index');
 Route::get('/api/gallery', [GalleryController::class, 'apiIndex'])->name('api.gallery.index');
