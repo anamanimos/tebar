@@ -119,6 +119,12 @@
             @yield('breadcrumb')
           </nav>
         </div>
+        <div class="topbar-right">
+          <div class="status-pill live">
+            <span class="dot"></span>
+            <span>Panel Admin &middot; {{ now()->timezone('Asia/Jakarta')->format('H:i:s') }} WIB</span>
+          </div>
+        </div>
       </div>
 
       @yield('mobile-header')
