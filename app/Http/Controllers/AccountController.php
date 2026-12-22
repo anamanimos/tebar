@@ -143,10 +143,26 @@ class AccountController extends Controller
         $sessionKey = $request->session()->get('tebar_api_key');
         $sessionProfile = $request->session()->get('tebar_profile_id');
 
-        return $this->tebarService->listAccounts(
+        $payload = $this->tebarService->listAccounts(
             is_string($sessionKey) && $sessionKey !== '' ? $sessionKey : null,
             is_string($sessionProfile) && $sessionProfile !== '' ? $sessionProfile : null,
             $forceRefresh,
         );
+
+        try {
+            $waAccounts = app(\App\Services\GowaService::class)->listConnectedAccounts(
+                $payload['profile_id'] ?? (is_string($sessionProfile) && $sessionProfile !== '' ? $sessionProfile : null),
+                $request->user()
+            );
+            if ($waAccounts !== []) {
+                $payload['accounts'] = array_values(array_merge($waAccounts, $payload['accounts'] ?? []));
+                $payload['total'] = count($payload['accounts']);
+                $payload['connected_count'] = collect($payload['accounts'])->where('status', 'active')->count();
+            }
+        } catch (\Throwable) {
+            // Keep Tebar accounts if GOWA lookup fails
+        }
+
+        return $payload;
     }
 }

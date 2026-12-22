@@ -139,4 +139,45 @@ class SettingsController extends Controller
 
         return substr($clean, 0, 5).'••••••'.substr($clean, -4);
     }
+
+    public function adminWhatsapp(): View
+    {
+        $gowaService = app(\App\Services\GowaService::class);
+        $cfg = $gowaService->resolveConfig();
+        $serverStatus = $gowaService->checkServerStatus();
+
+        return view('admin.whatsapp', [
+            'activeNav' => 'admin.whatsapp',
+            'payload' => ['source' => 'local'],
+            'gowaConfig' => $cfg,
+            'serverStatus' => $serverStatus,
+        ]);
+    }
+
+    public function saveAdminWhatsapp(Request $request): RedirectResponse
+    {
+        $validated = $request->validate([
+            'gowa_base_url' => ['required', 'url'],
+            'gowa_username' => ['nullable', 'string', 'max:120'],
+            'gowa_password' => ['nullable', 'string', 'max:255'],
+        ]);
+
+        $pairs = [
+            'gowa.base_url' => rtrim($validated['gowa_base_url'], '/'),
+            'gowa.username' => trim((string) ($validated['gowa_username'] ?? '')),
+        ];
+        if (isset($validated['gowa_password']) && trim((string) $validated['gowa_password']) !== '') {
+            $pairs['gowa.password'] = trim((string) $validated['gowa_password']);
+        }
+        Setting::setMany($pairs);
+
+        return back()->with('status', 'Konfigurasi WhatsApp (GOWA) berhasil disimpan.');
+    }
+
+    public function testAdminWhatsapp(): \Illuminate\Http\JsonResponse
+    {
+        $status = app(\App\Services\GowaService::class)->checkServerStatus();
+
+        return response()->json($status, ($status['ok'] ?? false) ? 200 : 502);
+    }
 }

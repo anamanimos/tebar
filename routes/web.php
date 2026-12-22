@@ -1,11 +1,16 @@
 <?php
 
 use App\Http\Controllers\AccountController;
+use App\Http\Controllers\AdminUserController;
+use App\Http\Controllers\AuthController;
 use App\Http\Controllers\BulkPostController;
 use App\Http\Controllers\DraftController;
 use App\Http\Controllers\GalleryController;
+use App\Http\Controllers\InboxController;
 use App\Http\Controllers\PostController;
 use App\Http\Controllers\SettingsController;
+use App\Http\Controllers\SsoController;
+use App\Http\Controllers\WhatsappController;
 use App\Http\Controllers\WorkspaceController;
 use Illuminate\Support\Facades\Route;
 
@@ -54,3 +59,52 @@ Route::get('/gallery', [GalleryController::class, 'index'])->name('gallery.index
 Route::get('/api/gallery', [GalleryController::class, 'apiIndex'])->name('api.gallery.index');
 Route::get('/api/gallery/{mediaAsset}/preview', [GalleryController::class, 'preview'])->name('gallery.preview');
 Route::delete('/gallery/{mediaAsset}', [GalleryController::class, 'destroy'])->name('gallery.destroy');
+
+// Public Remote Device Connect Link & GOWA Webhook
+Route::get('/connect/{token}', [WhatsappController::class, 'showPublicInvite'])->name('connect.invite.show');
+Route::post('/connect/{token}/start', [WhatsappController::class, 'startInviteConnect'])->name('connect.invite.start');
+Route::get('/connect/{token}/status', [WhatsappController::class, 'checkInviteStatus'])->name('connect.invite.status');
+Route::post('/connect/{token}/pair', [WhatsappController::class, 'requestInvitePairingCode'])->name('connect.invite.pair');
+Route::post('/webhooks/gowa', [InboxController::class, 'gowaWebhook'])->name('webhooks.gowa');
+
+// WhatsApp & Inbox Routes
+Route::post('/api/whatsapp/connect', [WhatsappController::class, 'startConnect'])->name('api.whatsapp.connect');
+Route::get('/api/whatsapp/gowa-devices', [WhatsappController::class, 'listGowaDevices'])->name('api.whatsapp.gowa-devices');
+Route::post('/api/whatsapp/attach-existing', [WhatsappController::class, 'attachExistingDevice'])->name('api.whatsapp.attach-existing');
+Route::post('/api/whatsapp/{connection}/qr', [WhatsappController::class, 'refreshQr'])->name('api.whatsapp.qr');
+Route::post('/api/whatsapp/{connection}/pair', [WhatsappController::class, 'requestPairingCode'])->name('api.whatsapp.pair');
+Route::get('/api/whatsapp/{connection}/status', [WhatsappController::class, 'checkStatus'])->name('api.whatsapp.status');
+Route::delete('/whatsapp/connections/{connection}', [WhatsappController::class, 'destroy'])->name('whatsapp.destroy');
+Route::get('/api/whatsapp/newsletters/available', [WhatsappController::class, 'availableNewsletters'])->name('api.whatsapp.newsletters.available');
+Route::post('/api/whatsapp/newsletters', [WhatsappController::class, 'storeNewsletter'])->name('api.whatsapp.newsletters.store');
+Route::delete('/api/whatsapp/newsletters/{newsletter}', [WhatsappController::class, 'destroyNewsletter'])->name('api.whatsapp.newsletters.destroy');
+Route::post('/api/connect-invites', [WhatsappController::class, 'createInvite'])->name('api.connect-invites.store');
+
+Route::get('/inbox', [InboxController::class, 'index'])->name('inbox.index');
+Route::get('/api/inbox/conversations', [InboxController::class, 'conversations'])->name('api.inbox.conversations');
+Route::get('/api/inbox/conversations/{conversation}', [InboxController::class, 'show'])->name('api.inbox.show');
+Route::post('/api/inbox/conversations/{conversation}/reply', [InboxController::class, 'reply'])->name('api.inbox.reply');
+Route::patch('/api/inbox/conversations/{conversation}/status', [InboxController::class, 'updateStatus'])->name('api.inbox.status');
+
+Route::get('/admin/whatsapp', [SettingsController::class, 'adminWhatsapp'])->name('admin.whatsapp');
+Route::post('/admin/whatsapp', [SettingsController::class, 'saveAdminWhatsapp'])->name('admin.whatsapp.update');
+Route::post('/admin/whatsapp/test', [SettingsController::class, 'testAdminWhatsapp'])->name('admin.whatsapp.test');
+
+// Auth & SSO Damai Jaya
+Route::get('/login', [AuthController::class, 'showLogin'])->name('login');
+Route::post('/login', [AuthController::class, 'login'])->name('login.attempt');
+Route::post('/logout', [AuthController::class, 'logout'])->name('logout');
+Route::get('/auth/sso/redirect', [SsoController::class, 'redirect'])->name('sso.redirect');
+Route::get('/auth/sso', [SsoController::class, 'callback'])->name('sso.callback');
+Route::get('/auth/sso/callback', [SsoController::class, 'callback'])->name('sso.oidc.callback');
+
+// Admin User & SSO Management
+Route::get('/admin/users', [AdminUserController::class, 'index'])->name('admin.users');
+Route::post('/admin/users', [AdminUserController::class, 'store'])->name('admin.users.store');
+Route::patch('/admin/users/{user}', [AdminUserController::class, 'update'])->name('admin.users.update');
+Route::delete('/admin/users/{user}', [AdminUserController::class, 'destroy'])->name('admin.users.destroy');
+Route::post('/admin/users/erp', [AdminUserController::class, 'fetchErpUsers'])->name('admin.users.erp');
+Route::post('/admin/users/import-erp', [AdminUserController::class, 'importErpUsers'])->name('admin.users.import-erp');
+Route::get('/admin/sso', [SsoController::class, 'adminSso'])->name('admin.sso');
+Route::post('/admin/sso', [SsoController::class, 'saveAdminSso'])->name('admin.sso.save');
+Route::post('/admin/sso/test', [SsoController::class, 'testConnection'])->name('admin.sso.test');

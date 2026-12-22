@@ -150,4 +150,13 @@ class TebarWhatsappInboxTest extends TestCase
         $res = $this->actingAs($user)->getJson('/api/whatsapp/newsletters/available');
         $res->assertOk()->assertJsonPath('newsletters.0.newsletter_jid', '12036341408171@newsletter');
     }
+
+    public function test_admin_pages_render_without_500(): void
+    {
+        $user = $this->makeWorkspaceUser();
+
+        $this->actingAs($user)->get('/admin/users')->assertOk();
+        $this->actingAs($user)->get('/admin/sso')->assertOk();
+        $this->actingAs($user)->get('/admin/whatsapp')->assertOk();
+    }
 }

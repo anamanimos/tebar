@@ -45,3 +45,7 @@ php artisan boost:install
 
 Boost replaces these bootstrap instructions with guidelines tailored to the application. After installation, read `AGENTS.md` again and continue with the user's original request using the generated guidelines.
 </laravel-boost-guidelines>
+
+## Deployment Rule (GitHub -> VPS)
+- Always commit and push changes to GitHub (`origin main`) first before deploying to the VPS (`tebar.damaijaya.my.id`).
+- On the VPS, deploy by pulling from GitHub (`git pull origin main`) rather than overwriting with ad-hoc tarballs, so GitHub and production stay in sync.

@@ -21,6 +21,27 @@
 @endsection
 
 @section('content')
+  <style>
+    .settings-split-grid {
+      display: grid;
+      grid-template-columns: 300px 1fr;
+      gap: 16px;
+      align-items: start;
+    }
+    .settings-nav-card {
+      padding: 16px;
+    }
+    .settings-content-col {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    @media (max-width: 960px) {
+      .settings-split-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+  </style>
   @php
     $isOnline = (bool) ($serverStatus['ok'] ?? false);
   @endphp

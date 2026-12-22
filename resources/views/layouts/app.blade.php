@@ -35,7 +35,9 @@
           aria-haspopup="menu"
           aria-expanded="false"
         >
-          <span class="workspace-switcher-icon">{{ $wsActiveInitial }}</span>
+          <span class="workspace-switcher-icon" style="background:transparent;border:none;padding:0;width:44px;height:44px;box-shadow:none;">
+            <img src="{{ asset('assets/images/tebar-icon.png') }}?v={{ filemtime(public_path('assets/images/tebar-icon.png')) }}" alt="TEBAR" style="width:100%;height:100%;object-fit:contain;display:block;" />
+          </span>
           <span class="workspace-switcher-meta">
             <span class="workspace-switcher-name" style="display:block;">{{ $wsActiveName }}</span>
             <span class="workspace-switcher-sub" style="display:block;">Workspace</span>
@@ -87,6 +89,55 @@
             </a>
           </div>
         </div>
+
+        <div>
+          <div class="sidebar-group-label">Interaksi</div>
+          <div class="sidebar-group-items">
+            <a href="{{ route('inbox.index') }}" class="sidebar-link {{ $activeNav === 'inbox' ? 'active' : '' }}">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"></path>
+                <polyline points="22,6 12,13 2,6"></polyline>
+              </svg>
+              <span>Inbox</span>
+              @if ($activeNav === 'inbox')
+                <span class="sidebar-link-arrow">&rarr;</span>
+              @endif
+            </a>
+          </div>
+        </div>
+
+        <div>
+          <div class="sidebar-group-label">Administrator</div>
+          <div class="sidebar-group-items">
+            <a href="{{ route('admin.users') }}" class="sidebar-link {{ $activeNav === 'admin.users' ? 'active' : '' }}">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>
+              </svg>
+              <span>Manajemen User</span>
+              @if ($activeNav === 'admin.users')
+                <span class="sidebar-link-arrow">&rarr;</span>
+              @endif
+            </a>
+            <a href="{{ route('admin.sso') }}" class="sidebar-link {{ $activeNav === 'admin.sso' ? 'active' : '' }}">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+              </svg>
+              <span>ERP Damai Jaya</span>
+              @if ($activeNav === 'admin.sso')
+                <span class="sidebar-link-arrow">&rarr;</span>
+              @endif
+            </a>
+            <a href="{{ route('admin.whatsapp') }}" class="sidebar-link {{ $activeNav === 'admin.whatsapp' ? 'active' : '' }}">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/>
+              </svg>
+              <span>WhatsApp (GOWA)</span>
+              @if ($activeNav === 'admin.whatsapp')
+                <span class="sidebar-link-arrow">&rarr;</span>
+              @endif
+            </a>
+          </div>
+        </div>
       </nav>
 
       <button type="button" class="sidebar-ai-card" data-open-api-modal>
@@ -106,9 +157,12 @@
           <div class="sidebar-user-name">Admin Tebar</div>
           <div class="sidebar-user-role">Laravel {{ app()->version() }}</div>
         </div>
-        <a href="{{ $activeNav === 'akun' ? route('home') : route('akun.index').'/' }}" class="btn-icon" style="width:28px;height:28px;border:none;" title="Pindah halaman">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
-        </a>
+        <form method="POST" action="{{ route('logout') }}" id="sidebar-logout-form" style="margin:0;">
+          @csrf
+          <button type="button" id="btn-sidebar-logout" class="btn-icon" style="width:28px;height:28px;border:none;background:transparent;cursor:pointer;" title="Keluar (Logout)">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+          </button>
+        </form>
       </div>
     </aside>
 
@@ -292,6 +346,28 @@
     window.__TEBAR_INITIAL_STATUS__ = @json($initialStatus ?? 'all');
     window.__TEBAR_FLASH__ = @json(session('toast'));
   </script>
+  <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
   <script src="{{ asset('assets/js/app.js') }}?v={{ filemtime(public_path('assets/js/app.js')) }}"></script>
+  <script>
+    document.getElementById('btn-sidebar-logout')?.addEventListener('click', () => {
+      const form = document.getElementById('sidebar-logout-form');
+      if (!form) return;
+      if (typeof Swal !== 'undefined') {
+        Swal.fire({
+          icon: 'question',
+          title: 'Keluar dari TEBAR?',
+          text: 'Sesi Anda akan diakhiri.',
+          showCancelButton: true,
+          confirmButtonText: 'Ya, Keluar',
+          cancelButtonText: 'Batal',
+          confirmButtonColor: '#2563eb',
+        }).then((r) => {
+          if (r.isConfirmed) form.submit();
+        });
+      } else {
+        form.submit();
+      }
+    });
+  </script>
 </body>
 </html>
