@@ -47,7 +47,7 @@ class SsoController extends Controller
         if (isset($validated['api_key']) && trim($validated['api_key']) !== '') {
             $pairs['sso.api_key'] = trim($validated['api_key']);
         }
-        Setting::setMany($pairs);
+        Setting::setMany($pairs, 0);
 
         return back()->with('status', 'Konfigurasi ERP Damai Jaya berhasil disimpan.');
     }

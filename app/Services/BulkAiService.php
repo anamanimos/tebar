@@ -17,6 +17,7 @@ class BulkAiService
      */
     public function resolveConfig(array $override = []): array
     {
+        $uid = isset($override['user_id']) && is_numeric($override['user_id']) ? (int) $override['user_id'] : null;
         $stored = Setting::getMany([
             'ai.provider',
             'ai.openai.base_url',
@@ -27,7 +28,7 @@ class BulkAiService
             'ai.cloudflare.api_token',
             'ai.cloudflare.text_model',
             'ai.cloudflare.image_model',
-        ]);
+        ], $uid);
 
         $provider = trim((string) ($override['provider'] ?? ($stored['ai.provider'] ?? config('services.ai.default_provider', 'openai'))));
         if (! in_array($provider, ['openai', 'cloudflare'], true)) {
@@ -586,9 +587,9 @@ class BulkAiService
      *
      * @return array{reply: string, model: string}
      */
-    public function generateChatReply(string $systemPrompt, string $userPrompt, ?string $modelOverride = null): array
+    public function generateChatReply(string $systemPrompt, string $userPrompt, ?string $modelOverride = null, ?int $userId = null): array
     {
-        $cfg = $this->resolveConfig();
+        $cfg = $this->resolveConfig($userId !== null ? ['user_id' => $userId] : []);
         $provider = $cfg['provider'];
 
         if ($provider === 'cloudflare') {

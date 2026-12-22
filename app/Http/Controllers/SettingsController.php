@@ -379,7 +379,7 @@ class SettingsController extends Controller
         } elseif (isset($validated['gowa_password']) && trim((string) $validated['gowa_password']) !== '') {
             $pairs['whatsapp.gowa.password'] = trim((string) $validated['gowa_password']);
         }
-        Setting::setMany($pairs);
+        Setting::setMany($pairs, 0);
 
         return back()->with('status', 'Konfigurasi WhatsApp (GOWA) berhasil disimpan.');
     }

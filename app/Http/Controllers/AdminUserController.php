@@ -91,7 +91,7 @@ class AdminUserController extends Controller
         }
 
         if ($typedKey !== '') {
-            Setting::setMany(['sso.api_key' => $typedKey]);
+            Setting::setMany(['sso.api_key' => $typedKey], 0);
         }
 
         $query = ['limit' => 50];

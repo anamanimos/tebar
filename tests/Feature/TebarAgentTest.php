@@ -187,5 +187,26 @@ class TebarAgentTest extends TestCase
         $res->assertOk()
             ->assertJsonPath('ok', true)
             ->assertJsonPath('reply', 'Koneksi AI aktif!');
+
+        // Saving AI settings must persist for the logged-in user without colliding with other users
+        $other = User::factory()->create(['role' => 'user', 'is_active' => true]);
+        Setting::setMany([
+            'ai.provider' => 'openai',
+            'ai.openai.base_url' => 'https://other.example.com/v1',
+            'ai.openai.text_model' => 'other-model',
+        ], $other->id);
+
+        $this->actingAs($user)->post('/settings', [
+            'section' => 'ai',
+            'ai_provider' => 'openai',
+            'openai_base_url' => 'https://llm.rapforum.online/v1',
+            'openai_api_key' => 'sk-rap-saved',
+            'openai_text_model' => 'rap/deepseek-v4',
+        ])->assertRedirect(route('settings.ai'));
+
+        $this->actingAs($user)->get('/settings/ai')
+            ->assertOk()
+            ->assertSee('https://llm.rapforum.online/v1')
+            ->assertSee('rap/deepseek-v4');
     }
 }

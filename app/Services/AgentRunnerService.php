@@ -82,7 +82,7 @@ class AgentRunnerService
             .($rules !== [] ? "ATURAN HANDOFF:\n- ".implode("\n- ", $rules)."\n" : '');
 
         try {
-            $res = $this->aiService->generateChatReply($systemPrompt, $text, $agent->model);
+            $res = $this->aiService->generateChatReply($systemPrompt, $text, $agent->model, $agent->user_id ? (int) $agent->user_id : null);
             $reply = trim((string) $res['reply']);
             $modelUsed = $res['model'];
 

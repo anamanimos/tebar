@@ -9,6 +9,7 @@ use Throwable;
 class Setting extends Model
 {
     protected $fillable = [
+        'user_id',
         'key',
         'value',
     ];
@@ -16,21 +17,11 @@ class Setting extends Model
     /**
      * Safely read one setting value by key (returns $default if table absent or empty).
      */
-    public static function getValue(string $key, ?string $default = null): ?string
+    public static function getValue(string $key, ?string $default = null, ?int $userId = null): ?string
     {
-        try {
-            if (! Schema::hasTable('settings')) {
-                return $default;
-            }
-            $row = static::query()->where('key', $key)->first();
-            if ($row === null || $row->value === null || $row->value === '') {
-                return $default;
-            }
+        $many = static::getMany([$key], $userId);
 
-            return (string) $row->value;
-        } catch (Throwable) {
-            return $default;
-        }
+        return array_key_exists($key, $many) && $many[$key] !== '' ? $many[$key] : $default;
     }
 
     /**
@@ -39,14 +30,39 @@ class Setting extends Model
      * @param  array<int, string>  $keys
      * @return array<string, string>
      */
-    public static function getMany(array $keys): array
+    public static function getMany(array $keys, ?int $userId = null): array
     {
         try {
             if ($keys === [] || ! Schema::hasTable('settings')) {
                 return [];
             }
 
-            $rows = static::query()->whereIn('key', $keys)->get(['key', 'value']);
+            $hasUserId = Schema::hasColumn('settings', 'user_id');
+            if (! $hasUserId) {
+                $rows = static::query()->whereIn('key', $keys)->get(['key', 'value']);
+                $out = [];
+                foreach ($rows as $row) {
+                    if ($row->value !== null && $row->value !== '') {
+                        $out[(string) $row->key] = (string) $row->value;
+                    }
+                }
+
+                return $out;
+            }
+
+            $targetUid = $userId === 0 ? null : ($userId ?? auth()->id());
+            $rows = static::query()
+                ->whereIn('key', $keys)
+                ->where(function ($q) use ($targetUid): void {
+                    $q->whereNull('user_id')->orWhere('user_id', 0);
+                    if ($targetUid !== null) {
+                        $q->orWhere('user_id', $targetUid);
+                    }
+                })
+                ->orderByRaw('CASE WHEN user_id IS NULL OR user_id = 0 THEN 0 ELSE 1 END ASC')
+                ->orderBy('id')
+                ->get(['user_id', 'key', 'value']);
+
             $out = [];
             foreach ($rows as $row) {
                 if ($row->value !== null && $row->value !== '') {
@@ -65,11 +81,14 @@ class Setting extends Model
      *
      * @param  array<string, string|null>  $pairs
      */
-    public static function setMany(array $pairs): void
+    public static function setMany(array $pairs, ?int $userId = null): void
     {
         if (! Schema::hasTable('settings')) {
             return;
         }
+
+        $hasUserId = Schema::hasColumn('settings', 'user_id');
+        $effectiveUserId = $userId === 0 ? null : ($userId ?? auth()->id());
 
         foreach ($pairs as $key => $value) {
             $k = trim((string) $key);
@@ -77,10 +96,18 @@ class Setting extends Model
                 continue;
             }
             $v = $value === null ? '' : trim((string) $value);
-            static::query()->updateOrCreate(
-                ['key' => $k],
-                ['value' => $v]
-            );
+
+            if ($hasUserId) {
+                static::query()->updateOrCreate(
+                    ['key' => $k, 'user_id' => $effectiveUserId],
+                    ['value' => $v]
+                );
+            } else {
+                static::query()->updateOrCreate(
+                    ['key' => $k],
+                    ['value' => $v]
+                );
+            }
         }
     }
 }
