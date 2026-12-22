@@ -470,8 +470,9 @@ class BulkAiService
 
     /**
      * @param  array<string, string>  $cfg
+     * @param  array<int, array{role: string, content: string}>  $history
      */
-    private function callOpenAiText(array $cfg, string $systemPrompt, string $userPrompt): string
+    private function callOpenAiText(array $cfg, string $systemPrompt, string $userPrompt, array $history = []): string
     {
         if ($cfg['api_key'] === '') {
             throw new RuntimeException('API Key OpenAI-compatible belum diisi.');
@@ -484,11 +485,8 @@ class BulkAiService
             ->timeout(45)
             ->post($cfg['base_url'].'/chat/completions', [
                 'model' => $cfg['text_model'] ?: 'gpt-4o-mini',
-                'messages' => [
-                    ['role' => 'system', 'content' => $systemPrompt],
-                    ['role' => 'user', 'content' => $userPrompt],
-                ],
-                'temperature' => 0.7,
+                'messages' => $this->buildChatMessages($systemPrompt, $userPrompt, $history),
+                'temperature' => 0.4,
             ]);
 
         if (! $res->successful()) {
@@ -547,8 +545,9 @@ class BulkAiService
 
     /**
      * @param  array<string, string>  $cfg
+     * @param  array<int, array{role: string, content: string}>  $history
      */
-    private function callCloudflareText(array $cfg, string $systemPrompt, string $userPrompt): string
+    private function callCloudflareText(array $cfg, string $systemPrompt, string $userPrompt, array $history = []): string
     {
         if ($cfg['account_id'] === '' || $cfg['api_token'] === '') {
             throw new RuntimeException('Cloudflare Account ID dan API Token wajib diisi.');
@@ -566,10 +565,7 @@ class BulkAiService
         ])
             ->timeout(45)
             ->post($endpoint, [
-                'messages' => [
-                    ['role' => 'system', 'content' => $systemPrompt],
-                    ['role' => 'user', 'content' => $userPrompt],
-                ],
+                'messages' => $this->buildChatMessages($systemPrompt, $userPrompt, $history),
             ]);
 
         if (! $res->successful()) {
@@ -583,12 +579,48 @@ class BulkAiService
     }
 
     /**
+     * Build OpenAI-compatible multi-turn messages array (system + bounded history + current user message).
+     *
+     * @param  array<int, array{role?: string, content?: string}>  $history
+     * @return array<int, array{role: string, content: string}>
+     */
+    private function buildChatMessages(string $systemPrompt, string $userPrompt, array $history = []): array
+    {
+        $messages = [
+            ['role' => 'system', 'content' => $systemPrompt],
+        ];
+
+        $bounded = array_slice($history, -20);
+        foreach ($bounded as $turn) {
+            if (! is_array($turn)) {
+                continue;
+            }
+            $role = strtolower(trim((string) ($turn['role'] ?? '')));
+            $content = trim((string) ($turn['content'] ?? ''));
+            if (! in_array($role, ['user', 'assistant'], true) || $content === '') {
+                continue;
+            }
+            $messages[] = ['role' => $role, 'content' => $content];
+        }
+
+        $messages[] = ['role' => 'user', 'content' => $userPrompt];
+
+        return $messages;
+    }
+
+    /**
      * Generate a plain chat reply using configured AI provider (OpenAI-compatible or Cloudflare).
      *
+     * @param  array<int, array{role: string, content: string}>  $history
      * @return array{reply: string, model: string}
      */
-    public function generateChatReply(string $systemPrompt, string $userPrompt, ?string $modelOverride = null, ?int $userId = null): array
-    {
+    public function generateChatReply(
+        string $systemPrompt,
+        string $userPrompt,
+        ?string $modelOverride = null,
+        ?int $userId = null,
+        array $history = []
+    ): array {
         $cfg = $this->resolveConfig($userId !== null ? ['user_id' => $userId] : []);
         $provider = $cfg['provider'];
 
@@ -597,7 +629,7 @@ class BulkAiService
             if ($modelOverride !== null && trim($modelOverride) !== '') {
                 $cf['text_model'] = ltrim(trim($modelOverride), '/');
             }
-            $reply = trim($this->callCloudflareText($cf, $systemPrompt, $userPrompt));
+            $reply = trim($this->callCloudflareText($cf, $systemPrompt, $userPrompt, $history));
 
             return [
                 'reply' => $reply,
@@ -609,7 +641,7 @@ class BulkAiService
         if ($modelOverride !== null && trim($modelOverride) !== '') {
             $oa['text_model'] = trim($modelOverride);
         }
-        $reply = trim($this->callOpenAiText($oa, $systemPrompt, $userPrompt));
+        $reply = trim($this->callOpenAiText($oa, $systemPrompt, $userPrompt, $history));
 
         return [
             'reply' => $reply,

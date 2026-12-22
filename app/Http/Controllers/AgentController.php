@@ -199,9 +199,19 @@ class AgentController extends Controller
 
         $validated = $request->validate([
             'message' => ['required', 'string', 'max:2000'],
+            'history' => ['sometimes', 'array', 'max:30'],
+            'history.*.role' => ['required_with:history', 'in:user,assistant'],
+            'history.*.content' => ['required_with:history', 'string', 'max:4000'],
         ]);
 
-        $res = $this->runner->handleMessage($agent, (string) $validated['message'], 'test', 'Uji coba');
+        $res = $this->runner->handleMessage(
+            $agent,
+            (string) $validated['message'],
+            'test',
+            'Uji coba',
+            null,
+            is_array($validated['history'] ?? null) ? $validated['history'] : []
+        );
 
         return response()->json([
             'ok' => $res['status'] !== 'error',

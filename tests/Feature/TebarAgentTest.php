@@ -269,4 +269,67 @@ class TebarAgentTest extends TestCase
             ->assertOk()
             ->assertJsonPath('agent.wa_connection_ids', [$waA->id]);
     }
+
+    public function test_agent_preserves_multi_turn_history_and_strips_repeated_greetings_and_questions(): void
+    {
+        $user = $this->makeUser();
+        $ws = Workspace::query()->create([
+            'name' => 'Seragam Malang',
+            'owner_id' => $user->id,
+            'is_default' => true,
+        ]);
+
+        Setting::setMany([
+            'ai.provider' => 'openai',
+            'ai.openai.api_key' => 'sk-test-agent',
+            'ai.openai.base_url' => 'https://api.openai.com/v1',
+        ], $user->id);
+
+        $agent = Agent::query()->create([
+            'workspace_id' => $ws->id,
+            'user_id' => $user->id,
+            'name' => 'Titi CS',
+            'is_active' => true,
+            'instructions' => 'Jawab singkat, ramah, jangan mengulang perkenalan.',
+        ]);
+
+        Http::fake([
+            'https://api.openai.com/v1/chat/completions' => Http::sequence()
+                ->push([
+                    'choices' => [[
+                        'message' => [
+                            'content' => 'Halo, Kak! Saya Titi dari Seragam Malang. Rok pramuka mulai Rp85.000, Kak. Kalau boleh tahu, dengan siapa saya berbicara?',
+                        ],
+                    ]],
+                ], 200),
+        ]);
+
+        // Simulate Turn 2 from Uji coba with Turn 1 history included;
+        // even if model repeats greeting & name question, app strips those repetitions cleanly.
+        $res = $this->actingAs($user)->postJson('/agents/'.$agent->id.'/test', [
+            'message' => 'harga berapa?',
+            'history' => [
+                ['role' => 'user', 'content' => 'pagi, ada rok pramuka?'],
+                ['role' => 'assistant', 'content' => 'Pagi, Kak! Dengan Titi dari Seragam Malang ya. Untuk rok pramuka tersedia, Kak. Kalau boleh tahu, dengan Kak siapa saya berbicara?'],
+            ],
+        ])->assertOk()
+            ->assertJsonPath('status', 'replied');
+
+        $reply = (string) $res->json('reply');
+        $this->assertStringContainsString('Rok pramuka mulai Rp85.000, Kak.', $reply);
+        $this->assertStringNotContainsString('Saya Titi dari Seragam Malang', $reply);
+        $this->assertStringNotContainsString('dengan siapa saya berbicara', mb_strtolower($reply));
+
+        Http::assertSent(function ($request) {
+            $msgs = $request['messages'] ?? [];
+
+            return $request->url() === 'https://api.openai.com/v1/chat/completions'
+                && count($msgs) === 4
+                && $msgs[1]['role'] === 'user'
+                && $msgs[1]['content'] === 'pagi, ada rok pramuka?'
+                && $msgs[2]['role'] === 'assistant'
+                && $msgs[3]['role'] === 'user'
+                && $msgs[3]['content'] === 'harga berapa?';
+        });
+    }
 }

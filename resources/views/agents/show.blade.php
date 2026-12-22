@@ -287,7 +287,10 @@
 
     <!-- Panel Uji Coba (kanan) -->
     <aside class="agent-test-card">
-      <div style="padding:12px 14px;border-bottom:1px solid var(--border-subtle,#e2e8f0);background:#fff;font-size:13.5px;font-weight:700;color:var(--heading);">Uji coba</div>
+      <div style="padding:12px 14px;border-bottom:1px solid var(--border-subtle,#e2e8f0);background:#fff;display:flex;align-items:center;justify-content:space-between;gap:8px;">
+        <span style="font-size:13.5px;font-weight:700;color:var(--heading);">Uji coba</span>
+        <button type="button" id="btn-reset-test-chat" class="btn-secondary" style="height:26px;padding:0 9px;font-size:11.5px;">Reset chat</button>
+      </div>
       <div id="agent-test-messages" class="agent-test-messages">
         <div style="color:var(--muted-text);text-align:center;margin:auto 10px;line-height:1.5;">
           Tulis pertanyaan seperti pelanggan, misalnya "Bisa COD ke Bandung?". Uji coba memakai AI yang terkonfigurasi di Pengaturan.
@@ -571,11 +574,20 @@
         });
       });
 
-      // Uji coba chat
+      // Uji coba chat (multi-turn context + anti-repetition history)
       const testForm = document.getElementById('agent-test-form');
       const testInput = document.getElementById('agent-test-input');
       const testMsgs = document.getElementById('agent-test-messages');
+      const resetChatBtn = document.getElementById('btn-reset-test-chat');
+      const emptyPlaceholder = testMsgs ? testMsgs.innerHTML : '';
       let hasChatted = false;
+      let testHistory = [];
+
+      resetChatBtn?.addEventListener('click', () => {
+        testHistory = [];
+        hasChatted = false;
+        if (testMsgs) testMsgs.innerHTML = emptyPlaceholder;
+      });
 
       testForm?.addEventListener('submit', async (e) => {
         e.preventDefault();
@@ -592,13 +604,19 @@
         const r = await fetch(testUrl, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-CSRF-TOKEN': csrf },
-          body: JSON.stringify({ message: msg }),
+          body: JSON.stringify({
+            message: msg,
+            history: testHistory.slice(-20),
+          }),
         });
         const d = await r.json().catch(() => ({}));
         if (d.status === 'handed_off') {
           testMsgs.insertAdjacentHTML('beforeend', `<div style="align-self:flex-start;background:#fef3c7;color:#92400e;padding:8px 11px;border-radius:10px;max-width:90%;font-size:12.5px;">Diserahkan ke admin (${d.handoff_reason || 'handoff'})</div>`);
+          testHistory.push({ role: 'user', content: msg });
         } else if (r.ok && d.reply) {
           testMsgs.insertAdjacentHTML('beforeend', `<div style="align-self:flex-start;background:#fff;border:1px solid #e2e8f0;color:#0f172a;padding:8px 11px;border-radius:10px;max-width:90%;white-space:pre-wrap;">${d.reply.replace(/</g,'&lt;')}</div>`);
+          testHistory.push({ role: 'user', content: msg });
+          testHistory.push({ role: 'assistant', content: d.reply });
         } else {
           testMsgs.insertAdjacentHTML('beforeend', `<div style="align-self:flex-start;background:#fef2f2;color:#b91c1c;padding:8px 11px;border-radius:10px;max-width:90%;font-size:12.5px;">${d.message || 'Gagal memproses uji coba.'}</div>`);
         }
