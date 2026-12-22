@@ -136,7 +136,7 @@ class SsoController extends Controller
         }
 
         $accessToken = (string) ($tokenRes->json('access_token') ?? '');
-        $userRes = Http::withToken($accessToken)->timeout(15)->get($baseUrl.'/api/user');
+        $userRes = Http::withToken($accessToken)->acceptJson()->timeout(15)->get($baseUrl.'/oauth/userinfo');
         if (! $userRes->successful()) {
             return redirect()->route('login')->withErrors(['email' => 'Gagal mengambil profil user dari SSO Damai Jaya.']);
         }
