@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\Setting;
 use App\Models\User;
 use App\Models\WhatsappConnection;
 use App\Models\Workspace;
@@ -298,5 +299,73 @@ class TebarWorkspaceTest extends TestCase
             ->assertSee('Kikes (+6285111363380')
             ->assertSee('Jersey')
             ->assertSee('Belum ada akun');
+    }
+
+    public function test_sso_admin_inherits_workspace_owner_tebar_api_key_for_accounts(): void
+    {
+        config([
+            'services.tebar.base_url' => 'https://api.tebar.app/v1',
+            'services.tebar.api_key' => null,
+            'services.tebar.profile_id' => '',
+        ]);
+
+        $owner = User::factory()->create([
+            'role' => 'admin',
+            'is_active' => true,
+        ]);
+        $ssoAdmin = User::factory()->create([
+            'role' => 'admin',
+            'is_active' => true,
+        ]);
+
+        $ws = Workspace::query()->create([
+            'name' => 'Seragam Malang',
+            'owner_id' => $owner->id,
+            'is_default' => true,
+        ]);
+
+        Setting::setMany([
+            'tebar.base_url' => 'https://api.tebar.app/v1',
+            'tebar.api_key' => 'tb_live_owner_key',
+            'tebar.profile_id' => $ws->id,
+        ], $owner->id);
+
+        WhatsappConnection::query()->create([
+            'user_id' => $ssoAdmin->id,
+            'workspace_id' => $ws->id,
+            'device_id' => 'dev-seragam',
+            'display_name' => 'CS SeragamMalang.com',
+            'phone' => '62341361789',
+            'status' => 'active',
+        ]);
+
+        Http::fake([
+            'https://api.tebar.app/v1/profiles' => Http::response([
+                'data' => [[
+                    'id' => $ws->id,
+                    'name' => 'Seragam Malang',
+                    'is_default' => true,
+                ]],
+            ], 200),
+            'https://api.tebar.app/v1/accounts' => Http::response([
+                'data' => [[
+                    'id' => 'ig-seragam-1',
+                    'profile_id' => $ws->id,
+                    'platform' => 'instagram',
+                    'username' => 'seragammalang',
+                    'display_name' => 'Vendor Seragam Malang Sejak 1994',
+                    'status' => 'active',
+                    'connected_at' => '2026-12-10T00:00:00Z',
+                ]],
+            ], 200),
+        ]);
+
+        $this->actingAs($ssoAdmin)
+            ->withSession(['tebar_profile_id' => $ws->id])
+            ->get('/akun/?refresh=1')
+            ->assertOk()
+            ->assertSee('Vendor Seragam Malang Sejak 1994')
+            ->assertSee('CS SeragamMalang.com')
+            ->assertSee('Live API');
     }
 }

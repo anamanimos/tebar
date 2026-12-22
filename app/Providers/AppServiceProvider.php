@@ -2,8 +2,9 @@
 
 namespace App\Providers;
 
-use App\Models\Setting;
 use App\Services\TebarWorkspaceService;
+use App\Services\WorkspaceContextResolver;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\View;
 use Illuminate\Support\ServiceProvider;
 
@@ -27,13 +28,9 @@ class AppServiceProvider extends ServiceProvider
             $sessionKey = $request->hasSession() ? $request->session()->get('tebar_api_key') : null;
             $overrideKey = is_string($sessionKey) && $sessionKey !== '' ? $sessionKey : null;
 
-            $activeId = $request->hasSession()
-                ? (string) $request->session()->get('tebar_profile_id', '')
-                : '';
-
-            if ($activeId === '') {
-                $activeId = (string) (Setting::getValue('tebar.profile_id') ?? config('services.tebar.profile_id', ''));
-            }
+            $user = Auth::user();
+            $resolver = app(WorkspaceContextResolver::class);
+            $activeId = $resolver->activeWorkspaceId($request, $user);
 
             $workspaceService = app(TebarWorkspaceService::class);
             $wsPayload = $workspaceService->listWorkspaces($overrideKey, false);

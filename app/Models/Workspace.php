@@ -12,6 +12,7 @@ class Workspace extends Model
     protected $fillable = [
         'name',
         'external_id',
+        'owner_id',
         'is_default',
     ];
 

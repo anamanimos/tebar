@@ -31,26 +31,44 @@ class TebarApiClient
         'pinterest' => ['label' => 'Pinterest', 'css' => 'plat-pinterest'],
     ];
 
-    public function baseUrl(): string
+    public function baseUrl(?int $ownerUserId = null): string
     {
+        $resolver = app(WorkspaceContextResolver::class);
+        $uid = $ownerUserId ?? $resolver->effectiveSettingsUserId();
         $dbUrl = Setting::getValue('tebar.base_url');
+        if (($dbUrl === null || trim((string) $dbUrl) === '') && $uid !== null) {
+            $dbUrl = Setting::getValue('tebar.base_url', null, $uid);
+        }
         $effective = $dbUrl ?: (string) config('services.tebar.base_url', 'https://api.tebar.app/v1');
 
         return rtrim($effective, '/');
     }
 
     /**
-     * Resolve effective credentials from session override, database settings, or config/.env.
+     * Resolve effective credentials from session override, database settings (user or workspace owner), or config/.env.
      *
      * @return array{api_key: string, profile_id: string, fetched_at: string}
      */
-    public function resolveCredentials(?string $overrideKey = null, ?string $overrideProfile = null): array
+    public function resolveCredentials(?string $overrideKey = null, ?string $overrideProfile = null, ?int $ownerUserId = null): array
     {
+        $resolver = app(WorkspaceContextResolver::class);
+        $effectiveProfile = $overrideProfile !== null
+            ? trim($overrideProfile)
+            : $resolver->activeWorkspaceId();
+        $uid = $ownerUserId ?? $resolver->effectiveSettingsUserId($effectiveProfile !== '' ? $effectiveProfile : null);
+
         $dbKey = Setting::getValue('tebar.api_key');
+        if ($dbKey === null && $uid !== null) {
+            $dbKey = Setting::getValue('tebar.api_key', null, $uid);
+        }
+
         $dbProfile = Setting::getValue('tebar.profile_id');
+        if (($dbProfile === null || trim((string) $dbProfile) === '') && $uid !== null) {
+            $dbProfile = Setting::getValue('tebar.profile_id', null, $uid);
+        }
 
         $apiKey = trim((string) ($overrideKey ?: ($dbKey ?? config('services.tebar.api_key', ''))));
-        $profileId = trim((string) ($overrideProfile !== null ? $overrideProfile : ($dbProfile ?? config('services.tebar.profile_id', ''))));
+        $profileId = trim((string) ($overrideProfile !== null ? $overrideProfile : ($effectiveProfile !== '' ? $effectiveProfile : ($dbProfile ?? config('services.tebar.profile_id', '')))));
         $fetchedAt = Carbon::now('Asia/Jakarta')->format('H:i:s').' WIB';
 
         return [

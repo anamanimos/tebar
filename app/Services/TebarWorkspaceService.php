@@ -152,6 +152,7 @@ class TebarWorkspaceService
             $ws = Workspace::create([
                 'name' => $name,
                 'external_id' => $externalId !== '' ? $externalId : null,
+                'owner_id' => Auth::id(),
                 'is_default' => $isFirst,
             ]);
 
