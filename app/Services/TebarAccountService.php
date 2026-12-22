@@ -2,6 +2,8 @@
 
 namespace App\Services;
 
+use App\Models\User;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache;
 
 class TebarAccountService
@@ -32,6 +34,43 @@ class TebarAccountService
         $apiKey = $creds['api_key'];
         $profileId = $creds['profile_id'];
         $fetchedAt = $creds['fetched_at'];
+
+        $authUser = Auth::user();
+        $accessibleWsIds = null;
+        if ($authUser instanceof User && ! $authUser->isAdmin()) {
+            $accessibleWsIds = $authUser->accessibleWorkspacesQuery()
+                ->pluck('workspaces.id')
+                ->map(fn ($id) => (string) $id)
+                ->all();
+
+            if ($accessibleWsIds === []) {
+                return [
+                    'accounts' => [],
+                    'source' => 'unconfigured',
+                    'endpoint' => $endpoint,
+                    'error' => null,
+                    'fetched_at' => $fetchedAt,
+                    'has_api_key' => false,
+                    'profile_id' => null,
+                ];
+            }
+
+            if ($profileId !== '' && ! in_array($profileId, $accessibleWsIds, true)) {
+                return [
+                    'accounts' => [],
+                    'source' => 'unconfigured',
+                    'endpoint' => $endpoint,
+                    'error' => null,
+                    'fetched_at' => $fetchedAt,
+                    'has_api_key' => false,
+                    'profile_id' => null,
+                ];
+            }
+
+            if ($profileId === '' && $overrideProfile === null) {
+                $profileId = $accessibleWsIds[0];
+            }
+        }
 
         if ($apiKey === '') {
             $waAccounts = $this->safeGowaAccounts($profileId, $forceRefresh);
@@ -73,6 +112,12 @@ class TebarAccountService
 
         $raw = $result['body']['data'] ?? [];
         $tebarAccounts = $this->normalizeList(is_array($raw) ? $raw : []);
+        if ($accessibleWsIds !== null) {
+            $tebarAccounts = array_values(array_filter(
+                $tebarAccounts,
+                fn (array $acc) => in_array((string) ($acc['profile_id'] ?? ''), $accessibleWsIds, true)
+            ));
+        }
         $waAccounts = $this->safeGowaAccounts($profileId, $forceRefresh);
         $merged = array_values(array_merge($waAccounts, $tebarAccounts));
         usort($merged, fn (array $a, array $b) => ($b['connected_ts'] ?? 0) <=> ($a['connected_ts'] ?? 0));

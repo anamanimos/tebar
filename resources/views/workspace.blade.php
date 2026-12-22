@@ -68,36 +68,58 @@
   <div class="table-wrap">
     <table class="ws-clean-table" id="workspace-table" @if(count($workspaces) === 0) style="display:none;" @endif>
       <thead>
-        <tr>
-          <th style="padding-left:60px;">Workspace</th>
-          <th>Akun</th>
-          <th class="col-actions" aria-label="Aksi"></th>
-        </tr>
-      </thead>
-      <tbody id="workspace-tbody">
-        @foreach ($workspaces as $ws)
-          @php
-            $isActive = $activeId === $ws['id'];
-            $accounts = $ws['accounts'] ?? [];
-            $shownAccounts = array_slice($accounts, 0, 5);
-            $extraAccounts = max(0, count($accounts) - 5);
-          @endphp
           <tr>
-            <td>
-              <div class="ws-row-identity">
-                <span class="ws-row-initial">{{ $ws['initial'] }}</span>
-                <span class="ws-row-name">{{ $ws['name'] }}</span>
-                @if ($ws['is_default'])
-                  <span class="ws-pill-default">Bawaan</span>
-                @endif
-                @if ($isActive)
-                  <span class="ws-pill-active">
-                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></svg>
-                    <span>Aktif</span>
-                  </span>
-                @endif
-              </div>
-            </td>
+            <th style="padding-left:60px;">Workspace</th>
+            <th>Hak Akses &amp; Anggota</th>
+            <th>Akun</th>
+            <th class="col-actions" aria-label="Aksi"></th>
+          </tr>
+        </thead>
+        <tbody id="workspace-tbody">
+          @foreach ($workspaces as $ws)
+            @php
+              $isActive = $activeId === $ws['id'];
+              $accounts = $ws['accounts'] ?? [];
+              $shownAccounts = array_slice($accounts, 0, 5);
+              $extraAccounts = max(0, count($accounts) - 5);
+              $canManage = ! empty($ws['can_manage']);
+              $accessRole = $ws['access_role'] ?? ($canManage ? 'owner' : 'employee');
+              $membersCount = (int) ($ws['members_count'] ?? 0);
+            @endphp
+            <tr>
+              <td>
+                <div class="ws-row-identity">
+                  <span class="ws-row-initial">{{ $ws['initial'] }}</span>
+                  <span class="ws-row-name">{{ $ws['name'] }}</span>
+                  @if ($ws['is_default'])
+                    <span class="ws-pill-default">Bawaan</span>
+                  @endif
+                  @if ($isActive)
+                    <span class="ws-pill-active">
+                      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></svg>
+                      <span>Aktif</span>
+                    </span>
+                  @endif
+                </div>
+              </td>
+              <td>
+                <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                  @if ($accessRole === 'employee')
+                    <span class="badge-type">Anggota</span>
+                    @if (!empty($ws['owner_name']))
+                      <span style="font-size:12px;color:var(--muted-text);">Pemilik: {{ $ws['owner_name'] }}</span>
+                    @endif
+                  @else
+                    <span class="badge-status connected" style="padding:2px 8px;font-size:11px;">
+                      <span class="dot"></span>
+                      <span>Pemilik / Admin</span>
+                    </span>
+                    @if ($membersCount > 0)
+                      <span style="font-size:12px;color:var(--muted-text);">{{ $membersCount }} anggota</span>
+                    @endif
+                  @endif
+                </div>
+              </td>
             <td>
               @if (count($accounts) > 0)
                 <div class="ws-avatar-stack">
@@ -116,6 +138,14 @@
             </td>
             <td style="text-align:right;">
               <div class="ws-row-actions">
+                @if ($canManage)
+                  <button
+                    type="button"
+                    class="btn-secondary js-ws-members-open"
+                    data-ws-id="{{ $ws['id'] }}"
+                    style="height:32px;padding:0 11px;font-size:12px;"
+                  >Anggota ({{ $membersCount }})</button>
+                @endif
                 <form method="POST" action="{{ route('workspace.switch') }}" style="display:inline;">
                   @csrf
                   <input type="hidden" name="profile_id" value="{{ $ws['id'] }}" />
@@ -124,16 +154,18 @@
                   <button type="submit" class="btn-secondary" style="height:32px;padding:0 12px;font-size:12.5px;">Hubungkan akun</button>
                 </form>
 
-                <button
-                  type="button"
-                  class="ws-dots-btn"
-                  data-ws-action-trigger="{{ $ws['id'] }}"
-                  aria-haspopup="menu"
-                  aria-expanded="false"
-                  aria-label="Opsi workspace {{ $ws['name'] }}"
-                >
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></svg>
-                </button>
+                @if ($canManage)
+                  <button
+                    type="button"
+                    class="ws-dots-btn"
+                    data-ws-action-trigger="{{ $ws['id'] }}"
+                    aria-haspopup="menu"
+                    aria-expanded="false"
+                    aria-label="Opsi workspace {{ $ws['name'] }}"
+                  >
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></svg>
+                  </button>
+                @endif
               </div>
             </td>
           </tr>
@@ -192,9 +224,196 @@
     </div>
   </div>
 
+  <!-- Modal Kelola Anggota Workspace -->
+  <div class="modal-backdrop" id="ws-members-modal" role="dialog" aria-modal="true" aria-labelledby="ws-members-modal-title">
+    <div class="modal-card" style="max-width:540px;">
+      <div class="modal-head">
+        <div>
+          <h3 id="ws-members-modal-title">Kelola Hak Akses Workspace</h3>
+          <p id="ws-members-modal-sub" style="margin:2px 0 0;font-size:12px;color:var(--muted-text);"></p>
+        </div>
+        <button type="button" class="btn-icon" style="width:30px;height:30px;" id="btn-close-ws-members" aria-label="Tutup">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <div class="modal-body" style="gap:14px;">
+        <form id="ws-add-member-form" style="display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap;">
+          <div class="field-group" style="flex:1;min-width:220px;">
+            <label for="ws-member-email-input">Berikan Akses ke User</label>
+            <input type="email" id="ws-member-email-input" list="ws-available-users-datalist" class="field-control" placeholder="Pilih atau ketik email user..." autocomplete="off" required />
+            <datalist id="ws-available-users-datalist"></datalist>
+          </div>
+          <button type="submit" class="btn-primary" style="height:38px;padding:0 14px;">Tambah Akses</button>
+        </form>
+
+        <div id="ws-member-feedback" style="font-size:12.5px;" hidden></div>
+
+        <div>
+          <div style="font-size:11.5px;font-weight:700;text-transform:uppercase;color:var(--muted-text);margin-bottom:8px;">
+            User dengan Akses (<span id="ws-members-count-label">0</span>)
+          </div>
+          <div id="ws-members-list" style="display:flex;flex-direction:column;gap:8px;max-height:260px;overflow-y:auto;"></div>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button type="button" class="btn-secondary" id="btn-cancel-ws-members">Tutup</button>
+      </div>
+    </div>
+  </div>
+
   <script>
     window.__TEBAR_WORKSPACE_ACTIVE_ID__ = @json($activeId);
     window.__TEBAR_WORKSPACE_UPDATE_BASE__ = @json(url('/workspace'));
     window.__TEBAR_WORKSPACE_SWITCH_URL__ = @json(route('workspace.switch'));
+
+    (() => {
+      const modal = document.getElementById('ws-members-modal');
+      const subEl = document.getElementById('ws-members-modal-sub');
+      const listEl = document.getElementById('ws-members-list');
+      const countEl = document.getElementById('ws-members-count-label');
+      const formEl = document.getElementById('ws-add-member-form');
+      const emailInput = document.getElementById('ws-member-email-input');
+      const datalistEl = document.getElementById('ws-available-users-datalist');
+      const feedbackEl = document.getElementById('ws-member-feedback');
+      const csrf = document.querySelector('meta[name="csrf-token"]')?.content || '';
+      let activeWsId = '';
+
+      function esc(str) {
+        return String(str ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+      }
+
+      function showFeedback(msg, isError) {
+        if (!feedbackEl) return;
+        feedbackEl.hidden = !msg;
+        feedbackEl.textContent = msg || '';
+        feedbackEl.style.color = isError ? '#b91c1c' : '#047857';
+      }
+
+      function renderMembersPayload(data) {
+        if (subEl) {
+          subEl.textContent = (data.workspace?.name || 'Workspace') + ' · Pemilik: ' + (data.workspace?.owner_name || '-');
+        }
+        const members = Array.isArray(data.members) ? data.members : [];
+        if (countEl) countEl.textContent = String(members.length);
+
+        const rowBtn = document.querySelector('.js-ws-members-open[data-ws-id="' + activeWsId + '"]');
+        if (rowBtn) rowBtn.textContent = 'Anggota (' + members.length + ')';
+
+        if (datalistEl) {
+          const avail = Array.isArray(data.available_users) ? data.available_users : [];
+          datalistEl.innerHTML = avail.map((u) => '<option value="' + esc(u.email) + '">' + esc(u.name) + ' (' + esc(u.role) + ')</option>').join('');
+        }
+
+        if (!listEl) return;
+        if (members.length === 0) {
+          listEl.innerHTML = '<div style="padding:14px;border:1px dashed var(--border);border-radius:10px;text-align:center;font-size:12.5px;color:var(--muted-text);">Belum ada user tambahan yang diberi akses ke workspace ini.</div>';
+          return;
+        }
+
+        listEl.innerHTML = members.map((m) =>
+          '<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border:1px solid var(--border-subtle);border-radius:10px;background:#f8fafc;">' +
+            '<div style="min-width:0;">' +
+              '<div style="font-size:13px;font-weight:600;color:var(--heading);">' + esc(m.name) + '</div>' +
+              '<div style="font-size:11.5px;color:var(--muted-text);">' + esc(m.email) + '</div>' +
+            '</div>' +
+            '<button type="button" class="btn-secondary js-ws-remove-member" data-user-id="' + Number(m.id) + '" data-user-name="' + esc(m.name) + '" style="height:28px;padding:0 10px;font-size:11.5px;color:#b91c1c;border-color:#fecaca;background:#fef2f2;">Cabut Akses</button>' +
+          '</div>'
+        ).join('');
+      }
+
+      async function openMembersModal(wsId) {
+        activeWsId = wsId;
+        showFeedback('', false);
+        if (emailInput) emailInput.value = '';
+        if (modal) modal.classList.add('open');
+        if (listEl) listEl.innerHTML = '<div style="padding:12px;font-size:12.5px;color:var(--muted-text);">Memuat daftar anggota...</div>';
+
+        try {
+          const resp = await fetch('/workspace/' + encodeURIComponent(wsId) + '/members', {
+            headers: { 'Accept': 'application/json' },
+          });
+          const data = await resp.json();
+          if (!resp.ok || !data.ok) throw new Error(data.message || 'Gagal memuat anggota.');
+          renderMembersPayload(data);
+        } catch (err) {
+          showFeedback(err.message || 'Gagal memuat anggota.', true);
+        }
+      }
+
+      function closeMembersModal() {
+        modal?.classList.remove('open');
+      }
+
+      document.querySelectorAll('.js-ws-members-open').forEach((btn) => {
+        btn.addEventListener('click', () => openMembersModal(btn.getAttribute('data-ws-id') || ''));
+      });
+      document.getElementById('btn-close-ws-members')?.addEventListener('click', closeMembersModal);
+      document.getElementById('btn-cancel-ws-members')?.addEventListener('click', closeMembersModal);
+
+      formEl?.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        if (!activeWsId || !emailInput?.value.trim()) return;
+        showFeedback('', false);
+        try {
+          const resp = await fetch('/workspace/' + encodeURIComponent(activeWsId) + '/members', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': csrf },
+            body: JSON.stringify({ email: emailInput.value.trim() }),
+          });
+          const data = await resp.json();
+          if (!resp.ok || !data.ok) throw new Error(data.message || 'Gagal menambahkan anggota.');
+          emailInput.value = '';
+          renderMembersPayload(data);
+          showFeedback('Hak akses workspace berhasil diberikan.', false);
+        } catch (err) {
+          showFeedback(err.message || 'Gagal menambahkan anggota.', true);
+        }
+      });
+
+      listEl?.addEventListener('click', (e) => {
+        const btn = e.target.closest('.js-ws-remove-member');
+        if (!btn || !activeWsId) return;
+        const uid = btn.getAttribute('data-user-id');
+        const uname = btn.getAttribute('data-user-name') || 'user ini';
+
+        const runDetach = async () => {
+          showFeedback('', false);
+          try {
+            const resp = await fetch('/workspace/' + encodeURIComponent(activeWsId) + '/members/' + encodeURIComponent(uid), {
+              method: 'DELETE',
+              headers: { 'Accept': 'application/json', 'X-CSRF-TOKEN': csrf },
+            });
+            const data = await resp.json();
+            if (!resp.ok || !data.ok) throw new Error(data.message || 'Gagal mencabut akses.');
+            renderMembersPayload(data);
+            showFeedback('Hak akses user dicabut.', false);
+          } catch (err) {
+            showFeedback(err.message || 'Gagal mencabut akses.', true);
+          }
+        };
+
+        if (typeof Swal !== 'undefined') {
+          Swal.fire({
+            icon: 'warning',
+            title: 'Cabut akses ' + uname + '?',
+            text: 'User ini tidak akan bisa mengakses workspace maupun akun di dalamnya lagi.',
+            showCancelButton: true,
+            confirmButtonText: 'Ya, Cabut Akses',
+            cancelButtonText: 'Batal',
+            buttonsStyling: false,
+            customClass: {
+              popup: 'tebar-swal-popup',
+              title: 'tebar-swal-title',
+              htmlContainer: 'tebar-swal-html',
+              actions: 'tebar-swal-actions',
+              confirmButton: 'btn-primary',
+              cancelButton: 'btn-secondary',
+            },
+          }).then((r) => {
+            if (r.isConfirmed) runDetach();
+          });
+        }
+      });
+    })();
   </script>
 @endsection

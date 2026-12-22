@@ -2,7 +2,9 @@
 
 namespace App\Services;
 
+use App\Models\User;
 use Carbon\Carbon;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Str;
 
@@ -34,6 +36,23 @@ class TebarPostService
         $apiKey = $creds['api_key'];
         $profileId = $creds['profile_id'];
         $fetchedAt = $creds['fetched_at'];
+
+        $authUser = Auth::user();
+        if ($authUser instanceof User && ! $authUser->isAdmin()) {
+            if ($profileId === '' || ! $authUser->canAccessWorkspaceId($profileId)) {
+                return [
+                    'posts' => [],
+                    'accounts' => [],
+                    'next_cursor' => null,
+                    'source' => 'unconfigured',
+                    'endpoint' => $endpoint,
+                    'error' => null,
+                    'fetched_at' => $fetchedAt,
+                    'has_api_key' => false,
+                    'profile_id' => null,
+                ];
+            }
+        }
 
         if ($apiKey === '') {
             return [

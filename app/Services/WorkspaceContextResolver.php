@@ -46,6 +46,10 @@ class WorkspaceContextResolver
                     return (string) $first->id;
                 }
             }
+
+            if (! $user->isAdmin()) {
+                return '';
+            }
         }
 
         return (string) (Setting::getValue('tebar.profile_id') ?? config('services.tebar.profile_id', ''));

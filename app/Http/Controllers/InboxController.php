@@ -391,11 +391,9 @@ class InboxController extends Controller
 
     private function activeWorkspaceId(Request $request): ?string
     {
-        $ws = $request->session()->get('tebar_profile_id')
-            ?? $request->session()->get('active_workspace_id')
-            ?? $request->user()?->tebar_workspace_id;
+        $ws = trim(app(\App\Services\WorkspaceContextResolver::class)->activeWorkspaceId($request, $request->user()));
 
-        return is_string($ws) && trim($ws) !== '' ? trim($ws) : null;
+        return $ws !== '' ? $ws : null;
     }
 
     private function syncWorkspaceChatsFromGowa(?string $workspaceId): void

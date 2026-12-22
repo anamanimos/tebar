@@ -3216,12 +3216,33 @@
 
       menu.querySelector("[data-ws-delete]")?.addEventListener("click", () => {
         closeWsDropdown();
-        if (window.confirm(`Hapus workspace ${ws.name}?`)) {
+        const submitDelete = () => {
           const form = document.getElementById("ws-delete-form");
           if (form) {
             form.action = `${window.__TEBAR_WORKSPACE_UPDATE_BASE__}/${encodeURIComponent(ws.id)}`;
             form.submit();
           }
+        };
+        if (typeof Swal !== "undefined") {
+          Swal.fire({
+            icon: "warning",
+            title: `Hapus workspace ${ws.name}?`,
+            text: "Workspace ini akan dihapus.",
+            showCancelButton: true,
+            confirmButtonText: "Ya, Hapus",
+            cancelButtonText: "Batal",
+            buttonsStyling: false,
+            customClass: {
+              popup: "tebar-swal-popup",
+              title: "tebar-swal-title",
+              htmlContainer: "tebar-swal-html",
+              actions: "tebar-swal-actions",
+              confirmButton: "btn-primary",
+              cancelButton: "btn-secondary",
+            },
+          }).then((r) => {
+            if (r.isConfirmed) submitDelete();
+          });
         }
       });
     }

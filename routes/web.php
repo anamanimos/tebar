@@ -42,7 +42,6 @@ Route::middleware(['auth', 'active.user'])->group(function () {
     Route::get('/akun', [AccountController::class, 'index'])->name('akun.index');
     Route::get('/akun/export', [AccountController::class, 'exportCsv'])->name('akun.export');
     Route::get('/api/accounts', [AccountController::class, 'apiIndex'])->name('api.accounts');
-    Route::post('/api/tebar-config', [AccountController::class, 'saveConfig'])->name('api.tebar-config');
 
     Route::get('/posts', [PostController::class, 'index'])->name('posts.index');
     Route::get('/posts/create', [PostController::class, 'create'])->name('posts.create');
@@ -74,15 +73,21 @@ Route::middleware(['auth', 'active.user'])->group(function () {
     Route::post('/workspace/switch', [WorkspaceController::class, 'switchWorkspace'])->name('workspace.switch');
     Route::patch('/workspace/{id}', [WorkspaceController::class, 'update'])->name('workspace.update');
     Route::delete('/workspace/{id}', [WorkspaceController::class, 'destroy'])->name('workspace.destroy');
+    Route::get('/workspace/{id}/members', [WorkspaceController::class, 'members'])->name('workspace.members');
+    Route::post('/workspace/{id}/members', [WorkspaceController::class, 'addMember'])->name('workspace.members.add');
+    Route::delete('/workspace/{id}/members/{user}', [WorkspaceController::class, 'removeMember'])->name('workspace.members.remove');
     Route::post('/workspace/move-account/{accountId}', [WorkspaceController::class, 'moveAccount'])->name('workspace.move-account');
 
-    Route::get('/settings', [SettingsController::class, 'index'])->name('settings.index');
-    Route::get('/settings/tebar', [SettingsController::class, 'tebar'])->name('settings.tebar');
-    Route::get('/settings/ai', [SettingsController::class, 'ai'])->name('settings.ai');
-    Route::get('/settings/storage', [SettingsController::class, 'storage'])->name('settings.storage');
-    Route::post('/settings', [SettingsController::class, 'update'])->name('settings.update');
-    Route::post('/settings/ai/test-text', [SettingsController::class, 'testAiText'])->name('settings.ai.test-text');
-    Route::post('/settings/telegram-test', [SettingsController::class, 'testTelegramStorage'])->name('settings.telegram.test');
+    Route::middleware('admin')->group(function () {
+        Route::post('/api/tebar-config', [AccountController::class, 'saveConfig'])->name('api.tebar-config');
+        Route::get('/settings', [SettingsController::class, 'index'])->name('settings.index');
+        Route::get('/settings/tebar', [SettingsController::class, 'tebar'])->name('settings.tebar');
+        Route::get('/settings/ai', [SettingsController::class, 'ai'])->name('settings.ai');
+        Route::get('/settings/storage', [SettingsController::class, 'storage'])->name('settings.storage');
+        Route::post('/settings', [SettingsController::class, 'update'])->name('settings.update');
+        Route::post('/settings/ai/test-text', [SettingsController::class, 'testAiText'])->name('settings.ai.test-text');
+        Route::post('/settings/telegram-test', [SettingsController::class, 'testTelegramStorage'])->name('settings.telegram.test');
+    });
 
     Route::get('/gallery', [GalleryController::class, 'index'])->name('gallery.index');
     Route::get('/api/gallery', [GalleryController::class, 'apiIndex'])->name('api.gallery.index');

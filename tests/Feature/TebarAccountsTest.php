@@ -16,7 +16,7 @@ class TebarAccountsTest extends TestCase
     {
         parent::setUp();
         Cache::flush();
-        $this->actingAs(User::factory()->create());
+        $this->actingAs(User::factory()->admin()->create());
     }
 
     public function test_home_and_akun_pages_render_empty_state_without_dummy_data_when_unconfigured(): void

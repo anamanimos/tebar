@@ -58,11 +58,24 @@ class Agent extends Model
     public function scopeAccessibleBy(Builder $query, ?User $user, ?string $workspaceId = null): Builder
     {
         if ($workspaceId !== null && $workspaceId !== '') {
+            if ($user !== null && ! $user->isAdmin() && ! $user->canAccessWorkspaceId($workspaceId)) {
+                return $query->whereRaw('1 = 0');
+            }
+
             return $query->where('workspace_id', $workspaceId);
         }
 
         if ($user !== null && ! $user->isAdmin()) {
-            return $query->where('user_id', $user->id);
+            $accessibleWsIds = \Illuminate\Support\Facades\Schema::hasTable('workspaces')
+                ? $user->accessibleWorkspacesQuery()->pluck('workspaces.id')->map(fn ($id) => (string) $id)->all()
+                : [];
+
+            return $query->where(function (Builder $q) use ($user, $accessibleWsIds): void {
+                $q->where('user_id', $user->id);
+                if ($accessibleWsIds !== []) {
+                    $q->orWhereIn('workspace_id', $accessibleWsIds);
+                }
+            });
         }
 
         return $query;

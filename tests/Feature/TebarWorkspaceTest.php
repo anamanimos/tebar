@@ -369,4 +369,126 @@ class TebarWorkspaceTest extends TestCase
             ->assertSee('CS SeragamMalang.com')
             ->assertSee('Live API');
     }
+
+    public function test_workspace_access_restriction_and_user_settings_button_hidden(): void
+    {
+        config([
+            'services.tebar.base_url' => 'https://api.tebar.app/v1',
+            'services.tebar.api_key' => null,
+            'services.tebar.profile_id' => '',
+        ]);
+
+        $owner = User::factory()->admin()->create(['email' => 'owner@tebar.test']);
+        $staff = User::factory()->create(['email' => 'staff@tebar.test', 'role' => User::ROLE_USER]);
+
+        $wsAllowed = Workspace::query()->create([
+            'name' => 'KipaIlakes',
+            'owner_id' => $owner->id,
+            'is_default' => true,
+        ]);
+        $wsBlocked = Workspace::query()->create([
+            'name' => 'Seragam Malang',
+            'owner_id' => $owner->id,
+            'is_default' => false,
+        ]);
+
+        Setting::setMany([
+            'tebar.base_url' => 'https://api.tebar.app/v1',
+            'tebar.api_key' => 'tb_live_owner_secret',
+            'tebar.profile_id' => $wsAllowed->id,
+        ], $owner->id);
+
+        WhatsappConnection::query()->create([
+            'user_id' => $owner->id,
+            'workspace_id' => $wsAllowed->id,
+            'device_id' => 'dev-kikes',
+            'display_name' => 'Kikes WA',
+            'phone' => '6285111363380',
+            'status' => 'active',
+        ]);
+        WhatsappConnection::query()->create([
+            'user_id' => $owner->id,
+            'workspace_id' => $wsBlocked->id,
+            'device_id' => 'dev-seragam',
+            'display_name' => 'Seragam WA',
+            'phone' => '62341361789',
+            'status' => 'active',
+        ]);
+
+        Http::fake([
+            'https://api.tebar.app/v1/profiles' => Http::response([
+                'data' => [
+                    ['id' => $wsAllowed->id, 'name' => 'KipaIlakes', 'is_default' => true],
+                    ['id' => $wsBlocked->id, 'name' => 'Seragam Malang', 'is_default' => false],
+                ],
+            ], 200),
+            'https://api.tebar.app/v1/accounts' => Http::response(['data' => []], 200),
+        ]);
+
+        // 1. Regular user with NO assigned workspace sees NO workspaces, NO accounts, NO Pengaturan button, and 403 on /settings
+        $this->actingAs($staff)
+            ->get('/workspace')
+            ->assertOk()
+            ->assertDontSee($wsAllowed->id)
+            ->assertDontSee($wsBlocked->id)
+            ->assertDontSee('<span class="ws-row-name">Seragam Malang</span>', false)
+            ->assertDontSee(route('settings.index'), false)
+            ->assertDontSee('Tebar API Key')
+            ->assertDontSee('Set API Key');
+
+        $this->actingAs($staff)->get('/settings')->assertForbidden();
+        $this->actingAs($staff)->get('/settings/ai')->assertForbidden();
+        $this->actingAs($staff)->getJson('/api/accounts')->assertOk()->assertJsonCount(0, 'accounts');
+
+        // Cannot switch into unauthorized workspace or update/delete it
+        $this->actingAs($staff)->postJson('/workspace/switch', [
+            'profile_id' => $wsAllowed->id,
+        ])->assertForbidden();
+        $this->actingAs($staff)->patch('/workspace/'.$wsAllowed->id, ['name' => 'Hacked'])->assertForbidden();
+
+        // 2. Owner/Admin grants access ONLY to KipaIlakes
+        $this->actingAs($owner)
+            ->postJson('/workspace/'.$wsAllowed->id.'/members', [
+                'email' => $staff->email,
+            ])
+            ->assertOk()
+            ->assertJsonPath('ok', true)
+            ->assertJsonCount(1, 'members');
+
+        // Staff now sees KipaIlakes (and Kikes WA), still does NOT see Seragam Malang (or Seragam WA)
+        $this->actingAs($staff)
+            ->get('/workspace')
+            ->assertOk()
+            ->assertSee('<span class="ws-row-name">KipaIlakes</span>', false)
+            ->assertDontSee($wsBlocked->id)
+            ->assertDontSee('<span class="ws-row-name">Seragam Malang</span>', false)
+            ->assertDontSee('Anggota (1)'); // Member cannot manage other members
+
+        $this->actingAs($staff)
+            ->getJson('/api/accounts?refresh=1')
+            ->assertOk()
+            ->assertJsonCount(1, 'accounts')
+            ->assertJsonPath('accounts.0.display_name', 'Kikes WA');
+
+        $this->actingAs($staff)->postJson('/workspace/switch', [
+            'profile_id' => $wsBlocked->id,
+        ])->assertForbidden();
+
+        // 3. Owner revokes access -> staff immediately loses access again
+        $this->actingAs($owner)
+            ->deleteJson('/workspace/'.$wsAllowed->id.'/members/'.$staff->id)
+            ->assertOk()
+            ->assertJsonCount(0, 'members');
+
+        $this->actingAs($staff)
+            ->getJson('/api/accounts?refresh=1')
+            ->assertOk()
+            ->assertJsonCount(0, 'accounts');
+
+        // 4. Admin still sees Pengaturan link
+        $this->actingAs($owner)
+            ->get('/workspace')
+            ->assertOk()
+            ->assertSee(route('settings.index'), false);
+    }
 }
