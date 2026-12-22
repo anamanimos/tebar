@@ -5,23 +5,17 @@ namespace App\Http\Controllers;
 use App\Models\LocalDraft;
 use App\Models\MediaAsset;
 use App\Models\Setting;
-use App\Models\User;
 use App\Services\BulkAiService;
-use App\Services\MediaRetentionService;
 use App\Services\SpreadsheetReaderService;
 use App\Services\TebarAccountService;
 use App\Services\TebarPostService;
-use App\Services\TelegramStorageService;
-use App\Services\WorkspaceContextResolver;
 use Illuminate\Http\JsonResponse;
-use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response as HttpResponse;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
-use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 use RuntimeException;
 use Throwable;
@@ -34,28 +28,21 @@ class BulkPostController extends Controller
         private readonly TebarPostService $postService,
         private readonly SpreadsheetReaderService $spreadsheetReader,
         private readonly BulkAiService $bulkAiService,
-        private readonly TelegramStorageService $telegramStorage,
-        private readonly MediaRetentionService $retentionService,
     ) {}
 
     /**
      * Render the dedicated Bulk Post AI Generator & Scheduler page (/posts/bulk).
      */
-    public function index(Request $request): View|RedirectResponse
+    public function index(Request $request): View
     {
         [$sessionKey, $sessionProfile] = $this->sessionCredentials($request);
         $accountsPayload = $this->accountService->listAccounts($sessionKey, $sessionProfile, $request->boolean('refresh'));
-
-        $activeWorkspaceId = trim((string) ($accountsPayload['profile_id'] ?? ''));
-        if ($activeWorkspaceId === '') {
-            $activeWorkspaceId = app(WorkspaceContextResolver::class)->activeWorkspaceId($request, $request->user());
-        }
 
         $sessionAi = (array) $request->session()->get('tebar_bulk_ai', []);
         $effectiveAi = $this->bulkAiService->resolveConfig($sessionAi);
 
         $bulkDraftsCount = LocalDraft::tableReady()
-            ? LocalDraft::query()->where('kind', 'bulk')->accessibleBy($request->user(), $activeWorkspaceId)->count()
+            ? LocalDraft::query()->where('kind', 'bulk')->forWorkspace((string) ($accountsPayload['profile_id'] ?? ''))->count()
             : 0;
 
         $initialDraft = null;
@@ -63,35 +50,21 @@ class BulkPostController extends Controller
         if ($draftId > 0 && LocalDraft::tableReady()) {
             $found = LocalDraft::query()->where('kind', 'bulk')->find($draftId);
             if ($found) {
-                if ($activeWorkspaceId !== '' && ! $found->belongsToWorkspace($activeWorkspaceId)) {
-                    return redirect()->route('posts.bulk')
-                        ->with('toast', "Draft #{$draftId} milik workspace lain dan tidak dapat dibuka di workspace ini.");
-                }
-                if ($found->canBeAccessedBy($request->user(), $activeWorkspaceId !== '' ? $activeWorkspaceId : null)) {
-                    $initialDraft = $found->toSummaryArray(true);
-                }
+                $initialDraft = $found->toSummaryArray(true);
             }
         }
-
-        $activeAi = $effectiveAi['active'] ?? $effectiveAi['openai'];
-        $settingsUserId = app(WorkspaceContextResolver::class)->effectiveSettingsUserId($activeWorkspaceId !== '' ? $activeWorkspaceId : null, $request->user());
-        $autoDeletePolicy = $this->retentionService->resolveDefaultPolicy($settingsUserId, $activeWorkspaceId !== '' ? $activeWorkspaceId : null);
 
         return view('posts-bulk', [
             'payload' => $accountsPayload,
             'activeNav' => 'posts',
             'bulkDraftsCount' => $bulkDraftsCount,
             'initialDraft' => $initialDraft,
-            'autoDeletePolicy' => $autoDeletePolicy,
-            'autoDeleteOptions' => MediaRetentionService::compactOptions(),
             'aiUiConfig' => [
                 'provider' => $effectiveAi['provider'],
-                'provider_label' => (string) ($activeAi['label'] ?? BulkAiService::providerLabel((string) $effectiveAi['provider'])),
                 'openai_base_url' => $effectiveAi['openai']['base_url'],
                 'openai_text_model' => $effectiveAi['openai']['text_model'],
                 'openai_image_model' => $effectiveAi['openai']['image_model'],
                 'has_openai_key' => $effectiveAi['openai']['api_key'] !== '',
-                'has_active_key' => ($activeAi['api_key'] ?? $activeAi['api_token'] ?? '') !== '' || ! ($activeAi['requires_api_key'] ?? true),
                 'cloudflare_account_id' => $effectiveAi['cloudflare']['account_id'],
                 'cloudflare_text_model' => $effectiveAi['cloudflare']['text_model'],
                 'cloudflare_image_model' => $effectiveAi['cloudflare']['image_model'],
@@ -144,21 +117,11 @@ class BulkPostController extends Controller
             $pairs['ai.cloudflare.api_token'] = trim((string) $validated['cloudflare_api_token']);
         }
 
-        $resolver = app(\App\Services\WorkspaceContextResolver::class);
-        $activeWs = $resolver->activeWorkspaceId($request, $request->user());
-        $uid = $resolver->effectiveSettingsUserId($activeWs !== '' ? $activeWs : null, $request->user());
-        if ($request->user() && $uid !== null && (int) $uid !== (int) $request->user()->id && ! $request->user()->isAdmin()) {
-            return response()->json([
-                'ok' => false,
-                'message' => 'Pengaturan AI terikat ke pemilik workspace dan hanya dapat diubah oleh pemilik.',
-            ], 403);
-        }
-
-        Setting::setMany($pairs, $uid);
+        Setting::setMany($pairs);
         $request->session()->forget('tebar_bulk_ai');
         Cache::flush();
 
-        $resolved = $this->bulkAiService->resolveConfig([], $uid);
+        $resolved = $this->bulkAiService->resolveConfig();
 
         return response()->json([
             'ok' => true,
@@ -228,41 +191,31 @@ class BulkPostController extends Controller
 
         try {
             $refBytes = $this->readUploadedBytes($ref);
-            $refStoreMeta = $this->telegramStorage->putBytes(
-                $baseDir.'/'.$refName,
-                $refBytes,
-                $ref->getClientOriginalName() ?: $refName,
-                "TEBAR Reference ({$assetId})"
-            );
+            Storage::disk('local')->put($baseDir.'/'.$refName, $refBytes);
 
-            MediaAsset::recordAsset(array_merge([
+            MediaAsset::recordAsset([
                 'asset_id' => $assetId,
                 'stored_file' => $refName,
                 'disk_path' => $baseDir.'/'.$refName,
                 'original_name' => $ref->getClientOriginalName(),
                 'renamed_name' => $refName,
                 'source_type' => 'reference',
-            ], $refStoreMeta), $refBytes);
+            ], $refBytes);
 
             $overlayName = null;
             if ($request->hasFile('overlay_image')) {
                 $ov = $request->file('overlay_image');
                 $overlayName = 'overlay.png';
                 $ovBytes = $this->readUploadedBytes($ov);
-                $ovStoreMeta = $this->telegramStorage->putBytes(
-                    $baseDir.'/'.$overlayName,
-                    $ovBytes,
-                    $ov->getClientOriginalName() ?: $overlayName,
-                    "TEBAR Overlay ({$assetId})"
-                );
-                MediaAsset::recordAsset(array_merge([
+                Storage::disk('local')->put($baseDir.'/'.$overlayName, $ovBytes);
+                MediaAsset::recordAsset([
                     'asset_id' => $assetId,
                     'stored_file' => $overlayName,
                     'disk_path' => $baseDir.'/'.$overlayName,
                     'original_name' => $ov->getClientOriginalName(),
                     'renamed_name' => $overlayName,
                     'source_type' => 'reference',
-                ], $ovStoreMeta), $ovBytes);
+                ], $ovBytes);
             }
         } catch (Throwable $e) {
             return response()->json([
@@ -283,128 +236,87 @@ class BulkPostController extends Controller
     }
 
     /**
-     * Upload 1 or multiple custom images (or .zip archive of images) manually in Step 5.
+     * Upload 1 or multiple custom images (or .zip archive of images) manually in Step 5 (single-row or bulk spread).
      */
     public function uploadManualImages(Request $request): JsonResponse
     {
         $validated = $request->validate([
             'asset_id' => ['nullable', 'uuid'],
             'source_type' => ['nullable', 'in:manual_single,manual_bulk'],
-            'images' => ['required', 'array', 'min:1', 'max:200'],
-            'images.*' => ['required', 'file', 'mimes:jpg,jpeg,png,webp,gif,zip', 'max:102400'],
+            'images' => ['required_without:zip_file', 'array', 'min:1', 'max:100'],
+            'images.*' => ['required', 'file', 'max:102400'],
+            'zip_file' => ['nullable', 'file', 'mimes:zip', 'max:102400'],
         ]);
 
         $assetId = ! empty($validated['asset_id']) ? (string) $validated['asset_id'] : (string) Str::uuid();
-        $rawFiles = $request->file('images', []);
+        $requestedSourceType = $validated['source_type'] ?? null;
+        $uploaded = [];
         $hasZip = false;
-        foreach ($rawFiles as $rf) {
-            if ($rf instanceof UploadedFile && strtolower((string) $rf->getClientOriginalExtension()) === 'zip') {
-                $hasZip = true;
-                break;
+        $maxImages = 500;
+        $maxSingleImageBytes = 15 * 1024 * 1024;
+
+        $inputFiles = [];
+        foreach ($request->file('images', []) as $imgFile) {
+            if ($imgFile instanceof UploadedFile) {
+                $inputFiles[] = $imgFile;
             }
         }
-        $sourceType = (string) ($validated['source_type'] ?? (($hasZip || count($rawFiles) > 1) ? 'manual_bulk' : 'manual_single'));
-        $storeBulkLocal = $sourceType === 'manual_bulk' || $hasZip || count($rawFiles) > 1;
-        $baseDir = 'bulk_assets/'.$assetId;
-        $uploaded = [];
-        $seq = 0;
+        if ($request->file('zip_file') instanceof UploadedFile) {
+            $inputFiles[] = $request->file('zip_file');
+        }
 
         try {
-            $storeOneImage = function (string $bytes, string $originalName, string $ext) use (&$uploaded, &$seq, $baseDir, $sourceType, $assetId, $storeBulkLocal): void {
+            $seq = 0;
+            foreach ($inputFiles as $file) {
+                if ($this->isZipUpload($file)) {
+                    $hasZip = true;
+                    $extracted = $this->extractImagesFromZip($file, $maxImages - count($uploaded), $maxSingleImageBytes);
+                    $effectiveType = $requestedSourceType ?: 'manual_bulk';
+                    foreach ($extracted as $entry) {
+                        $seq++;
+                        $uploaded[] = $this->storeManualImageBytes(
+                            $assetId,
+                            $effectiveType,
+                            $entry['name'],
+                            $entry['ext'],
+                            $entry['bytes'],
+                            $seq
+                        );
+                    }
+                    continue;
+                }
+
+                if (count($uploaded) >= $maxImages) {
+                    break;
+                }
+
+                $ext = strtolower((string) ($file->getClientOriginalExtension() ?: 'png'));
+                $mime = strtolower((string) ($file->getMimeType() ?: ''));
+                if (! in_array($ext, ['jpg', 'jpeg', 'png', 'webp'], true) && ! str_starts_with($mime, 'image/')) {
+                    throw new RuntimeException('File "'.$file->getClientOriginalName().'" harus berupa gambar (JPG, PNG, WebP) atau arsip .ZIP.');
+                }
+                if (! in_array($ext, ['jpg', 'jpeg', 'png', 'webp'], true)) {
+                    $ext = 'png';
+                }
+
+                $bytes = $this->readUploadedBytes($file);
+                if (strlen($bytes) > $maxSingleImageBytes) {
+                    throw new RuntimeException('Ukuran gambar "'.$file->getClientOriginalName().'" melebihi batas 15 MB.');
+                }
+                if (@getimagesizefromstring($bytes) === false) {
+                    throw new RuntimeException('File "'.$file->getClientOriginalName().'" bukan gambar yang valid.');
+                }
+
                 $seq++;
-                if ($seq > 200) {
-                    return;
-                }
-                if (strlen($bytes) > 15360 * 1024) {
-                    throw new RuntimeException("Ukuran gambar \"{$originalName}\" melebihi batas 15 MB.");
-                }
-                $cleanExt = in_array(strtolower($ext), ['jpg', 'jpeg', 'png', 'webp', 'gif'], true) ? strtolower($ext) : 'png';
-                $storedFile = 'manual_'.str_pad((string) $seq, 3, '0', STR_PAD_LEFT).'_'.Str::lower(Str::random(6)).'.'.$cleanExt;
-                $diskPath = $baseDir.'/'.$storedFile;
-
-                $storeMeta = $storeBulkLocal
-                    ? $this->telegramStorage->putLocalBytes($diskPath, $bytes)
-                    : $this->telegramStorage->putBytes(
-                        $diskPath,
-                        $bytes,
-                        $originalName !== '' ? $originalName : $storedFile,
-                        "TEBAR Upload ({$sourceType})"
-                    );
-
-                $assetRow = MediaAsset::recordAsset(array_merge([
-                    'asset_id' => $assetId,
-                    'stored_file' => $storedFile,
-                    'disk_path' => $diskPath,
-                    'original_name' => $originalName !== '' ? $originalName : $storedFile,
-                    'renamed_name' => $originalName !== '' ? $originalName : $storedFile,
-                    'source_type' => $sourceType,
-                ], $storeMeta), $bytes);
-
-                $uploaded[] = [
-                    'media_asset_id' => $assetRow?->id,
-                    'stored_file' => $storedFile,
-                    'original_name' => $originalName !== '' ? $originalName : $storedFile,
-                    'ext' => $cleanExt,
-                    'preview_url' => route('api.bulk.preview', ['assetId' => $assetId, 'file' => $storedFile]),
-                ];
-            };
-
-            foreach ($rawFiles as $imgFile) {
-                if (! $imgFile instanceof UploadedFile) {
-                    continue;
-                }
-
-                $ext = strtolower((string) ($imgFile->getClientOriginalExtension() ?: ''));
-                if ($ext === 'zip' || str_contains(strtolower((string) $imgFile->getMimeType()), 'zip')) {
-                    if (! class_exists(ZipArchive::class)) {
-                        throw new RuntimeException('Ekstensi PHP ZipArchive tidak tersedia di server.');
-                    }
-
-                    $zip = new ZipArchive;
-                    $zipPath = $this->resolveUploadedPath($imgFile);
-                    if ($zip->open($zipPath) !== true) {
-                        throw new RuntimeException('File ZIP tidak valid atau gagal dibuka.');
-                    }
-
-                    $entries = [];
-                    for ($i = 0; $i < $zip->numFiles; $i++) {
-                        $entryName = (string) $zip->getNameIndex($i);
-                        $baseName = basename(str_replace('\\', '/', $entryName));
-                        if (
-                            $entryName === ''
-                            || str_ends_with($entryName, '/')
-                            || str_contains($entryName, '__MACOSX/')
-                            || str_starts_with($baseName, '.')
-                        ) {
-                            continue;
-                        }
-                        $entryExt = strtolower(pathinfo($baseName, PATHINFO_EXTENSION));
-                        if (! in_array($entryExt, ['jpg', 'jpeg', 'png', 'webp', 'gif'], true)) {
-                            continue;
-                        }
-                        $entries[] = ['index' => $i, 'name' => $baseName, 'ext' => $entryExt];
-                    }
-
-                    usort($entries, fn (array $a, array $b) => strnatcasecmp($a['name'], $b['name']));
-
-                    foreach ($entries as $entry) {
-                        $entryBytes = $zip->getFromIndex($entry['index']);
-                        if (! is_string($entryBytes) || $entryBytes === '') {
-                            continue;
-                        }
-                        $storeOneImage($entryBytes, $entry['name'], $entry['ext']);
-                    }
-
-                    $zip->close();
-                    continue;
-                }
-
-                $bytes = $this->readUploadedBytes($imgFile);
-                $storeOneImage($bytes, (string) $imgFile->getClientOriginalName(), $ext ?: 'png');
-            }
-
-            if ($uploaded === []) {
-                throw new RuntimeException('Tidak ada file gambar valid (JPG, PNG, WebP, GIF) ditemukan di unggahan atau arsip ZIP.');
+                $effectiveType = $requestedSourceType ?: (count($inputFiles) > 1 ? 'manual_bulk' : 'manual_single');
+                $uploaded[] = $this->storeManualImageBytes(
+                    $assetId,
+                    $effectiveType,
+                    $file->getClientOriginalName(),
+                    $ext,
+                    $bytes,
+                    $seq
+                );
             }
         } catch (Throwable $e) {
             return response()->json([
@@ -413,81 +325,220 @@ class BulkPostController extends Controller
             ], 422);
         }
 
+        if ($uploaded === []) {
+            return response()->json([
+                'ok' => false,
+                'error' => ['message' => 'Tidak ada gambar valid yang berhasil diproses.'],
+            ], 422);
+        }
+
         return response()->json([
             'ok' => true,
             'asset_id' => $assetId,
-            'storage_mode' => $storeBulkLocal ? 'local' : 'configured',
+            'from_zip' => $hasZip,
+            'count' => count($uploaded),
             'items' => $uploaded,
         ]);
     }
 
     /**
-     * Stage 1 or multiple existing Gallery MediaAssets locally for Step 5 bulk/single assignment.
+     * Prepare 1 or multiple existing Gallery MediaAssets for use in Bulk Post rows (single or bulk spread).
      */
-    public function selectFromGallery(Request $request): JsonResponse
+    public function useGalleryImages(Request $request): JsonResponse
     {
         $validated = $request->validate([
             'asset_id' => ['nullable', 'uuid'],
             'media_asset_ids' => ['required', 'array', 'min:1', 'max:200'],
-            'media_asset_ids.*' => ['required', 'integer'],
+            'media_asset_ids.*' => ['required', 'integer', 'min:1'],
         ]);
 
-        $user = $request->user();
-        $resolver = app(WorkspaceContextResolver::class);
-        $assetId = ! empty($validated['asset_id']) ? (string) $validated['asset_id'] : (string) Str::uuid();
-        $baseDir = 'bulk_assets/'.$assetId;
-        $selectedItems = [];
+        $fallbackAssetId = ! empty($validated['asset_id']) ? (string) $validated['asset_id'] : (string) Str::uuid();
+        $ids = array_values(array_unique(array_map('intval', $validated['media_asset_ids'])));
+        $assetsById = MediaAsset::query()->whereIn('id', $ids)->get()->keyBy('id');
 
-        try {
-            $ids = array_values(array_unique(array_map('intval', $validated['media_asset_ids'])));
-            $seq = 0;
-
-            foreach ($ids as $mediaId) {
-                $asset = $this->findAccessibleGalleryAsset($user, $mediaId);
-                if (! $asset) {
-                    throw new RuntimeException("Gambar galeri #{$mediaId} tidak ditemukan atau tidak dapat diakses.");
-                }
-
-                $ownerUid = $asset->workspace_id
-                    ? $resolver->effectiveSettingsUserId((string) $asset->workspace_id, $user)
-                    : ($asset->user_id ? (int) $asset->user_id : null);
-
-                $bytes = $this->telegramStorage->getBytes($asset->disk_path, $asset->telegram_file_id, $ownerUid);
-                if ($bytes === null || $bytes === '') {
-                    $name = (string) ($asset->renamed_name ?: ($asset->original_name ?: "#{$mediaId}"));
-                    throw new RuntimeException("File gambar galeri \"{$name}\" tidak dapat dibaca.");
-                }
-
-                $seq++;
-                $origName = (string) ($asset->original_name ?: ($asset->renamed_name ?: $asset->stored_file));
-                $rawExt = strtolower(pathinfo($origName !== '' ? $origName : (string) $asset->stored_file, PATHINFO_EXTENSION));
-                $cleanExt = in_array($rawExt, ['jpg', 'jpeg', 'png', 'webp', 'gif'], true) ? $rawExt : 'png';
-                $storedFile = 'galpick_'.str_pad((string) $seq, 3, '0', STR_PAD_LEFT).'_'.Str::lower(Str::random(6)).'.'.$cleanExt;
-                $diskPath = $baseDir.'/'.$storedFile;
-
-                $this->telegramStorage->putLocalBytes($diskPath, $bytes);
-
-                $selectedItems[] = [
-                    'media_asset_id' => (int) $asset->id,
-                    'stored_file' => $storedFile,
-                    'original_name' => $asset->renamed_name ?: $origName,
-                    'ext' => $cleanExt,
-                    'preview_url' => route('api.bulk.preview', ['assetId' => $assetId, 'file' => $storedFile]),
-                ];
+        $prepared = [];
+        foreach ($ids as $id) {
+            /** @var MediaAsset|null $asset */
+            $asset = $assetsById->get($id);
+            if (! $asset || ! is_string($asset->disk_path) || $asset->disk_path === '' || ! Storage::disk('local')->exists($asset->disk_path)) {
+                continue;
             }
-        } catch (Throwable $e) {
+
+            $assetUuid = (string) ($asset->asset_id ?? '');
+            $storedFile = basename((string) $asset->stored_file);
+            $expectedBulkPath = $assetUuid !== '' && $storedFile !== '' ? 'bulk_assets/'.$assetUuid.'/'.$storedFile : '';
+
+            if (Str::isUuid($assetUuid) && $expectedBulkPath !== '' && Storage::disk('local')->exists($expectedBulkPath)) {
+                $targetAssetId = $assetUuid;
+                $targetFile = $storedFile;
+            } else {
+                $ext = strtolower(pathinfo($storedFile ?: $asset->disk_path, PATHINFO_EXTENSION) ?: 'png');
+                if (! in_array($ext, ['jpg', 'jpeg', 'png', 'webp'], true)) {
+                    $ext = 'png';
+                }
+                $targetAssetId = $fallbackAssetId;
+                $targetFile = 'gal_'.$asset->id.'_'.Str::lower(Str::random(6)).'.'.$ext;
+                Storage::disk('local')->put(
+                    'bulk_assets/'.$targetAssetId.'/'.$targetFile,
+                    (string) Storage::disk('local')->get($asset->disk_path)
+                );
+            }
+
+            $prepared[] = [
+                'media_asset_id' => $asset->id,
+                'asset_id' => $targetAssetId,
+                'stored_file' => $targetFile,
+                'original_name' => $asset->renamed_name ?: ($asset->original_name ?: $targetFile),
+                'preview_url' => route('api.bulk.preview', ['assetId' => $targetAssetId, 'file' => $targetFile]),
+            ];
+        }
+
+        if ($prepared === []) {
             return response()->json([
                 'ok' => false,
-                'error' => ['message' => $e->getMessage()],
-            ], 422);
+                'error' => ['message' => 'Gambar yang dipilih dari galeri tidak ditemukan di penyimpanan lokal.'],
+            ], 404);
         }
 
         return response()->json([
             'ok' => true,
-            'asset_id' => $assetId,
-            'storage_mode' => 'local',
-            'items' => $selectedItems,
+            'asset_id' => $fallbackAssetId,
+            'count' => count($prepared),
+            'items' => $prepared,
         ]);
+    }
+
+    /**
+     * Persist one manual/ZIP-extracted image into local bulk storage and record it in MediaAsset.
+     *
+     * @return array<string, mixed>
+     */
+    private function storeManualImageBytes(
+        string $assetId,
+        string $sourceType,
+        string $originalName,
+        string $ext,
+        string $bytes,
+        int $sequence
+    ): array {
+        $baseDir = 'bulk_assets/'.$assetId;
+        $storedFile = 'manual_'.str_pad((string) $sequence, 3, '0', STR_PAD_LEFT).'_'.Str::lower(Str::random(6)).'.'.$ext;
+        $diskPath = $baseDir.'/'.$storedFile;
+
+        Storage::disk('local')->put($diskPath, $bytes);
+
+        $assetRow = MediaAsset::recordAsset([
+            'asset_id' => $assetId,
+            'stored_file' => $storedFile,
+            'disk_path' => $diskPath,
+            'original_name' => $originalName,
+            'renamed_name' => $originalName,
+            'source_type' => $sourceType,
+        ], $bytes);
+
+        return [
+            'media_asset_id' => $assetRow?->id,
+            'stored_file' => $storedFile,
+            'original_name' => $originalName,
+            'ext' => $ext,
+            'preview_url' => route('api.bulk.preview', ['assetId' => $assetId, 'file' => $storedFile]),
+        ];
+    }
+
+    /**
+     * Determine whether an uploaded file is a ZIP archive.
+     */
+    private function isZipUpload(UploadedFile $file): bool
+    {
+        $ext = strtolower((string) $file->getClientOriginalExtension());
+        if ($ext === 'zip') {
+            return true;
+        }
+
+        $mime = strtolower((string) ($file->getMimeType() ?: ''));
+
+        return in_array($mime, ['application/zip', 'application/x-zip-compressed', 'multipart/x-zip'], true);
+    }
+
+    /**
+     * Extract valid image files (JPG, PNG, WebP) from an uploaded ZIP archive in natural filename order.
+     *
+     * @return array<int, array{name: string, ext: string, bytes: string}>
+     */
+    private function extractImagesFromZip(UploadedFile $file, int $limit, int $maxSingleImageBytes): array
+    {
+        if (! class_exists(ZipArchive::class)) {
+            throw new RuntimeException('Ekstensi PHP ZipArchive tidak tersedia untuk mengekstrak file ZIP.');
+        }
+
+        $zipPath = $this->resolveUploadedPath($file);
+        $zip = new ZipArchive();
+        if ($zip->open($zipPath) !== true) {
+            throw new RuntimeException('File ZIP tidak valid atau tidak bisa dibuka.');
+        }
+
+        $entries = [];
+        try {
+            for ($i = 0; $i < $zip->numFiles; $i++) {
+                $entryName = (string) $zip->getNameIndex($i);
+                if ($entryName === '' || str_ends_with($entryName, '/')) {
+                    continue;
+                }
+                if (str_starts_with($entryName, '__MACOSX/') || str_contains($entryName, '../')) {
+                    continue;
+                }
+
+                $baseName = basename($entryName);
+                if ($baseName === '' || str_starts_with($baseName, '.')) {
+                    continue;
+                }
+
+                $ext = strtolower(pathinfo($baseName, PATHINFO_EXTENSION));
+                if (! in_array($ext, ['jpg', 'jpeg', 'png', 'webp'], true)) {
+                    continue;
+                }
+
+                $entries[] = ['index' => $i, 'name' => $baseName, 'ext' => $ext];
+            }
+
+            if ($entries === []) {
+                throw new RuntimeException('Tidak ada file gambar (JPG, PNG, WebP) yang ditemukan di dalam file ZIP.');
+            }
+
+            usort($entries, fn (array $a, array $b): int => strnatcasecmp($a['name'], $b['name']));
+
+            $results = [];
+            foreach ($entries as $entry) {
+                if (count($results) >= max(1, $limit)) {
+                    break;
+                }
+
+                $bytes = $zip->getFromIndex($entry['index']);
+                if (! is_string($bytes) || $bytes === '') {
+                    continue;
+                }
+                if (strlen($bytes) > $maxSingleImageBytes) {
+                    continue;
+                }
+                if (@getimagesizefromstring($bytes) === false) {
+                    continue;
+                }
+
+                $results[] = [
+                    'name' => $entry['name'],
+                    'ext' => $entry['ext'],
+                    'bytes' => $bytes,
+                ];
+            }
+        } finally {
+            $zip->close();
+        }
+
+        if ($results === []) {
+            throw new RuntimeException('Semua file gambar di dalam ZIP rusak atau melebihi batas ukuran 15 MB.');
+        }
+
+        return $results;
     }
 
     /**
@@ -497,9 +548,9 @@ class BulkPostController extends Controller
     {
         $validated = $request->validate([
             'asset_id' => ['required', 'uuid'],
+            'media_asset_id' => ['nullable', 'integer', 'min:1'],
             'reference_file' => ['required_without:manual_file', 'nullable', 'string', 'max:80'],
             'manual_file' => ['nullable', 'string', 'max:80'],
-            'media_asset_id' => ['nullable', 'integer'],
             'overlay_file' => ['nullable', 'string', 'max:64'],
             'index' => ['required', 'integer', 'min:1'],
             'platform' => ['nullable', 'string', 'max:40'],
@@ -522,9 +573,7 @@ class BulkPostController extends Controller
         $manualFile = ! empty($validated['manual_file']) ? basename((string) $validated['manual_file']) : null;
         $refFile = $manualFile ?: basename((string) $validated['reference_file']);
         $refPath = 'bulk_assets/'.$assetId.'/'.$refFile;
-        $refAsset = MediaAsset::findByBulkFile($assetId, $refFile);
-        $refBytes = $this->telegramStorage->getBytes($refPath, $refAsset?->telegram_file_id);
-        if ($refBytes === null) {
+        if (! Storage::disk('local')->exists($refPath)) {
             return response()->json([
                 'ok' => false,
                 'error' => ['message' => $manualFile ? 'File gambar upload manual tidak ditemukan.' : 'Gambar acuan tidak ditemukan. Silakan upload ulang.'],
@@ -533,10 +582,10 @@ class BulkPostController extends Controller
 
         $overlayBytes = null;
         if (! empty($validated['overlay_file'])) {
-            $ovFile = basename((string) $validated['overlay_file']);
-            $ovPath = 'bulk_assets/'.$assetId.'/'.$ovFile;
-            $ovAsset = MediaAsset::findByBulkFile($assetId, $ovFile);
-            $overlayBytes = $this->telegramStorage->getBytes($ovPath, $ovAsset?->telegram_file_id);
+            $ovPath = 'bulk_assets/'.$assetId.'/'.basename((string) $validated['overlay_file']);
+            if (Storage::disk('local')->exists($ovPath)) {
+                $overlayBytes = Storage::disk('local')->get($ovPath);
+            }
         }
 
         $sessionAi = (array) $request->session()->get('tebar_bulk_ai', []);
@@ -551,8 +600,9 @@ class BulkPostController extends Controller
         }
         $variables['index'] = str_pad((string) $validated['index'], 2, '0', STR_PAD_LEFT);
 
-        $useAiText = (bool) ($validated['use_ai_text'] ?? false);
+        $useAiText = (bool) ($validated['use_ai_text'] ?? true);
         $useAiImage = $manualFile !== null ? false : (bool) ($validated['use_ai_image'] ?? true);
+        $refBytes = (string) Storage::disk('local')->get($refPath);
         $outExt = ($manualFile === null && ($validated['image_mode'] === 'option_b' || $useAiImage))
             ? 'png'
             : (pathinfo($refFile, PATHINFO_EXTENSION) ?: 'png');
@@ -570,7 +620,6 @@ class BulkPostController extends Controller
                 (string) ($validated['hashtag_template'] ?? '')
             );
 
-            $genStoreMeta = [];
             if ($manualFile !== null) {
                 $generatedBytes = $refBytes;
                 $storedFile = $manualFile;
@@ -591,12 +640,7 @@ class BulkPostController extends Controller
                     $variables
                 );
                 $storedFile = 'gen_'.str_pad((string) $validated['index'], 3, '0', STR_PAD_LEFT).'_'.Str::lower(Str::random(6)).'.'.$outExt;
-                $genStoreMeta = $this->telegramStorage->putBytes(
-                    'bulk_assets/'.$assetId.'/'.$storedFile,
-                    $generatedBytes,
-                    $textAssets['filename'] ?: $storedFile,
-                    "TEBAR Bulk #".($validated['index'] ?? 1)
-                );
+                Storage::disk('local')->put('bulk_assets/'.$assetId.'/'.$storedFile, $generatedBytes);
             }
         } catch (Throwable $e) {
             return response()->json([
@@ -606,17 +650,20 @@ class BulkPostController extends Controller
         }
 
         $assetRecord = ! empty($validated['media_asset_id'])
-            ? $this->findAccessibleGalleryAsset($request->user(), (int) $validated['media_asset_id'])
-            : MediaAsset::findByBulkFile($assetId, $storedFile);
+            ? MediaAsset::query()->find((int) $validated['media_asset_id'])
+            : null;
         if (! $assetRecord) {
-            $assetRecord = MediaAsset::recordAsset(array_merge([
+            $assetRecord = MediaAsset::findByBulkFile($assetId, $storedFile);
+        }
+        if (! $assetRecord) {
+            $assetRecord = MediaAsset::recordAsset([
                 'asset_id' => $assetId,
                 'stored_file' => $storedFile,
                 'disk_path' => 'bulk_assets/'.$assetId.'/'.$storedFile,
                 'original_name' => $storedFile,
                 'renamed_name' => $textAssets['filename'],
                 'source_type' => $manualFile !== null ? 'manual_single' : 'ai_generated',
-            ], $genStoreMeta), $generatedBytes);
+            ], $generatedBytes);
         } elseif ($textAssets['filename'] !== '') {
             $assetRecord->update(['renamed_name' => $textAssets['filename']]);
         }
@@ -643,12 +690,7 @@ class BulkPostController extends Controller
         }
 
         $path = 'bulk_assets/'.$assetId.'/'.$file;
-        $assetRecord = MediaAsset::findByBulkFile($assetId, $file);
-        $assetOwnerUid = $assetRecord?->workspace_id
-            ? app(\App\Services\WorkspaceContextResolver::class)->effectiveSettingsUserId((string) $assetRecord->workspace_id)
-            : ($assetRecord?->user_id ? (int) $assetRecord->user_id : null);
-        $bytes = $this->telegramStorage->getBytes($path, $assetRecord?->telegram_file_id, $assetOwnerUid);
-        if ($bytes === null) {
+        if (! Storage::disk('local')->exists($path)) {
             abort(404);
         }
 
@@ -659,7 +701,7 @@ class BulkPostController extends Controller
             default => 'image/png',
         };
 
-        return response($bytes, 200, [
+        return response((string) Storage::disk('local')->get($path), 200, [
             'Content-Type' => $mime,
             'Cache-Control' => 'private, max-age=3600',
         ]);
@@ -673,8 +715,8 @@ class BulkPostController extends Controller
     {
         $validated = $request->validate([
             'asset_id' => ['required', 'uuid'],
+            'media_asset_id' => ['nullable', 'integer', 'min:1'],
             'generated_file' => ['required', 'string', 'max:80'],
-            'media_asset_id' => ['nullable', 'integer'],
             'filename' => ['required', 'string', 'max:120'],
             'title' => ['nullable', 'string', 'max:150'],
             'caption' => ['required', 'string', 'max:5000'],
@@ -690,22 +732,13 @@ class BulkPostController extends Controller
             'account_name' => ['nullable', 'string', 'max:120'],
             'keyword' => ['nullable', 'string', 'max:180'],
             'scheduled_at' => ['nullable', 'string', 'max:40'],
-            'auto_delete_policy' => ['nullable', Rule::in(array_merge(['default'], array_keys(MediaRetentionService::options())))],
-            'defer_auto_delete' => ['nullable', 'boolean'],
         ]);
 
         $assetId = $validated['asset_id'];
         $storedFile = basename($validated['generated_file']);
         $filePath = 'bulk_assets/'.$assetId.'/'.$storedFile;
-        $assetRecord = ! empty($validated['media_asset_id'])
-            ? $this->findAccessibleGalleryAsset($request->user(), (int) $validated['media_asset_id'])
-            : MediaAsset::findByBulkFile($assetId, $storedFile);
-        $assetOwnerUid = $assetRecord?->workspace_id
-            ? app(\App\Services\WorkspaceContextResolver::class)->effectiveSettingsUserId((string) $assetRecord->workspace_id)
-            : ($assetRecord?->user_id ? (int) $assetRecord->user_id : null);
-        $bytes = $this->telegramStorage->getBytes($filePath, $assetRecord?->telegram_file_id, $assetOwnerUid);
 
-        if ($bytes === null) {
+        if (! Storage::disk('local')->exists($filePath)) {
             return response()->json([
                 'ok' => false,
                 'error' => ['message' => 'File gambar hasil generate tidak ditemukan.'],
@@ -714,6 +747,7 @@ class BulkPostController extends Controller
 
         $ext = pathinfo($storedFile, PATHINFO_EXTENSION) ?: 'png';
         $renamed = $this->bulkAiService->sanitizeFilename($validated['filename'], $ext);
+        $bytes = (string) Storage::disk('local')->get($filePath);
 
         [$sessionKey, $sessionProfile] = $this->sessionCredentials($request);
 
@@ -741,31 +775,24 @@ class BulkPostController extends Controller
                 'account_name' => $validated['account_name'] ?? null,
             ]];
 
-        $firstPlatform = strtolower((string) ($rawTargets[0]['platform'] ?? 'instagram'));
-        $cleanMasterCaption = $this->bulkAiService->cleanLeakedJsonCaption((string) $validated['caption'], $firstPlatform);
-
         $targets = [];
         $hasMultiTargets = count($rawTargets) > 1;
         foreach ($rawTargets as $rawTarget) {
-            $plat = (string) $rawTarget['platform'];
-            $overrideContent = isset($rawTarget['content']) && $rawTarget['content'] !== null
-                ? $this->bulkAiService->cleanLeakedJsonCaption((string) $rawTarget['content'], strtolower($plat))
-                : null;
             $targets[] = $this->buildPlatformTarget(
                 (string) $rawTarget['account_id'],
-                $plat,
+                (string) $rawTarget['platform'],
                 $rawTarget['title'] ?? ($validated['title'] ?? null),
-                $cleanMasterCaption,
-                $overrideContent,
+                $validated['caption'],
+                $rawTarget['content'] ?? null,
                 $hasMultiTargets
             );
         }
 
         $postRes = $this->postService->createPost([
-            'content' => $cleanMasterCaption,
+            'content' => $validated['caption'],
             'media_ids' => [$mediaId],
             'targets' => $targets,
-            'scheduled_at' => ($validated['scheduled_at'] ?? null) ?: null,
+            'scheduled_at' => $validated['scheduled_at'] ?: null,
         ], $sessionKey, $sessionProfile);
 
         if (! $postRes['ok']) {
@@ -778,6 +805,12 @@ class BulkPostController extends Controller
         $postData = $postRes['body']['data'] ?? $postRes['body'];
         $postId = is_array($postData) ? (string) ($postData['id'] ?? '') : '';
 
+        $assetRecord = ! empty($validated['media_asset_id'])
+            ? MediaAsset::query()->find((int) $validated['media_asset_id'])
+            : null;
+        if (! $assetRecord) {
+            $assetRecord = MediaAsset::findByBulkFile($assetId, $storedFile);
+        }
         if (! $assetRecord) {
             $assetRecord = MediaAsset::recordAsset([
                 'asset_id' => $assetId,
@@ -799,7 +832,7 @@ class BulkPostController extends Controller
                     'account_id' => (string) $rawT['account_id'],
                     'account_name' => (string) ($rawT['account_name'] ?? $rawT['account_id']),
                     'keyword' => (string) ($validated['keyword'] ?? ''),
-                    'scheduled_at' => ($validated['scheduled_at'] ?? null) ?: null,
+                    'scheduled_at' => $validated['scheduled_at'] ?: null,
                     'tebar_post_id' => $postId !== '' ? $postId : null,
                     'renamed_name' => $renamed,
                     'caption_excerpt' => Str::limit($validated['caption'], 90),
@@ -808,24 +841,10 @@ class BulkPostController extends Controller
             $assetRecord->appendUsages($usageEntries, $renamed, $mediaId);
         }
 
-        $activeWorkspaceForPolicy = $assetRecord?->workspace_id ?: (is_string($sessionProfile) && $sessionProfile !== '' ? $sessionProfile : null);
-        $policyOwnerUid = $assetOwnerUid ?? app(WorkspaceContextResolver::class)->effectiveSettingsUserId($activeWorkspaceForPolicy, $request->user());
-        $effectivePolicy = $this->retentionService->resolveEffectivePolicy(
-            $validated['auto_delete_policy'] ?? null,
-            $policyOwnerUid,
-            $activeWorkspaceForPolicy
-        );
-        $retentionResult = $assetRecord
-            ? $this->retentionService->applyAfterUpload($assetRecord, $effectivePolicy, (bool) ($validated['defer_auto_delete'] ?? false))
-            : ['deleted' => false, 'retention_policy' => $effectivePolicy, 'delete_after_at' => null];
-
         return response()->json([
             'ok' => true,
             'media_id' => $mediaId,
-            'media_asset_id' => $retentionResult['deleted'] ? null : $assetRecord?->id,
-            'asset_deleted' => $retentionResult['deleted'],
-            'retention_policy' => $retentionResult['retention_policy'],
-            'delete_after_at' => $retentionResult['delete_after_at'],
+            'media_asset_id' => $assetRecord?->id,
             'uploaded_name' => $renamed,
             'targets_count' => count($targets),
             'post' => $postData,
@@ -923,32 +942,6 @@ class BulkPostController extends Controller
         }
 
         return $bytes;
-    }
-
-    private function findAccessibleGalleryAsset(?User $user, int $mediaAssetId): ?MediaAsset
-    {
-        if ($mediaAssetId <= 0) {
-            return null;
-        }
-
-        $asset = MediaAsset::query()->find($mediaAssetId);
-        if (! $asset) {
-            return null;
-        }
-
-        if (! $user || $user->isAdmin()) {
-            return $asset;
-        }
-
-        if ($asset->user_id !== null && (int) $asset->user_id === (int) $user->id) {
-            return $asset;
-        }
-
-        if ($asset->workspace_id !== null && $asset->workspace_id !== '' && $user->canAccessWorkspaceId((string) $asset->workspace_id)) {
-            return $asset;
-        }
-
-        return null;
     }
 
     /**

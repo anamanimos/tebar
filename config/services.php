@@ -58,25 +58,4 @@ return [
         ],
     ],
 
-    'telegram_storage' => [
-        'driver' => env('STORAGE_MEDIA_DRIVER', 'local'),
-        'bot_token' => env('TELEGRAM_STORAGE_BOT_TOKEN', ''),
-        'chat_id' => env('TELEGRAM_STORAGE_CHAT_ID', ''),
-    ],
-
-    'erp_sso' => [
-        'enabled' => filter_var(env('ERP_SSO_ENABLED', true), FILTER_VALIDATE_BOOLEAN),
-        'url' => env('ERP_SSO_URL', 'https://app.damaijaya.my.id'),
-        'uuid' => env('ERP_SSO_UUID'),
-        'client_secret' => env('ERP_SSO_CLIENT_SECRET'),
-        'mode' => env('ERP_SSO_MODE', 'token'),
-        'api_key' => env('ERP_API_KEY'),
-    ],
-
-    'gowa' => [
-        'base_url' => env('GOWA_BASE_URL', 'https://wag.nams.my.id'),
-        'username' => env('GOWA_BASIC_USERNAME', ''),
-        'password' => env('GOWA_BASIC_PASSWORD', ''),
-    ],
-
 ];

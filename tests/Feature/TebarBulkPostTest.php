@@ -2,11 +2,6 @@
 
 namespace Tests\Feature;
 
-use App\Models\LocalDraft;
-use App\Models\MediaAsset;
-use App\Models\User;
-use App\Models\Workspace;
-use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
@@ -16,14 +11,11 @@ use ZipArchive;
 
 class TebarBulkPostTest extends TestCase
 {
-    use RefreshDatabase;
-
     protected function setUp(): void
     {
         parent::setUp();
         Cache::flush();
         Storage::fake('local');
-        $this->actingAs(User::factory()->admin()->create());
     }
 
     public function test_posts_page_has_bulk_button_and_bulk_page_renders(): void
@@ -50,22 +42,28 @@ class TebarBulkPostTest extends TestCase
             ->assertSee('Format Nama File')
             ->assertSee('Gambar akan digenerate')
             ->assertSee('4. Penjadwalan Bertahap')
-            ->assertSee('https://share.gemini.google/tRpSL2MK0UQl', false)
-            ->assertSee('id="btn-bulk-gemini-step3"', false)
-            ->assertSee('id="btn-bulk-gemini-canvas"', false)
+            ->assertSee('id="bulk-interval-val"', false)
             ->assertSee('id="bulk-interval-max"', false)
-            ->assertSee('id="bulk-interval-random"', false)
+            ->assertSee('id="btn-bulk-recalc-schedule"', false)
+            ->assertSee('id="bulk-past-schedule-modal"', false)
+            ->assertSee('id="bulk-row-action-menu"', false)
+            ->assertSee('>Aksi</th>', false)
             ->assertSee('Pengaturan API &amp; AI', false)
             ->assertSee('id="btn-bulk-prepare"', false)
             ->assertSee('id="btn-bulk-upload-images"', false)
             ->assertSee('Upload Gambar Bulk')
+            ->assertSee('id="btn-bulk-pick-gallery"', false)
+            ->assertSee('id="gallery-picker-modal"', false)
+            ->assertSee('https://share.gemini.google/tRpSL2MK0UQl')
+            ->assertSee('id="bulk-gemini-needed-count"', false)
+            ->assertSee('id="bulk-hud-gemini-count"', false)
+            ->assertSee('id="bulk-step5-gemini-count"', false)
+            ->assertSee('accept="image/*,.zip,application/zip"', false)
             ->assertSee('id="bulk-platform-image-mode"', false)
             ->assertSee('Beda platform gambar sama')
             ->assertSee('Beda platform beda gambar')
             ->assertSee('id="btn-bulk-generate"', false)
-            ->assertSee('Generate Semua')
-            ->assertSee('id="bulk-use-ai-text"', false)
-            ->assertDontSee('id="bulk-use-ai-text" checked', false);
+            ->assertSee('Generate Semua');
     }
 
     public function test_excel_and_csv_parser_endpoints_extract_columns_and_rows(): void
@@ -516,310 +514,89 @@ class TebarBulkPostTest extends TestCase
             ->assertJsonPath('ok', false);
     }
 
-    public function test_bulk_manual_upload_supports_zip_archive_and_skips_non_images(): void
+    public function test_upload_manual_images_extracts_valid_images_from_zip_and_rejects_empty_zip(): void
     {
-        $this->get('/posts/bulk')
-            ->assertOk()
-            ->assertSee('id="bulk-manual-bulk-input" accept="image/*,.zip,application/zip"', false);
+        $im = imagecreatetruecolor(40, 40);
+        ob_start();
+        imagepng($im);
+        $pngBytes = (string) ob_get_clean();
+        imagedestroy($im);
 
-        $pngBytes = (string) base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==');
-
-        $zipPath = tempnam(sys_get_temp_dir(), 'tebar_bulk_').'.zip';
-        $zip = new ZipArchive;
-        $this->assertTrue($zip->open($zipPath, ZipArchive::CREATE | ZipArchive::OVERWRITE) === true);
-        $zip->addFromString('folder/10-gambar.png', $pngBytes);
-        $zip->addFromString('folder/2-gambar.jpg', $pngBytes);
-        $zip->addFromString('__MACOSX/._2-gambar.jpg', $pngBytes);
-        $zip->addFromString('notes.txt', 'ignore me');
+        $zipPath = tempnam(sys_get_temp_dir(), 'gemini_zip_').'.zip';
+        $zip = new ZipArchive();
+        $zip->open($zipPath, ZipArchive::CREATE | ZipArchive::OVERWRITE);
+        $zip->addFromString('__MACOSX/._variasi-1.png', 'junk');
+        $zip->addFromString('variasi/variasi-10.png', $pngBytes);
+        $zip->addFromString('variasi/variasi-2.png', $pngBytes);
+        $zip->addFromString('notes.txt', 'not an image');
         $zip->close();
 
-        $zipFile = new UploadedFile($zipPath, 'katalog.zip', 'application/zip', null, true);
+        $zipUpload = new UploadedFile($zipPath, 'gemini-canvas.zip', 'application/zip', null, true);
 
         $res = $this->postJson('/api/bulk-posts/upload-manual-images', [
-            'images' => [$zipFile],
-        ])
-            ->assertOk()
+            'images' => [$zipUpload],
+        ])->assertOk()
             ->assertJsonPath('ok', true)
-            ->assertJsonCount(2, 'items')
-            ->assertJsonPath('items.0.original_name', '2-gambar.jpg')
-            ->assertJsonPath('items.1.original_name', '10-gambar.png');
+            ->assertJsonPath('from_zip', true)
+            ->assertJsonPath('count', 2)
+            ->assertJsonPath('items.0.original_name', 'variasi-2.png')
+            ->assertJsonPath('items.1.original_name', 'variasi-10.png');
 
         @unlink($zipPath);
 
-        $this->assertDatabaseHas('media_assets', [
-            'asset_id' => $res->json('asset_id'),
-            'original_name' => '2-gambar.jpg',
-            'source_type' => 'manual_bulk',
-        ]);
-        $this->assertDatabaseHas('media_assets', [
-            'asset_id' => $res->json('asset_id'),
-            'original_name' => '10-gambar.png',
-            'source_type' => 'manual_bulk',
-        ]);
+        $assetId = (string) $res->json('asset_id');
+        $firstStored = (string) $res->json('items.0.stored_file');
+        Storage::disk('local')->assertExists('bulk_assets/'.$assetId.'/'.$firstStored);
+        $this->get('/api/bulk-posts/preview/'.$assetId.'/'.$firstStored)->assertOk();
 
-        // Empty zip returns clear 422 error
-        $emptyZipPath = tempnam(sys_get_temp_dir(), 'tebar_empty_').'.zip';
-        $zip2 = new ZipArchive;
-        $zip2->open($emptyZipPath, ZipArchive::CREATE | ZipArchive::OVERWRITE);
-        $zip2->addFromString('readme.txt', 'no images here');
-        $zip2->close();
-        $emptyZipFile = new UploadedFile($emptyZipPath, 'kosong.zip', 'application/zip', null, true);
+        // Empty / non-image ZIP must return 422
+        $badZipPath = tempnam(sys_get_temp_dir(), 'bad_zip_').'.zip';
+        $badZip = new ZipArchive();
+        $badZip->open($badZipPath, ZipArchive::CREATE | ZipArchive::OVERWRITE);
+        $badZip->addFromString('readme.txt', 'no images here');
+        $badZip->close();
+
+        $badZipUpload = new UploadedFile($badZipPath, 'empty.zip', 'application/zip', null, true);
+        $this->postJson('/api/bulk-posts/upload-manual-images', [
+            'images' => [$badZipUpload],
+        ])->assertStatus(422)
+            ->assertJsonPath('ok', false);
+
+        @unlink($badZipPath);
+    }
+
+    public function test_multi_zip_upload_saves_all_to_gallery_and_use_gallery_images_endpoint_works(): void
+    {
+        $im = imagecreatetruecolor(30, 30);
+        ob_start();
+        imagepng($im);
+        $pngBytes = (string) ob_get_clean();
+        imagedestroy($im);
+
+        $makeZip = function (array $names) use ($pngBytes): UploadedFile {
+            $path = tempnam(sys_get_temp_dir(), 'multi_zip_').'.zip';
+            $z = new ZipArchive();
+            $z->open($path, ZipArchive::CREATE | ZipArchive::OVERWRITE);
+            foreach ($names as $n) {
+                $z->addFromString($n, $pngBytes);
+            }
+            $z->close();
+
+            return new UploadedFile($path, basename($path), 'application/zip', null, true);
+        };
+
+        $zip1 = $makeZip(['a-1.png', 'a-2.png']);
+        $zip2 = $makeZip(['b-1.png', 'b-2.png', 'b-3.png']);
 
         $this->postJson('/api/bulk-posts/upload-manual-images', [
-            'images' => [$emptyZipFile],
-        ])
-            ->assertStatus(422)
-            ->assertJsonPath('ok', false);
-
-        @unlink($emptyZipPath);
-    }
-
-    public function test_step_5_can_list_and_select_gallery_images_for_single_and_bulk_posts(): void
-    {
-        $owner = User::factory()->create();
-        $stranger = User::factory()->create();
-
-        $wsOwner = Workspace::query()->create([
-            'owner_id' => $owner->id,
-            'name' => 'Galeri Owner',
-            'source' => 'local',
-        ]);
-        $wsStranger = Workspace::query()->create([
-            'owner_id' => $stranger->id,
-            'name' => 'Galeri Stranger',
-            'source' => 'local',
-        ]);
-
-        Storage::disk('local')->put('gallery_uploads/owner_1.jpg', 'img-bytes-1');
-        Storage::disk('local')->put('gallery_uploads/owner_2.png', 'img-bytes-2');
-        Storage::disk('local')->put('gallery_uploads/stranger.jpg', 'img-bytes-stranger');
-
-        $asset1 = MediaAsset::query()->create([
-            'user_id' => $owner->id,
-            'workspace_id' => $wsOwner->id,
-            'stored_file' => 'owner_1.jpg',
-            'disk_path' => 'gallery_uploads/owner_1.jpg',
-            'original_name' => 'seragam-sd.jpg',
-            'renamed_name' => 'seragam-sd.jpg',
-            'source_type' => 'manual_single',
-            'storage_driver' => 'local',
-        ]);
-        $asset2 = MediaAsset::query()->create([
-            'user_id' => $owner->id,
-            'workspace_id' => $wsOwner->id,
-            'stored_file' => 'owner_2.png',
-            'disk_path' => 'gallery_uploads/owner_2.png',
-            'original_name' => 'seragam-smp.png',
-            'renamed_name' => 'seragam-smp.png',
-            'source_type' => 'manual_bulk',
-            'storage_driver' => 'local',
-            'usages' => [['context' => 'bulk_scheduled', 'platform' => 'instagram']],
-        ]);
-        $strangerAsset = MediaAsset::query()->create([
-            'user_id' => $stranger->id,
-            'workspace_id' => $wsStranger->id,
-            'stored_file' => 'stranger.jpg',
-            'disk_path' => 'gallery_uploads/stranger.jpg',
-            'original_name' => 'privat.jpg',
-            'source_type' => 'manual_single',
-            'storage_driver' => 'local',
-        ]);
-
-        config([
-            'services.tebar.base_url' => 'https://api.tebar.app/v1',
-            'services.tebar.api_key' => 'tb_live_gal_key',
-            'services.tebar.profile_id' => $wsOwner->id,
-        ]);
-
-        Http::fake([
-            'https://api.tebar.app/v1/accounts*' => Http::response(['data' => []], 200),
-            'https://api.tebar.app/v1/media/upload*' => Http::response(['id' => 'media-from-gal'], 201),
-            'https://api.tebar.app/v1/posts*' => Http::response(['id' => 'post-from-gal'], 201),
-        ]);
-
-        $this->actingAs($owner);
-
-        // /posts/bulk view renders gallery picker buttons and modal
-        $this->withSession(['tebar_profile_id' => $wsOwner->id])
-            ->get('/posts/bulk')
-            ->assertOk()
-            ->assertSee('btn-bulk-select-gallery')
-            ->assertSee('bulk-gallery-modal');
-
-        // /api/gallery/items returns only authorized owner workspace assets and honors usage filter
-        $this->withSession(['tebar_profile_id' => $wsOwner->id])
-            ->getJson('/api/gallery/items?usage=all')
-            ->assertOk()
-            ->assertJsonPath('ok', true)
-            ->assertJsonCount(2, 'items')
-            ->assertDontSee('privat.jpg');
-
-        $this->withSession(['tebar_profile_id' => $wsOwner->id])
-            ->getJson('/api/gallery/items?usage=unused')
-            ->assertOk()
-            ->assertJsonCount(1, 'items')
-            ->assertJsonPath('items.0.id', $asset1->id);
-
-        // Stranger asset cannot be selected
-        $this->withSession(['tebar_profile_id' => $wsOwner->id])
-            ->postJson('/api/bulk-posts/select-gallery', [
-                'media_asset_ids' => [$strangerAsset->id],
-            ])
-            ->assertStatus(422)
-            ->assertJsonPath('ok', false);
-
-        // Bulk select both owner gallery assets stages locally without duplicating media_assets rows
-        $beforeCount = MediaAsset::query()->count();
-        $selRes = $this->withSession(['tebar_profile_id' => $wsOwner->id])
-            ->postJson('/api/bulk-posts/select-gallery', [
-                'media_asset_ids' => [$asset1->id, $asset2->id],
-            ])
-            ->assertOk()
-            ->assertJsonPath('ok', true)
-            ->assertJsonPath('storage_mode', 'local')
-            ->assertJsonCount(2, 'items')
-            ->assertJsonPath('items.0.media_asset_id', $asset1->id)
-            ->assertJsonPath('items.1.media_asset_id', $asset2->id);
-
-        $this->assertSame($beforeCount, MediaAsset::query()->count());
-
-        $assetId = $selRes->json('asset_id');
-        $storedFile = $selRes->json('items.0.stored_file');
-
-        // Preview staged image, generate rename/caption, and queue to Instagram logging usage back to original MediaAsset
-        $this->get(route('api.bulk.preview', ['assetId' => $assetId, 'file' => $storedFile]))
-            ->assertOk();
-
-        $genRes = $this->postJson('/api/bulk-posts/generate-item', [
-            'asset_id' => $assetId,
-            'manual_file' => $storedFile,
-            'media_asset_id' => $asset1->id,
-            'index' => 1,
-            'platform' => 'instagram',
-            'variables' => ['kata_kunci' => 'Seragam SD'],
-            'caption_prompt' => 'Jual {kata_kunci}',
-            'filename_prompt' => 'promo-{kata_kunci}-{index}',
-            'image_mode' => 'option_a',
-            'use_ai_text' => false,
-            'use_ai_image' => false,
+            'images' => [$zip1, $zip2],
         ])->assertOk()
-            ->assertJsonPath('media_asset_id', $asset1->id);
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('from_zip', true)
+            ->assertJsonPath('count', 5)
+            ->assertJsonCount(5, 'items');
 
-        $this->postJson('/api/bulk-posts/publish-item', [
-            'asset_id' => $assetId,
-            'generated_file' => $storedFile,
-            'media_asset_id' => $asset1->id,
-            'filename' => $genRes->json('filename'),
-            'caption' => $genRes->json('caption'),
-            'account_id' => 'acc-ig-1',
-            'platform' => 'instagram',
-            'scheduled_at' => '2026-12-08T10:00:00+07:00',
-        ])->assertCreated()
-            ->assertJsonPath('media_asset_id', $asset1->id);
-
-        $this->assertSame($beforeCount, MediaAsset::query()->count());
-        $asset1->refresh();
-        $this->assertIsArray($asset1->usages);
-        $this->assertCount(1, $asset1->usages);
-    }
-
-    public function test_truncated_or_broken_ai_json_never_leaks_into_caption_and_fix_command_repairs_existing_records(): void
-    {
-        $brokenJsonPayload = "{\"title\": \"DISKON WA 0341-361789 GROSIR Seragam\nSekolah SD/MI terdekat Pilihan Gedangan Malang\",\n"
-            ."\"caption\": \"Butuh WA 0341-361789 GROSIR Seragam\nSekolah SD/MI terdekat terbaik wilayah Gedangan Malang? Hubungi WA/Telepon: 0341-361789.\n#grosirseragamsekolahsddigedanganmalang\n#GrosirSeragamSekolahMalang\",\n"
-            ."\"hashtags\": \"\n#grosirseragamsekolahsddigedanganmalang\n#GrosirSeragamSekolahMalang\",\n"
-            ."\"filename\": \"wa-0341-361789";
-
-        Storage::disk('local')->put('bulk_assets/11111111-1111-4111-8111-111111111111/test.png', 'img');
-
-        Http::fake([
-            'https://api.cloudflare.com/client/v4/accounts/cf-acc/ai/run/*' => Http::response([
-                'success' => true,
-                'result' => [
-                    'response' => $brokenJsonPayload,
-                ],
-            ], 200),
-            'https://api.tebar.app/v1/profiles' => Http::response([
-                'data' => [['id' => 'prof-1', 'name' => 'Utama']],
-            ], 200),
-            'https://api.tebar.app/v1/accounts*' => Http::response(['data' => []], 200),
-            'https://api.tebar.app/v1/posts*' => function ($req) use ($brokenJsonPayload) {
-                if ($req->method() === 'GET') {
-                    return Http::response([
-                        'data' => [[
-                            'id' => 'post-broken-json',
-                            'profile_id' => 'prof-1',
-                            'content' => "SD/MI terdekat Pilihan Gedangan Malang\n\n".$brokenJsonPayload,
-                            'status' => 'scheduled',
-                            'scheduled_at' => '2026-12-08T10:00:00+07:00',
-                            'targets' => [[
-                                'id' => 'tgt-1',
-                                'account_id' => 'acc-1',
-                                'platform' => 'instagram',
-                                'status' => 'pending',
-                            ]],
-                        ]],
-                        'next_cursor' => null,
-                    ], 200);
-                }
-
-                return Http::response(['data' => ['id' => 'post-broken-json']], 200);
-            },
-        ]);
-
-        // 1. generateItem with broken/truncated AI JSON extracts clean caption (zero JSON leaked) & sets max_tokens >= 1000
-        $res = $this->postJson('/api/bulk-posts/generate-item', [
-            'asset_id' => '11111111-1111-4111-8111-111111111111',
-            'manual_file' => 'test.png',
-            'index' => 1,
-            'platform' => 'instagram',
-            'variables' => ['kata_kunci' => 'Seragam SD'],
-            'caption_prompt' => 'Jual {kata_kunci}',
-            'filename_prompt' => 'wa-0341-361789-{kata_kunci}',
-            'image_mode' => 'option_a',
-            'use_ai_text' => true,
-            'use_ai_image' => false,
-            'ai_override' => [
-                'provider' => 'cloudflare',
-                'cloudflare_account_id' => 'cf-acc',
-                'cloudflare_api_token' => 'cf-tok',
-            ],
-        ])->assertOk();
-
-        $caption = (string) $res->json('caption');
-        $this->assertStringNotContainsString('{"title"', $caption);
-        $this->assertStringNotContainsString('"caption":', $caption);
-        $this->assertStringContainsString('Butuh WA 0341-361789 GROSIR Seragam', $caption);
-        Http::assertSent(fn ($req) => str_contains($req->url(), 'api.cloudflare.com') && ($req['max_tokens'] ?? 0) >= 1000);
-
-        // 2. Existing broken LocalDraft and scheduled Tebar post are repaired by tebar:fix-json-captions
-        config(['services.tebar.api_key' => 'tb_live_fix_key']);
-        $draft = LocalDraft::query()->create([
-            'kind' => 'bulk',
-            'profile_id' => 'prof-1',
-            'title' => 'Draft Broken JSON',
-            'items_count' => 1,
-            'payload' => [
-                'batch_items' => [[
-                    'uid' => 'item-1',
-                    'account' => ['platform' => 'instagram'],
-                    'caption' => "SD/MI terdekat Pilihan Gedangan Malang\n\n".$brokenJsonPayload,
-                ]],
-            ],
-        ]);
-
-        $this->artisan('tebar:fix-json-captions')
-            ->assertExitCode(0);
-
-        $draft->refresh();
-        $fixedDraftCaption = (string) ($draft->payload['batch_items'][0]['caption'] ?? '');
-        $this->assertStringNotContainsString('{"title"', $fixedDraftCaption);
-        $this->assertStringNotContainsString('"filename"', $fixedDraftCaption);
-        $this->assertStringContainsString('Butuh WA 0341-361789 GROSIR Seragam', $fixedDraftCaption);
-
-        Http::assertSent(fn ($req) => $req->method() === 'PATCH'
-            && str_ends_with($req->url(), '/v1/posts/post-broken-json')
-            && ! str_contains((string) ($req['content'] ?? ''), '{"title"')
-            && str_contains((string) ($req['content'] ?? ''), 'Butuh WA 0341-361789 GROSIR Seragam'));
+        @unlink($zip1->getPathname());
+        @unlink($zip2->getPathname());
     }
 }

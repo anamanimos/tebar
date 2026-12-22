@@ -11,7 +11,6 @@ use Throwable;
 class LocalDraft extends Model
 {
     protected $fillable = [
-        'user_id',
         'kind',
         'profile_id',
         'title',
@@ -44,54 +43,6 @@ class LocalDraft extends Model
                 ->orWhere('profile_id', '')
                 ->orWhereNull('profile_id');
         });
-    }
-
-    public function scopeAccessibleBy(Builder $query, ?User $user, string $profileId = ''): Builder
-    {
-        if (! $user || $user->isAdmin()) {
-            return $this->scopeForWorkspace($query, $profileId);
-        }
-
-        if ($profileId !== '' && $user->canAccessWorkspaceId($profileId)) {
-            return $query->where(function (Builder $sub) use ($user, $profileId) {
-                $sub->where('profile_id', $profileId)
-                    ->orWhere(function (Builder $personal) use ($user) {
-                        $personal->where('user_id', $user->id)
-                            ->where(fn (Builder $emptyWs) => $emptyWs->whereNull('profile_id')->orWhere('profile_id', ''));
-                    });
-            });
-        }
-
-        return $query->where('user_id', $user->id);
-    }
-
-    public function belongsToWorkspace(?string $activeProfileId): bool
-    {
-        $active = trim((string) ($activeProfileId ?? ''));
-        $draftWs = trim((string) ($this->profile_id ?? ''));
-        if ($active === '' || $draftWs === '') {
-            return true;
-        }
-
-        return $draftWs === $active;
-    }
-
-    public function canBeAccessedBy(?User $user, ?string $activeProfileId = null): bool
-    {
-        if ($activeProfileId !== null && ! $this->belongsToWorkspace($activeProfileId)) {
-            return false;
-        }
-        if (! $user || $user->isAdmin()) {
-            return true;
-        }
-        if ((int) $this->user_id === (int) $user->id) {
-            return true;
-        }
-        if ($this->profile_id !== null && $this->profile_id !== '' && $user->canAccessWorkspaceId((string) $this->profile_id)) {
-            return true;
-        }
-
-        return false;
     }
 
     public function toSummaryArray(bool $includePayload = false): array

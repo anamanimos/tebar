@@ -10,417 +10,48 @@ use RuntimeException;
 class BulkAiService
 {
     /**
-     * Catalog of supported AI providers and presets for Settings & Bulk Generator.
-     *
-     * @var array<string, array{
-     *   key: string,
-     *   label: string,
-     *   badge: string,
-     *   driver: string,
-     *   default_base_url: string,
-     *   default_text_model: string,
-     *   default_image_model: string,
-     *   image_endpoint: string,
-     *   requires_api_key: bool,
-     *   text_suggestions: array<int, string>,
-     *   image_suggestions: array<int, string>,
-     *   description: string
-     * }>
-     */
-    public const PROVIDER_CATALOG = [
-        'openai' => [
-            'key' => 'openai',
-            'label' => 'OpenAI Standard',
-            'badge' => 'Populer',
-            'driver' => 'openai_compatible',
-            'default_base_url' => 'https://api.openai.com/v1',
-            'default_text_model' => 'gpt-4o-mini',
-            'default_image_model' => 'gpt-image-1',
-            'image_endpoint' => 'auto',
-            'requires_api_key' => true,
-            'text_suggestions' => ['gpt-4o-mini', 'gpt-4.1-mini', 'gpt-4.1', 'gpt-4o', 'o4-mini'],
-            'image_suggestions' => ['gpt-image-1', 'dall-e-3', 'dall-e-2'],
-            'description' => 'Endpoint resmi OpenAI (GPT-4o / GPT Image 1 / DALL-E 3).',
-        ],
-        'cloudflare' => [
-            'key' => 'cloudflare',
-            'label' => 'Cloudflare Workers AI',
-            'badge' => 'Edge AI',
-            'driver' => 'cloudflare',
-            'default_base_url' => 'https://api.cloudflare.com/client/v4',
-            'default_text_model' => '@cf/meta/llama-3.3-70b-instruct-fp8-fast',
-            'default_image_model' => '@cf/black-forest-labs/flux-2-klein-9b',
-            'image_endpoint' => 'cloudflare',
-            'requires_api_key' => true,
-            'text_suggestions' => [
-                '@cf/meta/llama-3.3-70b-instruct-fp8-fast',
-                '@cf/meta/llama-3.1-8b-instruct-fast',
-                '@cf/qwen/qwen2.5-72b-instruct',
-                '@cf/google/gemma-3-12b-it',
-                '@cf/deepseek-ai/deepseek-r1-distill-qwen-32b',
-            ],
-            'image_suggestions' => [
-                '@cf/black-forest-labs/flux-2-klein-9b',
-                '@cf/black-forest-labs/flux-2-klein-4b',
-                '@cf/black-forest-labs/flux-2-dev',
-                '@cf/black-forest-labs/flux-1-schnell',
-                '@cf/bytedance/stable-diffusion-xl-lightning',
-                '@cf/runwayml/stable-diffusion-v1-5-img2img',
-            ],
-            'description' => 'Model Llama, Qwen, DeepSeek & FLUX langsung di akun Cloudflare.',
-        ],
-        'gemini' => [
-            'key' => 'gemini',
-            'label' => 'Google Gemini',
-            'badge' => 'Google',
-            'driver' => 'openai_compatible',
-            'default_base_url' => 'https://generativelanguage.googleapis.com/v1beta/openai',
-            'default_text_model' => 'gemini-2.5-flash',
-            'default_image_model' => 'imagen-3.0-generate-002',
-            'image_endpoint' => 'generations',
-            'requires_api_key' => true,
-            'text_suggestions' => ['gemini-2.5-flash', 'gemini-2.5-pro', 'gemini-2.0-flash', 'gemini-2.0-flash-lite'],
-            'image_suggestions' => ['imagen-3.0-generate-002', 'gemini-2.5-flash-image', 'gemini-2.0-flash-exp-image-generation'],
-            'description' => 'Google AI Studio via OpenAI compatibility endpoint.',
-        ],
-        'openrouter' => [
-            'key' => 'openrouter',
-            'label' => 'OpenRouter',
-            'badge' => 'Multi-Model',
-            'driver' => 'openai_compatible',
-            'default_base_url' => 'https://openrouter.ai/api/v1',
-            'default_text_model' => 'openai/gpt-4o-mini',
-            'default_image_model' => 'openai/gpt-image-1',
-            'image_endpoint' => 'generations',
-            'requires_api_key' => true,
-            'text_suggestions' => [
-                'openai/gpt-4o-mini',
-                'anthropic/claude-3.5-sonnet',
-                'google/gemini-2.5-flash',
-                'meta-llama/llama-3.3-70b-instruct',
-                'deepseek/deepseek-chat',
-            ],
-            'image_suggestions' => ['openai/gpt-image-1', 'black-forest-labs/flux.1-schnell', 'google/gemini-2.5-flash-image-preview'],
-            'description' => 'Satu API key untuk ratusan model Claude, GPT, Gemini, DeepSeek & FLUX.',
-        ],
-        'together' => [
-            'key' => 'together',
-            'label' => 'Together AI',
-            'badge' => 'FLUX / LLM',
-            'driver' => 'openai_compatible',
-            'default_base_url' => 'https://api.together.xyz/v1',
-            'default_text_model' => 'meta-llama/Llama-3.3-70B-Instruct-Turbo',
-            'default_image_model' => 'black-forest-labs/FLUX.1-schnell',
-            'image_endpoint' => 'generations',
-            'requires_api_key' => true,
-            'text_suggestions' => ['meta-llama/Llama-3.3-70B-Instruct-Turbo', 'Qwen/Qwen2.5-72B-Instruct-Turbo', 'deepseek-ai/DeepSeek-V3'],
-            'image_suggestions' => ['black-forest-labs/FLUX.1-schnell', 'black-forest-labs/FLUX.1-dev', 'black-forest-labs/FLUX.1-kontext-pro'],
-            'description' => 'Hosting cepat untuk Llama 3.3, Qwen 2.5, dan FLUX image models.',
-        ],
-        'groq' => [
-            'key' => 'groq',
-            'label' => 'Groq Cloud',
-            'badge' => 'Ultra Cepat',
-            'driver' => 'openai_compatible',
-            'default_base_url' => 'https://api.groq.com/openai/v1',
-            'default_text_model' => 'llama-3.3-70b-versatile',
-            'default_image_model' => '',
-            'image_endpoint' => 'generations',
-            'requires_api_key' => true,
-            'text_suggestions' => ['llama-3.3-70b-versatile', 'llama-3.1-8b-instant', 'qwen/qwen3-32b', 'openai/gpt-oss-120b'],
-            'image_suggestions' => [],
-            'description' => 'Inferensi teks LPU super cepat untuk generate caption & artikel massal.',
-        ],
-        'deepseek' => [
-            'key' => 'deepseek',
-            'label' => 'DeepSeek',
-            'badge' => 'Hemat Biaya',
-            'driver' => 'openai_compatible',
-            'default_base_url' => 'https://api.deepseek.com/v1',
-            'default_text_model' => 'deepseek-chat',
-            'default_image_model' => '',
-            'image_endpoint' => 'generations',
-            'requires_api_key' => true,
-            'text_suggestions' => ['deepseek-chat', 'deepseek-reasoner'],
-            'image_suggestions' => [],
-            'description' => 'API resmi DeepSeek V3 / R1 yang sangat ekonomis untuk teks.',
-        ],
-        'xai' => [
-            'key' => 'xai',
-            'label' => 'xAI Grok',
-            'badge' => 'Grok',
-            'driver' => 'openai_compatible',
-            'default_base_url' => 'https://api.x.ai/v1',
-            'default_text_model' => 'grok-3-mini',
-            'default_image_model' => 'grok-2-image',
-            'image_endpoint' => 'generations',
-            'requires_api_key' => true,
-            'text_suggestions' => ['grok-3-mini', 'grok-3', 'grok-3-fast'],
-            'image_suggestions' => ['grok-2-image'],
-            'description' => 'Model Grok 3 (teks) dan Grok 2 Image dari xAI.',
-        ],
-        'mistral' => [
-            'key' => 'mistral',
-            'label' => 'Mistral AI',
-            'badge' => 'Eropa',
-            'driver' => 'openai_compatible',
-            'default_base_url' => 'https://api.mistral.ai/v1',
-            'default_text_model' => 'mistral-small-latest',
-            'default_image_model' => '',
-            'image_endpoint' => 'generations',
-            'requires_api_key' => true,
-            'text_suggestions' => ['mistral-small-latest', 'mistral-large-latest', 'ministral-8b-latest'],
-            'image_suggestions' => [],
-            'description' => 'API resmi Mistral untuk copywriting multibahasa.',
-        ],
-        'fireworks' => [
-            'key' => 'fireworks',
-            'label' => 'Fireworks AI',
-            'badge' => 'Teks + FLUX',
-            'driver' => 'openai_compatible',
-            'default_base_url' => 'https://api.fireworks.ai/inference/v1',
-            'default_text_model' => 'accounts/fireworks/models/llama-v3p3-70b-instruct',
-            'default_image_model' => 'accounts/fireworks/models/flux-1-dev-fp8',
-            'image_endpoint' => 'generations',
-            'requires_api_key' => true,
-            'text_suggestions' => ['accounts/fireworks/models/llama-v3p3-70b-instruct', 'accounts/fireworks/models/deepseek-v3'],
-            'image_suggestions' => ['accounts/fireworks/models/flux-1-dev-fp8', 'accounts/fireworks/models/flux-1-schnell-fp8'],
-            'description' => 'Serverless Llama, DeepSeek & FLUX berkecepatan tinggi.',
-        ],
-        'deepinfra' => [
-            'key' => 'deepinfra',
-            'label' => 'DeepInfra',
-            'badge' => 'Teks + Gambar',
-            'driver' => 'openai_compatible',
-            'default_base_url' => 'https://api.deepinfra.com/v1/openai',
-            'default_text_model' => 'meta-llama/Llama-3.3-70B-Instruct-Turbo',
-            'default_image_model' => 'black-forest-labs/FLUX-1-dev',
-            'image_endpoint' => 'generations',
-            'requires_api_key' => true,
-            'text_suggestions' => ['meta-llama/Llama-3.3-70B-Instruct-Turbo', 'Qwen/Qwen2.5-72B-Instruct'],
-            'image_suggestions' => ['black-forest-labs/FLUX-1-dev', 'black-forest-labs/FLUX-1-schnell'],
-            'description' => 'Endpoint OpenAI-compatible DeepInfra untuk LLM dan FLUX.',
-        ],
-        'siliconflow' => [
-            'key' => 'siliconflow',
-            'label' => 'SiliconFlow',
-            'badge' => 'Qwen / Kolors',
-            'driver' => 'openai_compatible',
-            'default_base_url' => 'https://api.siliconflow.cn/v1',
-            'default_text_model' => 'Qwen/Qwen2.5-72B-Instruct',
-            'default_image_model' => 'black-forest-labs/FLUX.1-dev',
-            'image_endpoint' => 'generations',
-            'requires_api_key' => true,
-            'text_suggestions' => ['Qwen/Qwen2.5-72B-Instruct', 'deepseek-ai/DeepSeek-V3'],
-            'image_suggestions' => ['black-forest-labs/FLUX.1-dev', 'Kwai-Kolors/Kolors'],
-            'description' => 'Provider Qwen, DeepSeek & FLUX/Kolors API.',
-        ],
-        'pollinations' => [
-            'key' => 'pollinations',
-            'label' => 'Pollinations AI',
-            'badge' => 'OpenAI Proxy',
-            'driver' => 'openai_compatible',
-            'default_base_url' => 'https://text.pollinations.ai/openai',
-            'default_text_model' => 'openai',
-            'default_image_model' => 'flux',
-            'image_endpoint' => 'generations',
-            'requires_api_key' => false,
-            'text_suggestions' => ['openai', 'mistral', 'searchgpt'],
-            'image_suggestions' => ['flux', 'turbo'],
-            'description' => 'Endpoint gratis/eksperimental tanpa API key wajib.',
-        ],
-        'custom' => [
-            'key' => 'custom',
-            'label' => 'Custom Provider',
-            'badge' => 'Bebas / Lokal',
-            'driver' => 'openai_compatible',
-            'default_base_url' => 'http://localhost:11434/v1',
-            'default_text_model' => 'llama3.2',
-            'default_image_model' => 'flux',
-            'image_endpoint' => 'auto',
-            'requires_api_key' => false,
-            'text_suggestions' => ['llama3.2', 'qwen2.5:14b', 'gpt-4o-mini'],
-            'image_suggestions' => ['gpt-image-1', 'dall-e-3', 'flux'],
-            'description' => 'Ollama, LM Studio, LiteLLM, vLLM, LocalAI, atau reverse proxy OpenAI-compatible apa pun.',
-        ],
-    ];
-
-    /**
-     * Load user-defined dynamic custom AI providers from settings (`ai.custom_providers`).
-     *
-     * @return array<string, array{
-     *   key: string,
-     *   label: string,
-     *   badge: string,
-     *   driver: string,
-     *   default_base_url: string,
-     *   default_text_model: string,
-     *   default_image_model: string,
-     *   image_endpoint: string,
-     *   requires_api_key: bool,
-     *   is_custom: bool,
-     *   text_suggestions: array<int, string>,
-     *   image_suggestions: array<int, string>,
-     *   description: string
-     * }>
-     */
-    public function getCustomProviders(?int $settingsUserId = null): array
-    {
-        $uid = $settingsUserId ?? app(WorkspaceContextResolver::class)->effectiveSettingsUserId();
-        $raw = Setting::getValue('ai.custom_providers', '[]', $uid);
-        $decoded = json_decode((string) $raw, true);
-        if (! is_array($decoded)) {
-            return [];
-        }
-
-        $out = [];
-        foreach ($decoded as $item) {
-            if (! is_array($item)) {
-                continue;
-            }
-            $id = trim((string) ($item['id'] ?? $item['key'] ?? ''));
-            $name = trim((string) ($item['name'] ?? $item['label'] ?? ''));
-            if ($id === '' || $name === '' || array_key_exists($id, self::PROVIDER_CATALOG)) {
-                continue;
-            }
-            $out[$id] = [
-                'key' => $id,
-                'label' => $name,
-                'badge' => 'Custom',
-                'driver' => 'openai_compatible',
-                'default_base_url' => rtrim(trim((string) ($item['base_url'] ?? 'http://localhost:11434/v1')), '/'),
-                'default_text_model' => trim((string) ($item['text_model'] ?? '')),
-                'default_image_model' => trim((string) ($item['image_model'] ?? '')),
-                'image_endpoint' => trim((string) ($item['image_endpoint'] ?? 'auto')) ?: 'auto',
-                'requires_api_key' => false,
-                'is_custom' => true,
-                'text_suggestions' => [],
-                'image_suggestions' => [],
-                'description' => 'Custom Provider: '.rtrim(trim((string) ($item['base_url'] ?? '')), '/'),
-            ];
-        }
-
-        return $out;
-    }
-
-    /**
-     * Merged catalog of built-in providers and user's dynamic custom providers.
-     *
-     * @return array<string, array<string, mixed>>
-     */
-    public function fullCatalog(?int $settingsUserId = null): array
-    {
-        return array_merge(self::PROVIDER_CATALOG, $this->getCustomProviders($settingsUserId));
-    }
-
-    public static function providerLabel(string $provider, ?int $settingsUserId = null): string
-    {
-        if (isset(self::PROVIDER_CATALOG[$provider]['label'])) {
-            return self::PROVIDER_CATALOG[$provider]['label'];
-        }
-
-        $custom = app(self::class)->getCustomProviders($settingsUserId);
-
-        return $custom[$provider]['label'] ?? ucfirst($provider);
-    }
-
-    /**
-     * Resolve effective AI provider credentials from request/session override, per-provider DB settings, or config.
+     * Resolve effective AI provider credentials from request/session override or config.
      *
      * @param  array<string, mixed>  $override
      * @return array<string, mixed>
      */
-    public function resolveConfig(array $override = [], ?int $settingsUserId = null): array
+    public function resolveConfig(array $override = []): array
     {
-        $uid = $settingsUserId ?? app(WorkspaceContextResolver::class)->effectiveSettingsUserId();
-        $catalog = $this->fullCatalog($uid);
-
-        $keys = [
+        $stored = Setting::getMany([
             'ai.provider',
             'ai.openai.base_url',
             'ai.openai.api_key',
             'ai.openai.text_model',
             'ai.openai.image_model',
-            'ai.openai.image_endpoint',
             'ai.cloudflare.account_id',
             'ai.cloudflare.api_token',
             'ai.cloudflare.text_model',
             'ai.cloudflare.image_model',
-        ];
-
-        foreach (array_keys($catalog) as $pKey) {
-            if ($pKey === 'cloudflare' || $pKey === 'openai') {
-                continue;
-            }
-            $keys[] = "ai.preset.{$pKey}.base_url";
-            $keys[] = "ai.preset.{$pKey}.api_key";
-            $keys[] = "ai.preset.{$pKey}.text_model";
-            $keys[] = "ai.preset.{$pKey}.image_model";
-            $keys[] = "ai.preset.{$pKey}.image_endpoint";
-        }
-
-        $stored = Setting::getMany($keys, $uid);
+        ]);
 
         $provider = trim((string) ($override['provider'] ?? ($stored['ai.provider'] ?? config('services.ai.default_provider', 'openai'))));
-        if (! array_key_exists($provider, $catalog)) {
+        if (! in_array($provider, ['openai', 'cloudflare'], true)) {
             $provider = 'openai';
         }
 
         $openai = [
-            'provider' => 'openai',
-            'label' => self::PROVIDER_CATALOG['openai']['label'],
             'base_url' => rtrim(trim((string) ($override['openai_base_url'] ?? ($stored['ai.openai.base_url'] ?? config('services.ai.openai.base_url', 'https://api.openai.com/v1')))), '/'),
             'api_key' => trim((string) ($override['openai_api_key'] ?? ($stored['ai.openai.api_key'] ?? config('services.ai.openai.api_key', '')))),
             'text_model' => trim((string) ($override['openai_text_model'] ?? ($stored['ai.openai.text_model'] ?? config('services.ai.openai.text_model', 'gpt-4o-mini')))),
             'image_model' => trim((string) ($override['openai_image_model'] ?? ($stored['ai.openai.image_model'] ?? config('services.ai.openai.image_model', 'gpt-image-1')))),
-            'image_endpoint' => trim((string) ($override['image_endpoint'] ?? ($stored['ai.openai.image_endpoint'] ?? 'auto'))),
-            'requires_api_key' => true,
-            'is_custom' => false,
         ];
 
         $cloudflare = [
-            'provider' => 'cloudflare',
-            'label' => self::PROVIDER_CATALOG['cloudflare']['label'],
             'account_id' => trim((string) ($override['cloudflare_account_id'] ?? ($stored['ai.cloudflare.account_id'] ?? config('services.ai.cloudflare.account_id', '')))),
             'api_token' => trim((string) ($override['cloudflare_api_token'] ?? ($stored['ai.cloudflare.api_token'] ?? config('services.ai.cloudflare.api_token', '')))),
             'text_model' => ltrim(trim((string) ($override['cloudflare_text_model'] ?? ($stored['ai.cloudflare.text_model'] ?? config('services.ai.cloudflare.text_model', '@cf/meta/llama-3.3-70b-instruct-fp8-fast')))), '/'),
             'image_model' => ltrim(trim((string) ($override['cloudflare_image_model'] ?? ($stored['ai.cloudflare.image_model'] ?? config('services.ai.cloudflare.image_model', '@cf/runwayml/stable-diffusion-v1-5-img2img')))), '/'),
-            'is_custom' => false,
         ];
-
-        $presets = [];
-        foreach ($catalog as $pKey => $meta) {
-            if ($pKey === 'openai') {
-                $presets[$pKey] = $openai;
-                continue;
-            }
-            if ($pKey === 'cloudflare') {
-                $presets[$pKey] = $cloudflare;
-                continue;
-            }
-
-            $baseKey = "ai.preset.{$pKey}";
-            $isSelected = $provider === $pKey;
-            $presets[$pKey] = [
-                'provider' => $pKey,
-                'label' => $meta['label'],
-                'base_url' => rtrim(trim((string) (($isSelected ? ($override['base_url'] ?? $override['openai_base_url'] ?? null) : null) ?? ($stored["{$baseKey}.base_url"] ?? $meta['default_base_url']))), '/'),
-                'api_key' => trim((string) (($isSelected ? ($override['api_key'] ?? $override['openai_api_key'] ?? null) : null) ?? ($stored["{$baseKey}.api_key"] ?? ''))),
-                'text_model' => trim((string) (($isSelected ? ($override['text_model'] ?? $override['openai_text_model'] ?? null) : null) ?? ($stored["{$baseKey}.text_model"] ?? $meta['default_text_model']))),
-                'image_model' => trim((string) (($isSelected ? ($override['image_model'] ?? $override['openai_image_model'] ?? null) : null) ?? ($stored["{$baseKey}.image_model"] ?? $meta['default_image_model']))),
-                'image_endpoint' => trim((string) (($isSelected ? ($override['image_endpoint'] ?? null) : null) ?? ($stored["{$baseKey}.image_endpoint"] ?? $meta['image_endpoint']))),
-                'requires_api_key' => (bool) ($meta['requires_api_key'] ?? false),
-                'is_custom' => ! empty($meta['is_custom']),
-            ];
-        }
 
         return [
             'provider' => $provider,
             'openai' => $openai,
             'cloudflare' => $cloudflare,
-            'presets' => $presets,
-            'catalog' => $catalog,
-            'active' => $presets[$provider] ?? $openai,
         ];
     }
 
@@ -543,10 +174,9 @@ class BulkAiService
             .'INSTRUKSI FORMAT NAMA FILE (PROMPT TERBUKA):'."\n"
             .($spunFilenameRule !== '' ? $spunFilenameRule : 'Buat slug huruf kecil dengan kata kunci utama dan nomor urut');
 
-        $activeOpenAiCfg = $aiConfig['active'] ?? $aiConfig['openai'];
         $raw = $aiConfig['provider'] === 'cloudflare'
             ? $this->callCloudflareText($aiConfig['cloudflare'], $systemPrompt, $userPrompt)
-            : $this->callOpenAiText($activeOpenAiCfg, $systemPrompt, $userPrompt);
+            : $this->callOpenAiText($aiConfig['openai'], $systemPrompt, $userPrompt);
 
         $parsed = $this->extractJsonObject($raw);
         $title = $this->stringifyValue($parsed['title'] ?? $spunTitle);
@@ -554,19 +184,7 @@ class BulkAiService
             $title = str_replace(['<', '>'], '', $title);
         }
         $title = $this->trimToLength($title, $titleMaxLen);
-
-        $rawBodyVal = $parsed['caption'] ?? ($parsed['content'] ?? null);
-        if ($rawBodyVal !== null) {
-            $body = $this->stringifyValue($rawBodyVal, "\n\n");
-        } elseif ($parsed !== [] || $this->looksLikeLeakedJson($raw)) {
-            $body = $spunBody;
-        } else {
-            $body = $this->stringifyValue($raw, "\n\n");
-        }
-        if ($this->looksLikeLeakedJson($body)) {
-            $body = $this->cleanLeakedJsonCaption($body, $platformKey, $spunBody);
-        }
-
+        $body = $this->stringifyValue($parsed['caption'] ?? ($parsed !== [] ? '' : $raw), "\n\n");
         $tags = $this->limitHashtags($platformKey, $this->stringifyValue($parsed['hashtags'] ?? $spunTags, ' '));
         if ($this->isDirectFilenamePattern($filenamePrompt, $spunFilenameRule)) {
             $rawFilename = $spunFilenameRule;
@@ -575,7 +193,6 @@ class BulkAiService
         }
 
         $finalCaption = $this->composePlatformCaption($platformKey, $title, $body, $tags);
-        $finalCaption = $this->cleanLeakedJsonCaption($finalCaption, $platformKey, $spunBody);
 
         return [
             'title' => $title,
@@ -746,10 +363,9 @@ class BulkAiService
                 );
             }
 
-            $activeOpenAiCfg = $aiConfig['active'] ?? $aiConfig['openai'];
             $baseBytes = $aiConfig['provider'] === 'cloudflare'
                 ? $this->callCloudflareImage($aiConfig['cloudflare'], $referenceBytes, $fullPrompt, $mode)
-                : $this->callOpenAiImage($activeOpenAiCfg, $referenceBytes, $referenceFilename, $fullPrompt);
+                : $this->callOpenAiImageEdit($aiConfig['openai'], $referenceBytes, $referenceFilename, $fullPrompt);
         }
 
         if ($mode === 'option_b') {
@@ -852,290 +468,21 @@ class BulkAiService
     }
 
     /**
-     * Test text generation against the active AI provider and measure response time.
-     *
-     * @param  array<string, mixed>  $aiConfig
-     * @return array{ok: bool, provider: string, model: string, latency_ms: int, preview_text: string, message: string}
-     */
-    public function testTextGeneration(array $aiConfig, ?string $prompt = null): array
-    {
-        $started = microtime(true);
-        $provider = (string) ($aiConfig['provider'] ?? 'openai');
-        $active = $provider === 'cloudflare'
-            ? ($aiConfig['cloudflare'] ?? [])
-            : ($aiConfig['active'] ?? $aiConfig['openai'] ?? []);
-        $model = (string) ($active['text_model'] ?? '');
-        $testPrompt = trim((string) $prompt) ?: 'Balas singkat dalam 1 kalimat bahasa Indonesia: Koneksi AI Tebar aktif dan siap membuat caption.';
-
-        $raw = $provider === 'cloudflare'
-            ? $this->callCloudflareText($aiConfig['cloudflare'], 'Jawab singkat, jelas, maksimal 2 kalimat.', $testPrompt)
-            : $this->callOpenAiText($active, 'Jawab singkat, jelas, maksimal 2 kalimat.', $testPrompt);
-
-        $providerLabel = (string) ($active['label'] ?? self::providerLabel($provider));
-
-        $latency = (int) round((microtime(true) - $started) * 1000);
-        $cleanPreview = Str::limit(trim(strip_tags($raw)), 320);
-
-        return [
-            'ok' => true,
-            'provider' => $providerLabel,
-            'model' => $model,
-            'latency_ms' => $latency,
-            'preview_text' => $cleanPreview,
-            'message' => "Tes generate teks berhasil via {$providerLabel} ({$model}, {$latency} ms).",
-        ];
-    }
-
-    /**
-     * Test image generation against the active AI provider and return base64 PNG/JPEG data URL.
-     *
-     * @param  array<string, mixed>  $aiConfig
-     * @return array{ok: bool, provider: string, model: string, latency_ms: int, mime_type: string, image_data_url: string, message: string}
-     */
-    public function testImageGeneration(array $aiConfig, ?string $prompt = null): array
-    {
-        $started = microtime(true);
-        $provider = (string) ($aiConfig['provider'] ?? 'openai');
-        $active = $provider === 'cloudflare'
-            ? ($aiConfig['cloudflare'] ?? [])
-            : ($aiConfig['active'] ?? $aiConfig['openai'] ?? []);
-        $model = trim((string) ($active['image_model'] ?? ''));
-        $providerLabel = (string) ($active['label'] ?? self::providerLabel($provider));
-
-        if ($model === '') {
-            throw new RuntimeException("Model Gambar belum diisi untuk provider {$providerLabel}.");
-        }
-
-        $testPrompt = trim((string) $prompt) ?: 'Modern minimalist studio product photography of a coffee cup on warm oak table, soft morning sunlight, crisp high quality';
-        $sampleBytes = $this->buildSamplePngBytes();
-
-        $bytes = $provider === 'cloudflare'
-            ? $this->callCloudflareImage($aiConfig['cloudflare'], $sampleBytes, $testPrompt, 'option_b')
-            : $this->callOpenAiImage($active, $sampleBytes, 'test-sample.png', $testPrompt, true);
-
-        $latency = (int) round((microtime(true) - $started) * 1000);
-        $mime = str_starts_with($bytes, "\xFF\xD8\xFF")
-            ? 'image/jpeg'
-            : (str_starts_with($bytes, 'RIFF') ? 'image/webp' : 'image/png');
-
-        return [
-            'ok' => true,
-            'provider' => $providerLabel,
-            'model' => $model,
-            'latency_ms' => $latency,
-            'mime_type' => $mime,
-            'image_data_url' => 'data:'.$mime.';base64,'.base64_encode($bytes),
-            'message' => "Tes generate gambar berhasil via {$providerLabel} ({$model}, {$latency} ms).",
-        ];
-    }
-
-    /**
-     * Load live available models from the selected AI provider (OpenAI-compatible `/models` or Cloudflare AI models search).
-     *
-     * @param  array<string, mixed>  $aiConfig
-     * @return array{
-     *   ok: bool,
-     *   provider: string,
-     *   count: int,
-     *   text_models: array<int, string>,
-     *   image_models: array<int, string>,
-     *   all_models: array<int, string>,
-     *   message: string
-     * }
-     */
-    public function fetchRemoteModels(array $aiConfig): array
-    {
-        $provider = (string) ($aiConfig['provider'] ?? 'openai');
-        $active = $provider === 'cloudflare'
-            ? ($aiConfig['cloudflare'] ?? [])
-            : ($aiConfig['active'] ?? $aiConfig['openai'] ?? []);
-        $providerLabel = (string) ($active['label'] ?? self::providerLabel($provider));
-
-        if ($provider === 'cloudflare') {
-            $accountId = trim((string) ($active['account_id'] ?? ''));
-            $token = trim((string) ($active['api_token'] ?? ''));
-            if ($accountId === '' || $token === '') {
-                throw new RuntimeException('Cloudflare Account ID dan API Token wajib diisi untuk memuat daftar model.');
-            }
-
-            $res = Http::withHeaders([
-                'Authorization' => 'Bearer '.$token,
-            ])
-                ->timeout(30)
-                ->get("https://api.cloudflare.com/client/v4/accounts/{$accountId}/ai/models/search", [
-                    'per_page' => 100,
-                ]);
-
-            if (! $res->successful()) {
-                $err = $this->stringifyValue($res->json('errors.0.message') ?? $res->body());
-                throw new RuntimeException('Gagal memuat model Cloudflare: '.$err);
-            }
-
-            $items = is_array($res->json('result')) ? $res->json('result') : [];
-            $textModels = [];
-            $imageModels = [];
-            $allModels = [];
-
-            foreach ($items as $item) {
-                if (! is_array($item)) {
-                    continue;
-                }
-                $name = trim((string) ($item['name'] ?? ''));
-                if ($name === '') {
-                    continue;
-                }
-                $allModels[] = $name;
-                $taskName = strtolower((string) ($item['task']['name'] ?? ''));
-                if (str_contains($taskName, 'image')) {
-                    $imageModels[] = $name;
-                } elseif (str_contains($taskName, 'text') || str_contains($taskName, 'chat') || str_contains($taskName, 'translation')) {
-                    $textModels[] = $name;
-                }
-            }
-
-            $allModels = array_values(array_unique($allModels));
-            $textModels = array_values(array_unique($textModels !== [] ? $textModels : $allModels));
-            $imageModels = array_values(array_unique($imageModels !== [] ? $imageModels : $allModels));
-            sort($allModels);
-            sort($textModels);
-            sort($imageModels);
-
-            return [
-                'ok' => true,
-                'provider' => $providerLabel,
-                'count' => count($allModels),
-                'text_models' => $textModels,
-                'image_models' => $imageModels,
-                'all_models' => $allModels,
-                'message' => 'Berhasil memuat '.count($allModels)." model dari {$providerLabel}.",
-            ];
-        }
-
-        $baseUrl = rtrim(trim((string) ($active['base_url'] ?? '')), '/');
-        $apiKey = trim((string) ($active['api_key'] ?? ''));
-        $requiresKey = (bool) ($active['requires_api_key'] ?? false);
-
-        if ($baseUrl === '') {
-            throw new RuntimeException('Base URL endpoint wajib diisi untuk memuat model.');
-        }
-        if ($requiresKey && $apiKey === '') {
-            throw new RuntimeException("API Key {$providerLabel} wajib diisi sebelum memuat model.");
-        }
-
-        $headers = ['Accept' => 'application/json'];
-        if ($apiKey !== '') {
-            $headers['Authorization'] = 'Bearer '.$apiKey;
-        }
-
-        $res = Http::withHeaders($headers)
-            ->timeout(30)
-            ->get($baseUrl.'/models');
-
-        if (! $res->successful()) {
-            $err = $this->stringifyValue($res->json('error.message') ?? $res->body());
-            throw new RuntimeException("Gagal memuat model dari {$providerLabel}: ".$err);
-        }
-
-        $json = $res->json();
-        $rawList = is_array($json['data'] ?? null)
-            ? $json['data']
-            : (is_array($json['models'] ?? null)
-                ? $json['models']
-                : (is_array($json) && array_is_list($json) ? $json : []));
-
-        $allModels = [];
-        foreach ($rawList as $entry) {
-            if (is_string($entry) && trim($entry) !== '') {
-                $allModels[] = trim($entry);
-            } elseif (is_array($entry)) {
-                $id = trim((string) ($entry['id'] ?? $entry['name'] ?? $entry['model'] ?? ''));
-                if ($id !== '') {
-                    $allModels[] = $id;
-                }
-            }
-        }
-
-        $allModels = array_values(array_unique($allModels));
-        natcasesort($allModels);
-        $allModels = array_values($allModels);
-
-        $textModels = [];
-        $imageModels = [];
-
-        foreach ($allModels as $id) {
-            $lower = strtolower($id);
-            $isImage = (bool) preg_match('/(image|flux|dall-e|imagen|sdxl|stable-diffusion|img2img|inpaint|kolors|recraft|ideogram|midjourney|grok-2-image|aurora|seedream|kling|cogview|wanx)/i', $lower);
-            $isNonChat = (bool) preg_match('/(embed|embedding|whisper|tts|audio|moderation|rerank|bge-|e5-)/i', $lower);
-
-            if ($isImage) {
-                $imageModels[] = $id;
-            }
-            if (! $isNonChat && (! $isImage || str_contains($lower, 'gemini'))) {
-                $textModels[] = $id;
-            }
-        }
-
-        if ($textModels === []) {
-            $textModels = $allModels;
-        }
-
-        return [
-            'ok' => true,
-            'provider' => $providerLabel,
-            'count' => count($allModels),
-            'text_models' => array_values($textModels),
-            'image_models' => array_values($imageModels),
-            'all_models' => $allModels,
-            'message' => 'Berhasil memuat '.count($allModels)." model dari {$providerLabel}.",
-        ];
-    }
-
-    private function buildSamplePngBytes(): string
-    {
-        if (function_exists('imagecreatetruecolor')) {
-            $im = imagecreatetruecolor(256, 256);
-            $bg = imagecolorallocate($im, 241, 245, 249);
-            $accent = imagecolorallocate($im, 29, 78, 216);
-            imagefill($im, 0, 0, $bg);
-            imagefilledrectangle($im, 48, 48, 208, 208, $accent);
-            ob_start();
-            imagepng($im);
-            $bytes = (string) ob_get_clean();
-            imagedestroy($im);
-            if ($bytes !== '') {
-                return $bytes;
-            }
-        }
-
-        // Valid 1x1 PNG fallback when GD is unavailable
-        return (string) base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==');
-    }
-
-    /**
-     * @param  array<string, mixed>  $cfg
+     * @param  array<string, string>  $cfg
      */
     private function callOpenAiText(array $cfg, string $systemPrompt, string $userPrompt): string
     {
-        $requiresKey = (bool) ($cfg['requires_api_key'] ?? true);
-        $apiKey = trim((string) ($cfg['api_key'] ?? ''));
-        $baseUrl = rtrim(trim((string) ($cfg['base_url'] ?? '')), '/');
-
-        if ($baseUrl === '') {
-            throw new RuntimeException('Base URL AI provider belum diisi.');
-        }
-        if ($requiresKey && $apiKey === '') {
-            throw new RuntimeException('API Key '.($cfg['label'] ?? 'AI Provider').' belum diisi.');
+        if ($cfg['api_key'] === '') {
+            throw new RuntimeException('API Key OpenAI-compatible belum diisi.');
         }
 
-        $headers = ['Content-Type' => 'application/json'];
-        if ($apiKey !== '') {
-            $headers['Authorization'] = 'Bearer '.$apiKey;
-        }
-
-        $res = Http::withHeaders($headers)
+        $res = Http::withHeaders([
+            'Authorization' => 'Bearer '.$cfg['api_key'],
+            'Content-Type' => 'application/json',
+        ])
             ->timeout(45)
-            ->post($baseUrl.'/chat/completions', [
-                'model' => ($cfg['text_model'] ?? '') ?: 'gpt-4o-mini',
+            ->post($cfg['base_url'].'/chat/completions', [
+                'model' => $cfg['text_model'] ?: 'gpt-4o-mini',
                 'messages' => [
                     ['role' => 'system', 'content' => $systemPrompt],
                     ['role' => 'user', 'content' => $userPrompt],
@@ -1145,7 +492,7 @@ class BulkAiService
 
         if (! $res->successful()) {
             $err = $this->stringifyValue($res->json('error.message') ?? $res->body());
-            throw new RuntimeException('Error AI Text ('.($cfg['label'] ?? 'OpenAI').'): '.$err);
+            throw new RuntimeException('Error AI Text (OpenAI): '.$err);
         }
 
         $content = $res->json('choices.0.message.content');
@@ -1154,80 +501,39 @@ class BulkAiService
     }
 
     /**
-     * Generate or edit image via OpenAI-compatible `/images/edits` or `/images/generations`.
-     *
-     * @param  array<string, mixed>  $cfg
+     * @param  array<string, string>  $cfg
      */
-    private function callOpenAiImage(array $cfg, string $referenceBytes, string $referenceFilename, string $prompt, bool $preferGenerations = false): string
+    private function callOpenAiImageEdit(array $cfg, string $referenceBytes, string $referenceFilename, string $prompt): string
     {
-        $requiresKey = (bool) ($cfg['requires_api_key'] ?? true);
-        $apiKey = trim((string) ($cfg['api_key'] ?? ''));
-        $baseUrl = rtrim(trim((string) ($cfg['base_url'] ?? '')), '/');
-        $model = trim((string) ($cfg['image_model'] ?? '')) ?: 'gpt-image-1';
-        $endpointMode = strtolower(trim((string) ($cfg['image_endpoint'] ?? 'auto')));
-
-        if ($baseUrl === '') {
-            throw new RuntimeException('Base URL AI provider belum diisi.');
-        }
-        if ($requiresKey && $apiKey === '') {
-            throw new RuntimeException('API Key '.($cfg['label'] ?? 'AI Provider').' belum diisi.');
+        if ($cfg['api_key'] === '') {
+            throw new RuntimeException('API Key OpenAI-compatible belum diisi.');
         }
 
-        $headers = $apiKey !== '' ? ['Authorization' => 'Bearer '.$apiKey] : [];
-
-        $shouldUseGenerations = $endpointMode === 'generations'
-            || ($endpointMode === 'auto' && ($preferGenerations || str_contains(strtolower($model), 'dall-e-3') || str_contains(strtolower($model), 'flux')));
-
-        if (! $shouldUseGenerations && $referenceBytes !== '') {
-            $editRes = Http::withHeaders($headers)
-                ->timeout(90)
-                ->attach('image', $referenceBytes, $referenceFilename ?: 'reference.png')
-                ->post($baseUrl.'/images/edits', [
-                    'model' => $model,
-                    'prompt' => $prompt,
-                    'n' => 1,
-                ]);
-
-            if ($editRes->successful()) {
-                return $this->extractImageBytesFromOpenAiResponse($editRes);
-            }
-
-            if ($endpointMode === 'edits' || ! in_array($editRes->status(), [400, 404, 405, 415, 422], true)) {
-                $err = $this->stringifyValue($editRes->json('error.message') ?? $editRes->body());
-                throw new RuntimeException('Error AI Image ('.($cfg['label'] ?? 'OpenAI').'): '.$err);
-            }
-        }
-
-        $genRes = Http::withHeaders(array_merge($headers, ['Content-Type' => 'application/json']))
+        $res = Http::withHeaders([
+            'Authorization' => 'Bearer '.$cfg['api_key'],
+        ])
             ->timeout(90)
-            ->post($baseUrl.'/images/generations', [
-                'model' => $model,
+            ->attach('image', $referenceBytes, $referenceFilename ?: 'reference.png')
+            ->post($cfg['base_url'].'/images/edits', [
+                'model' => $cfg['image_model'] ?: 'gpt-image-1',
                 'prompt' => $prompt,
                 'n' => 1,
             ]);
 
-        if (! $genRes->successful()) {
-            $err = $this->stringifyValue($genRes->json('error.message') ?? $genRes->body());
-            throw new RuntimeException('Error AI Image ('.($cfg['label'] ?? 'OpenAI').'): '.$err);
+        if (! $res->successful()) {
+            $err = $this->stringifyValue($res->json('error.message') ?? $res->body());
+            throw new RuntimeException('Error AI Image (OpenAI): '.$err);
         }
 
-        return $this->extractImageBytesFromOpenAiResponse($genRes);
-    }
-
-    private function extractImageBytesFromOpenAiResponse(\Illuminate\Http\Client\Response $res): string
-    {
-        $b64 = $res->json('data.0.b64_json') ?? $res->json('data.0.image_base64') ?? $res->json('b64_json');
+        $b64 = $res->json('data.0.b64_json');
         if (is_string($b64) && $b64 !== '') {
-            if (str_contains($b64, ',')) {
-                $b64 = (string) preg_replace('#^data:image/[^;]+;base64,#i', '', $b64);
-            }
             $decoded = base64_decode($b64, true);
             if ($decoded !== false) {
                 return $decoded;
             }
         }
 
-        $url = $res->json('data.0.url') ?? $res->json('url');
+        $url = $res->json('data.0.url');
         if (is_string($url) && $url !== '') {
             $dl = Http::timeout(45)->get($url);
             if ($dl->successful()) {
@@ -1235,7 +541,7 @@ class BulkAiService
             }
         }
 
-        throw new RuntimeException('Respon gambar dari provider AI tidak berisi data/URL gambar.');
+        throw new RuntimeException('Respon gambar dari provider OpenAI tidak berisi data/URL gambar.');
     }
 
     /**
@@ -1259,7 +565,6 @@ class BulkAiService
         ])
             ->timeout(45)
             ->post($endpoint, [
-                'max_tokens' => 1400,
                 'messages' => [
                     ['role' => 'system', 'content' => $systemPrompt],
                     ['role' => 'user', 'content' => $userPrompt],
@@ -1460,170 +765,19 @@ class BulkAiService
         return '';
     }
 
-    public function looksLikeLeakedJson(string $text): bool
-    {
-        return (bool) preg_match('/\{\s*"(?:title|caption|content|hashtags|filename)"\s*:/i', $text);
-    }
-
     /**
-     * Clean any caption that accidentally received raw/truncated AI JSON payloads.
-     */
-    public function cleanLeakedJsonCaption(string $text, string $platform = 'instagram', string $fallback = ''): string
-    {
-        if (! $this->looksLikeLeakedJson($text)) {
-            return $text;
-        }
-
-        if (preg_match('/\{\s*"(?:title|caption|content|hashtags|filename)"\s*:[\s\S]*/i', $text, $match, PREG_OFFSET_CAPTURE)) {
-            $jsonFragment = (string) $match[0][0];
-            $prefix = trim(substr($text, 0, (int) $match[0][1]));
-            $parsed = $this->extractJsonObject($jsonFragment);
-
-            if ($parsed !== []) {
-                $title = $this->stringifyValue($parsed['title'] ?? $prefix);
-                $body = $this->stringifyValue($parsed['caption'] ?? ($parsed['content'] ?? ''), "\n\n");
-                $tags = $this->limitHashtags($platform, $this->stringifyValue($parsed['hashtags'] ?? '', ' '));
-
-                if ($tags !== '' && $body !== '') {
-                    $normBody = preg_replace('/\s+/', ' ', mb_strtolower($body));
-                    $normTags = preg_replace('/\s+/', ' ', mb_strtolower($tags));
-                    if ($normTags !== '' && str_contains((string) $normBody, (string) $normTags)) {
-                        $tags = '';
-                    }
-                }
-
-                $composed = $this->composePlatformCaption($platform, $title, $body, $tags);
-                if ($composed !== '' && ! $this->looksLikeLeakedJson($composed)) {
-                    return $composed;
-                }
-            }
-        }
-
-        $cleanFallback = trim($fallback);
-        if ($cleanFallback !== '' && ! $this->looksLikeLeakedJson($cleanFallback)) {
-            return $cleanFallback;
-        }
-
-        return trim((string) preg_replace('/\{\s*"(?:title|caption|content|hashtags|filename)"\s*:[\s\S]*$/i', '', $text));
-    }
-
-    /**
-     * Parse AI JSON object even when string literals contain unescaped newlines or the JSON was truncated.
-     *
      * @return array<string, mixed>
      */
     private function extractJsonObject(string $raw): array
     {
         $clean = trim($raw);
-        if (preg_match('/```(?:json)?\s*([\s\S]*?)\s*```/i', $clean, $fenceMatch)) {
-            $clean = trim($fenceMatch[1]);
-        }
-
-        $startPos = strpos($clean, '{');
-        if ($startPos === false) {
-            return [];
-        }
-        $slice = substr($clean, $startPos);
-
-        // 1. Direct decode when valid complete JSON
-        if (preg_match('/\{[\s\S]*\}/', $slice, $m)) {
+        if (preg_match('/\{[\s\S]*\}/', $clean, $m)) {
             $decoded = json_decode($m[0], true);
             if (is_array($decoded)) {
                 return $decoded;
             }
         }
 
-        // 2. Escape literal newlines/control chars inside JSON strings and auto-close truncated JSON
-        $repaired = $this->repairJsonStringAndTruncation($slice);
-        $decodedRepaired = json_decode($repaired, true);
-        if (is_array($decodedRepaired)) {
-            return $decodedRepaired;
-        }
-
-        // 3. Fault-tolerant regex extraction for partial JSON fields
-        $fields = [];
-        foreach (['title', 'caption', 'content', 'hashtags', 'filename'] as $key) {
-            if (preg_match('/"'.$key.'"\s*:\s*"((?:[^"\\\\]|\\\\.)*)(?:"|$)/s', $slice, $fm)) {
-                $val = str_replace(
-                    ['\\n', '\\r', '\\t', '\\"', '\\\\'],
-                    ["\n", "\r", "\t", '"', '\\'],
-                    $fm[1]
-                );
-                // If truncated right at the end before closing quote on a non-final key check is unnecessary, clean trailing control junk
-                $fields[$key] = trim($val);
-            }
-        }
-
-        return $fields;
-    }
-
-    private function repairJsonStringAndTruncation(string $json): string
-    {
-        $len = strlen($json);
-        $out = '';
-        $inString = false;
-        $escaped = false;
-
-        for ($i = 0; $i < $len; $i++) {
-            $ch = $json[$i];
-            if ($inString) {
-                if ($escaped) {
-                    $out .= $ch;
-                    $escaped = false;
-                    continue;
-                }
-                if ($ch === '\\') {
-                    $out .= $ch;
-                    $escaped = true;
-                    continue;
-                }
-                if ($ch === '"') {
-                    $out .= $ch;
-                    $inString = false;
-                    continue;
-                }
-                if ($ch === "\n") {
-                    $out .= '\\n';
-                    continue;
-                }
-                if ($ch === "\r") {
-                    continue;
-                }
-                if ($ch === "\t") {
-                    $out .= '\\t';
-                    continue;
-                }
-                if (ord($ch) < 32) {
-                    continue;
-                }
-                $out .= $ch;
-                continue;
-            }
-
-            if ($ch === '"') {
-                $inString = true;
-            }
-            $out .= $ch;
-        }
-
-        if ($inString) {
-            if ($escaped) {
-                $out .= '\\';
-            }
-            $out .= '"';
-        }
-
-        $trimmed = rtrim($out);
-        if (str_ends_with($trimmed, ',')) {
-            $trimmed = substr($trimmed, 0, -1);
-        } elseif (preg_match('/:\s*$/', $trimmed)) {
-            $trimmed .= '""';
-        }
-
-        if (! str_ends_with($trimmed, '}')) {
-            $trimmed .= '}';
-        }
-
-        return $trimmed;
+        return [];
     }
 }

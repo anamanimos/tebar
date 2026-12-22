@@ -55,66 +55,10 @@ class TebarPostService
         }
 
         $result = Cache::remember($cacheKey, now()->addSeconds(20), function () use ($apiKey, $profileId, $limit) {
-            $allRaw = [];
-            $seenIds = [];
-            $cursor = null;
-            $lastCursor = null;
-            $maxPages = 20;
-
-            for ($page = 0; $page < $maxPages; $page++) {
-                $query = [
-                    'limit' => $limit,
-                    'sort' => 'newest',
-                ];
-                if ($cursor !== null && $cursor !== '') {
-                    $query['cursor'] = $cursor;
-                }
-
-                $pageRes = $this->client->request('GET', '/posts', $apiKey, $profileId, $query);
-                if (! ($pageRes['ok'] ?? false)) {
-                    // Return error only if page 1 fails; otherwise stop safely with already-fetched pages
-                    if ($page === 0) {
-                        return $pageRes;
-                    }
-                    break;
-                }
-
-                $pageData = is_array($pageRes['body']['data'] ?? null) ? $pageRes['body']['data'] : [];
-                $addedThisPage = 0;
-                foreach ($pageData as $row) {
-                    if (! is_array($row)) {
-                        continue;
-                    }
-                    $rid = (string) ($row['id'] ?? '');
-                    if ($rid !== '' && isset($seenIds[$rid])) {
-                        continue;
-                    }
-                    if ($rid !== '') {
-                        $seenIds[$rid] = true;
-                    }
-                    $allRaw[] = $row;
-                    $addedThisPage++;
-                }
-
-                $next = $pageRes['body']['next_cursor'] ?? ($pageRes['body']['meta']['next_cursor'] ?? null);
-                if (! is_string($next) || $next === '' || $next === $cursor || $next === $lastCursor || $addedThisPage === 0) {
-                    $lastCursor = null;
-                    break;
-                }
-
-                $lastCursor = $cursor;
-                $cursor = $next;
-            }
-
-            return [
-                'ok' => true,
-                'status' => 200,
-                'body' => [
-                    'data' => $allRaw,
-                    'next_cursor' => $lastCursor,
-                ],
-                'error' => null,
-            ];
+            return $this->client->request('GET', '/posts', $apiKey, $profileId, [
+                'limit' => $limit,
+                'sort' => 'newest',
+            ]);
         });
 
         if (! $result['ok']) {

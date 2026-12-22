@@ -2,17 +2,13 @@
 
 namespace App\Models;
 
-use App\Services\WorkspaceContextResolver;
 use Illuminate\Database\Eloquent\Model;
-use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Schema;
 use Throwable;
 
 class MediaAsset extends Model
 {
     protected $fillable = [
-        'user_id',
-        'workspace_id',
         'asset_id',
         'stored_file',
         'disk_path',
@@ -23,14 +19,8 @@ class MediaAsset extends Model
         'width',
         'height',
         'source_type',
-        'storage_driver',
-        'telegram_file_id',
-        'telegram_message_id',
-        'telegram_chat_id',
         'tebar_media_id',
         'usages',
-        'retention_policy',
-        'delete_after_at',
     ];
 
     protected $casts = [
@@ -38,8 +28,6 @@ class MediaAsset extends Model
         'file_size' => 'integer',
         'width' => 'integer',
         'height' => 'integer',
-        'telegram_message_id' => 'integer',
-        'delete_after_at' => 'datetime',
     ];
 
     /**
@@ -66,14 +54,6 @@ class MediaAsset extends Model
                         }
                     }
                 }
-            }
-
-            if (Schema::hasColumn('media_assets', 'user_id') && empty($attributes['user_id']) && Auth::check()) {
-                $attributes['user_id'] = (int) Auth::id();
-            }
-            if (Schema::hasColumn('media_assets', 'workspace_id') && ! array_key_exists('workspace_id', $attributes)) {
-                $activeWs = app(WorkspaceContextResolver::class)->activeWorkspaceId();
-                $attributes['workspace_id'] = $activeWs !== '' ? $activeWs : null;
             }
 
             return static::query()->create($attributes);

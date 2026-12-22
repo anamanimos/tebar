@@ -2,8 +2,6 @@
 
 namespace Tests\Feature;
 
-use App\Models\User;
-use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
@@ -11,13 +9,10 @@ use Tests\TestCase;
 
 class TebarPostsTest extends TestCase
 {
-    use RefreshDatabase;
-
     protected function setUp(): void
     {
         parent::setUp();
         Cache::flush();
-        $this->actingAs(User::factory()->admin()->create());
     }
 
     public function test_posts_page_renders_empty_state_without_dummy_data_when_unconfigured(): void
@@ -201,11 +196,6 @@ class TebarPostsTest extends TestCase
             'scheduled_at' => '2026-12-06T10:00',
         ])->assertOk()->assertJsonPath('ok', true);
 
-        // Schedule-only inline edit works without resending content
-        $this->patchJson('/api/posts/post-scheduled-2', [
-            'scheduled_at' => '2026-12-07T14:30',
-        ])->assertOk()->assertJsonPath('ok', true);
-
         $this->postJson('/api/posts/duplicate', [
             'content' => 'Konten duplikat',
             'account_ids' => ['acc-1'],
@@ -305,109 +295,5 @@ class TebarPostsTest extends TestCase
         $response = $this->get('/posts/export');
         $response->assertOk();
         $this->assertStringContainsString('text/csv', (string) $response->headers->get('Content-Type'));
-    }
-
-    public function test_posts_page_paginates_all_pages_via_next_cursor(): void
-    {
-        config([
-            'services.tebar.base_url' => 'https://api.tebar.app/v1',
-            'services.tebar.api_key' => 'tb_live_page_key',
-            'services.tebar.profile_id' => 'prof-1',
-        ]);
-
-        $buildPosts = function (int $start, int $count): array {
-            $items = [];
-            for ($i = $start; $i < $start + $count; $i++) {
-                $items[] = [
-                    'id' => "post-{$i}",
-                    'profile_id' => 'prof-1',
-                    'content' => "Konten #{$i}",
-                    'type' => 'image',
-                    'status' => 'scheduled',
-                    'scheduled_at' => '2026-12-08T10:00:00+07:00',
-                    'created_at' => '2026-12-07T10:00:00+07:00',
-                    'media' => [],
-                    'targets' => [[
-                        'id' => "tgt-{$i}",
-                        'account_id' => 'acc-1',
-                        'platform' => 'instagram',
-                        'username' => 'toko',
-                        'display_name' => 'Toko IG',
-                        'status' => 'pending',
-                    ]],
-                ];
-            }
-
-            return $items;
-        };
-
-        Http::fake([
-            'https://api.tebar.app/v1/accounts*' => Http::response(['data' => []], 200),
-            'https://api.tebar.app/v1/posts*' => function ($req) use ($buildPosts) {
-                parse_str((string) parse_url($req->url(), PHP_URL_QUERY), $q);
-                if (($q['cursor'] ?? '') === 'cursor-page-2') {
-                    return Http::response([
-                        'data' => $buildPosts(51, 39),
-                        'next_cursor' => null,
-                    ], 200);
-                }
-
-                return Http::response([
-                    'data' => $buildPosts(1, 50),
-                    'next_cursor' => 'cursor-page-2',
-                ], 200);
-            },
-        ]);
-
-        $this->getJson('/api/posts?refresh=1')
-            ->assertOk()
-            ->assertJsonPath('source', 'live')
-            ->assertJsonCount(89, 'posts');
-    }
-
-    public function test_posts_bulk_schedule_updates_multiple_posts_via_patch(): void
-    {
-        config([
-            'services.tebar.base_url' => 'https://api.tebar.app/v1',
-            'services.tebar.api_key' => 'tb_live_bulk_sched',
-            'services.tebar.profile_id' => 'prof-1',
-        ]);
-
-        Http::fake([
-            'https://api.tebar.app/v1/accounts*' => Http::response(['data' => []], 200),
-            'https://api.tebar.app/v1/posts*' => function ($req) {
-                if ($req->method() === 'PATCH') {
-                    return Http::response(['data' => ['id' => basename((string) parse_url($req->url(), PHP_URL_PATH))]], 200);
-                }
-
-                return Http::response(['data' => []], 200);
-            },
-        ]);
-
-        $this->get('/posts')
-            ->assertOk()
-            ->assertSee('btn-posts-bulk-schedule-top')
-            ->assertSee('posts-bulk-schedule-modal')
-            ->assertSee('posts-pagination-controls')
-            ->assertSee('posts-per-page');
-
-        $this->postJson('/api/posts/bulk-schedule', [
-            'items' => [
-                ['post_id' => 'post-101', 'scheduled_at' => '2026-12-09T09:00'],
-                ['post_id' => 'post-102', 'scheduled_at' => '2026-12-09T10:30'],
-            ],
-        ])
-            ->assertOk()
-            ->assertJsonPath('ok', true)
-            ->assertJsonPath('updated_count', 2)
-            ->assertJsonPath('failed_count', 0);
-
-        Http::assertSent(fn ($req) => $req->method() === 'PATCH'
-            && str_ends_with($req->url(), '/v1/posts/post-101')
-            && str_contains((string) ($req['scheduled_at'] ?? ''), '2026-12-09T09:00:00+07:00'));
-
-        Http::assertSent(fn ($req) => $req->method() === 'PATCH'
-            && str_ends_with($req->url(), '/v1/posts/post-102')
-            && str_contains((string) ($req['scheduled_at'] ?? ''), '2026-12-09T10:30:00+07:00'));
     }
 }

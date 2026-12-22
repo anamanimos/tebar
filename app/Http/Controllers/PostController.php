@@ -4,30 +4,22 @@ namespace App\Http\Controllers;
 
 use App\Models\LocalDraft;
 use App\Models\MediaAsset;
-use App\Services\MediaRetentionService;
 use App\Services\TebarAccountService;
 use App\Services\TebarPostService;
-use App\Services\TelegramStorageService;
-use App\Services\WorkspaceContextResolver;
 use Illuminate\Http\JsonResponse;
-use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Response;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
-use Illuminate\Validation\Rule;
 use Illuminate\View\View;
 use Symfony\Component\HttpFoundation\StreamedResponse;
-use Throwable;
 
 class PostController extends Controller
 {
     public function __construct(
         private readonly TebarPostService $postService,
         private readonly TebarAccountService $accountService,
-        private readonly TelegramStorageService $telegramStorage,
-        private readonly MediaRetentionService $retentionService,
     ) {}
 
     /**
@@ -38,7 +30,7 @@ class PostController extends Controller
         $forceRefresh = $request->boolean('refresh');
         $payload = $this->fetchPosts($request, $forceRefresh);
         $localDraftsCount = LocalDraft::tableReady()
-            ? LocalDraft::query()->accessibleBy($request->user(), (string) ($payload['profile_id'] ?? ''))->count()
+            ? LocalDraft::query()->forWorkspace((string) ($payload['profile_id'] ?? ''))->count()
             : 0;
 
         return view('posts', [
@@ -62,18 +54,13 @@ class PostController extends Controller
     /**
      * Dedicated Create Post (/posts/create) composer page with per-platform rules & options.
      */
-    public function create(Request $request): View|RedirectResponse
+    public function create(Request $request): View
     {
         [$sessionKey, $sessionProfile] = $this->sessionCredentials($request);
         $accountsPayload = $this->accountService->listAccounts($sessionKey, $sessionProfile, $request->boolean('refresh'));
 
-        $activeWorkspaceId = trim((string) ($accountsPayload['profile_id'] ?? ''));
-        if ($activeWorkspaceId === '') {
-            $activeWorkspaceId = app(WorkspaceContextResolver::class)->activeWorkspaceId($request, $request->user());
-        }
-
         $singleDraftsCount = LocalDraft::tableReady()
-            ? LocalDraft::query()->where('kind', 'single')->accessibleBy($request->user(), $activeWorkspaceId)->count()
+            ? LocalDraft::query()->where('kind', 'single')->forWorkspace((string) ($accountsPayload['profile_id'] ?? ''))->count()
             : 0;
 
         $initialDraft = null;
@@ -81,26 +68,15 @@ class PostController extends Controller
         if ($draftId > 0 && LocalDraft::tableReady()) {
             $found = LocalDraft::query()->where('kind', 'single')->find($draftId);
             if ($found) {
-                if ($activeWorkspaceId !== '' && ! $found->belongsToWorkspace($activeWorkspaceId)) {
-                    return redirect()->route('posts.create')
-                        ->with('toast', "Draft #{$draftId} milik workspace lain dan tidak dapat dibuka di workspace ini.");
-                }
-                if ($found->canBeAccessedBy($request->user(), $activeWorkspaceId !== '' ? $activeWorkspaceId : null)) {
-                    $initialDraft = $found->toSummaryArray(true);
-                }
+                $initialDraft = $found->toSummaryArray(true);
             }
         }
-
-        $settingsUserId = app(WorkspaceContextResolver::class)->effectiveSettingsUserId($activeWorkspaceId !== '' ? $activeWorkspaceId : null, $request->user());
-        $autoDeletePolicy = $this->retentionService->resolveDefaultPolicy($settingsUserId, $activeWorkspaceId !== '' ? $activeWorkspaceId : null);
 
         return view('posts-create', [
             'payload' => $accountsPayload,
             'activeNav' => 'posts',
             'singleDraftsCount' => $singleDraftsCount,
             'initialDraft' => $initialDraft,
-            'autoDeletePolicy' => $autoDeletePolicy,
-            'autoDeleteOptions' => MediaRetentionService::compactOptions(),
         ]);
     }
 
@@ -132,91 +108,10 @@ class PostController extends Controller
             'media_urls' => ['nullable', 'array', 'max:20'],
             'media_urls.*' => ['url'],
             'scheduled_at' => ['nullable', 'string', 'max:40'],
-            'auto_delete_policy' => ['nullable', Rule::in(array_merge(['default'], array_keys(MediaRetentionService::options())))],
         ]);
 
         [$sessionKey, $sessionProfile] = $this->sessionCredentials($request);
-
-        $gowaTargets = [];
-        $tebarAccountIds = [];
-        $tebarTargets = [];
-
-        $parseWaTarget = static function (string $aid, string $content): ?array {
-            if (str_starts_with($aid, 'wa_nl:')) {
-                $parts = explode(':', $aid, 3);
-                if (count($parts) === 3 && (int) $parts[1] > 0 && trim($parts[2]) !== '') {
-                    return [
-                        'connection_id' => (int) $parts[1],
-                        'target_jid' => trim($parts[2]),
-                        'content' => $content,
-                    ];
-                }
-            }
-            if (str_starts_with($aid, 'wa:') || str_starts_with($aid, 'gowa_')) {
-                $connId = str_starts_with($aid, 'wa:') ? (int) substr($aid, 3) : (int) substr($aid, 5);
-
-                return [
-                    'connection_id' => $connId,
-                    'target_jid' => 'status@broadcast',
-                    'content' => $content,
-                ];
-            }
-
-            return null;
-        };
-
-        if (! empty($validated['targets'])) {
-            foreach ($validated['targets'] as $t) {
-                $aid = (string) ($t['account_id'] ?? '');
-                $parsed = $parseWaTarget($aid, (string) ($t['content'] ?? $validated['content'] ?? ''));
-                if ($parsed !== null) {
-                    $gowaTargets[] = $parsed;
-                } else {
-                    $tebarTargets[] = $t;
-                }
-            }
-        } else {
-            foreach ((array) ($validated['account_ids'] ?? []) as $aid) {
-                $aidStr = (string) $aid;
-                $parsed = $parseWaTarget($aidStr, (string) ($validated['content'] ?? ''));
-                if ($parsed !== null) {
-                    $gowaTargets[] = $parsed;
-                } else {
-                    $tebarAccountIds[] = $aidStr;
-                }
-            }
-        }
-
-        if ($gowaTargets !== []) {
-            $gowaService = app(\App\Services\GowaService::class);
-            $firstMediaUrl = ! empty($validated['media_urls']) ? (string) $validated['media_urls'][0] : null;
-            foreach ($gowaTargets as $gt) {
-                if (trim($gt['content']) === '' && ($firstMediaUrl === null || trim($firstMediaUrl) === '')) {
-                    return response()->json(['ok' => false, 'error' => 'Status WhatsApp butuh minimal 1 huruf atau media (foto/video).'], 422);
-                }
-                $conn = \App\Models\WhatsappConnection::query()->find($gt['connection_id']);
-                if (! $conn) {
-                    return response()->json(['ok' => false, 'error' => 'Koneksi WhatsApp tidak ditemukan.'], 404);
-                }
-                try {
-                    $gowaService->sendStatus($conn, $gt['content'], $firstMediaUrl, $gt['target_jid'] ?? 'status@broadcast');
-                } catch (\Throwable $e) {
-                    return response()->json(['ok' => false, 'error' => $e->getMessage()], 502);
-                }
-            }
-        }
-
-        $hasTebarTargets = $tebarTargets !== [] || $tebarAccountIds !== [];
-        $result = ['ok' => true, 'body' => []];
-        if ($hasTebarTargets) {
-            $tebarPayload = $validated;
-            if (! empty($validated['targets'])) {
-                $tebarPayload['targets'] = $tebarTargets;
-            } else {
-                $tebarPayload['account_ids'] = $tebarAccountIds;
-            }
-            $result = $this->postService->createPost($tebarPayload, $sessionKey, $sessionProfile);
-        }
+        $result = $this->postService->createPost($validated, $sessionKey, $sessionProfile);
 
         if (! $result['ok']) {
             return response()->json([
@@ -251,21 +146,10 @@ class PostController extends Controller
                 ];
             }
             if ($targetEntries !== []) {
-                $activeWs = is_string($sessionProfile) && $sessionProfile !== '' ? $sessionProfile : null;
-                $ownerUid = app(WorkspaceContextResolver::class)->effectiveSettingsUserId($activeWs, $request->user());
-                $effectivePolicy = $this->retentionService->resolveEffectivePolicy(
-                    $validated['auto_delete_policy'] ?? null,
-                    $ownerUid,
-                    $activeWs
-                );
-
                 MediaAsset::query()
                     ->whereIn('tebar_media_id', $validated['media_ids'])
                     ->get()
-                    ->each(function (MediaAsset $asset) use ($targetEntries, $effectivePolicy) {
-                        $asset->appendUsages($targetEntries);
-                        $this->retentionService->applyAfterUpload($asset, $effectivePolicy, false);
-                    });
+                    ->each(fn (MediaAsset $asset) => $asset->appendUsages($targetEntries));
             }
         }
 
@@ -295,10 +179,9 @@ class PostController extends Controller
         }
 
         [$sessionKey, $sessionProfile] = $this->sessionCredentials($request);
-        $bytes = (string) file_get_contents($uploadPath);
         $result = $this->postService->uploadMedia(
             $file->getClientOriginalName(),
-            $bytes,
+            (string) file_get_contents($uploadPath),
             $sessionKey,
             $sessionProfile
         );
@@ -312,31 +195,20 @@ class PostController extends Controller
 
         $media = $result['body']['data'] ?? $result['body'];
         $mediaId = is_array($media) ? (string) ($media['id'] ?? '') : '';
+        $bytes = (string) file_get_contents($uploadPath);
         $ext = strtolower((string) ($file->getClientOriginalExtension() ?: 'png'));
         $storedName = 'composer_'.Str::lower(Str::random(10)).'.'.$ext;
         $diskPath = 'gallery_uploads/'.$storedName;
-        try {
-            $storeMeta = $this->telegramStorage->putBytes(
-                $diskPath,
-                $bytes,
-                $file->getClientOriginalName() ?: $storedName,
-                'TEBAR Composer Upload'
-            );
-        } catch (Throwable $e) {
-            return response()->json([
-                'ok' => false,
-                'error' => ['message' => $e->getMessage()],
-            ], 422);
-        }
+        Storage::disk('local')->put($diskPath, $bytes);
 
-        $assetRecord = MediaAsset::recordAsset(array_merge([
+        $assetRecord = MediaAsset::recordAsset([
             'stored_file' => $storedName,
             'disk_path' => $diskPath,
             'original_name' => $file->getClientOriginalName(),
             'renamed_name' => $file->getClientOriginalName(),
             'source_type' => 'composer_upload',
             'tebar_media_id' => $mediaId !== '' ? $mediaId : null,
-        ], $storeMeta), $bytes);
+        ], $bytes);
 
         return response()->json([
             'ok' => true,
@@ -347,12 +219,57 @@ class PostController extends Controller
     }
 
     /**
+     * Upload an existing Gallery MediaAsset to POST https://api.tebar.app/v1/media/upload for single-post composer.
+     */
+    public function uploadFromGallery(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'media_asset_id' => ['required', 'integer', 'min:1'],
+        ]);
+
+        /** @var MediaAsset|null $asset */
+        $asset = MediaAsset::query()->find((int) $validated['media_asset_id']);
+        if (! $asset || ! is_string($asset->disk_path) || $asset->disk_path === '' || ! Storage::disk('local')->exists($asset->disk_path)) {
+            return response()->json([
+                'ok' => false,
+                'error' => ['message' => 'Gambar galeri tidak ditemukan di penyimpanan lokal.'],
+            ], 404);
+        }
+
+        $filename = (string) ($asset->renamed_name ?: ($asset->original_name ?: $asset->stored_file));
+        $bytes = (string) Storage::disk('local')->get($asset->disk_path);
+
+        [$sessionKey, $sessionProfile] = $this->sessionCredentials($request);
+        $result = $this->postService->uploadMedia($filename, $bytes, $sessionKey, $sessionProfile);
+        if (! $result['ok']) {
+            return response()->json([
+                'ok' => false,
+                'error' => $result['error'] ?? ['message' => 'Gagal upload media galeri ke Tebar.'],
+            ], $result['status'] >= 400 ? $result['status'] : 422);
+        }
+
+        $media = $result['body']['data'] ?? $result['body'];
+        $mediaId = is_array($media) ? (string) ($media['id'] ?? '') : '';
+        if ($mediaId !== '') {
+            $asset->update(['tebar_media_id' => $mediaId]);
+        }
+
+        return response()->json([
+            'ok' => true,
+            'media' => $media,
+            'media_asset_id' => $asset->id,
+            'name' => $filename,
+            'preview_url' => route('gallery.preview', $asset),
+        ], 201);
+    }
+
+    /**
      * Edit an unpublished post via PATCH https://api.tebar.app/v1/posts/{id}.
      */
     public function update(Request $request, string $id): JsonResponse
     {
         $validated = $request->validate([
-            'content' => ['sometimes', 'nullable', 'string', 'max:5000'],
+            'content' => ['required', 'string', 'max:5000'],
             'scheduled_at' => ['nullable', 'string', 'max:40'],
         ]);
 
@@ -369,61 +286,6 @@ class PostController extends Controller
         return response()->json([
             'ok' => true,
             'payload' => $this->fetchPosts($request, true),
-        ]);
-    }
-
-    /**
-     * Bulk update scheduled_at timestamps for multiple unpublished Tebar posts.
-     */
-    public function bulkSchedule(Request $request): JsonResponse
-    {
-        $validated = $request->validate([
-            'items' => ['required', 'array', 'min:1', 'max:50'],
-            'items.*.post_id' => ['required', 'string', 'max:120'],
-            'items.*.scheduled_at' => ['required', 'string', 'max:40'],
-        ]);
-
-        [$sessionKey, $sessionProfile] = $this->sessionCredentials($request);
-        $updated = 0;
-        $failed = 0;
-        $errors = [];
-
-        foreach ($validated['items'] as $entry) {
-            $postId = trim((string) $entry['post_id']);
-            $scheduledAt = trim((string) $entry['scheduled_at']);
-            $res = $this->postService->updatePost(
-                $postId,
-                ['scheduled_at' => $scheduledAt],
-                $sessionKey,
-                $sessionProfile
-            );
-
-            if ($res['ok'] ?? false) {
-                $updated++;
-            } else {
-                $failed++;
-                $errors[] = [
-                    'post_id' => $postId,
-                    'message' => $res['error']['message'] ?? 'Gagal memperbarui jadwal post.',
-                ];
-            }
-        }
-
-        if ($updated === 0 && $failed > 0) {
-            return response()->json([
-                'ok' => false,
-                'updated_count' => 0,
-                'failed_count' => $failed,
-                'errors' => $errors,
-                'error' => ['message' => $errors[0]['message'] ?? 'Gagal memperbarui jadwal post.'],
-            ], 422);
-        }
-
-        return response()->json([
-            'ok' => true,
-            'updated_count' => $updated,
-            'failed_count' => $failed,
-            'errors' => $errors,
         ]);
     }
 

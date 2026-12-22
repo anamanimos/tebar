@@ -1,7 +1,5 @@
 <?php
 
-use App\Http\Middleware\EnsureAdminRole;
-use App\Http\Middleware\EnsureUserIsActive;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -15,11 +13,6 @@ return Application::configure(basePath: dirname(__DIR__))
     )
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->trustProxies(at: '*');
-        $middleware->validateCsrfTokens(except: ['webhooks/gowa']);
-        $middleware->alias([
-            'admin' => EnsureAdminRole::class,
-            'active.user' => EnsureUserIsActive::class,
-        ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         $exceptions->shouldRenderJsonWhen(

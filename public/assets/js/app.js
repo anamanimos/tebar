@@ -71,9 +71,7 @@
     platforms: [],
     statuses: initialStatus.slice(),
     sortKey: "scheduled_ts",
-    sortDir: "desc",
-    page: 1,
-    perPage: 20
+    sortDir: "desc"
   };
 
   function escapeHtml(str) {
@@ -90,9 +88,6 @@
   }
 
   function platformIcon(key) {
-    if (key === "whatsapp") {
-      return '<img src="/assets/images/whatsapp-logo.avif" alt="WhatsApp" style="width:16px;height:16px;border-radius:9999px;object-fit:cover;display:block;" />';
-    }
     return PLATFORM_ICONS[key] || '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="8"/></svg>';
   }
 
@@ -181,7 +176,7 @@
           const selected = draft[g.stateKey] || [];
           const optionsHtml = g.options
             .map((opt) => {
-              const cnt = items.filter((item) => Array.isArray(item[g.itemField]) ? item[g.itemField].includes(opt.key) : item[g.itemField] === opt.key).length;
+              const cnt = items.filter((item) => item[g.itemField] === opt.key).length;
               const isChecked = selected.includes(opt.key);
               return `
                 <label class="filter-check-pill ${isChecked ? "checked" : ""}">
@@ -286,20 +281,6 @@
     const followersText = typeof acc.followers_count === "number"
       ? ` · ${acc.followers_count.toLocaleString("id-ID")} pengikut`
       : "";
-    const isWa = acc.provider === "gowa_whatsapp" && acc.wa_connection_id;
-    const isWaNl = acc.provider === "gowa_whatsapp_newsletter" && acc.wa_newsletter_id;
-    const actionCell = (isWa || isWaNl)
-      ? `<button
-            type="button"
-            class="action-dropdown-trigger"
-            data-akun-action-trigger="${escapeHtml(acc.id)}"
-            aria-haspopup="menu"
-            aria-expanded="false"
-            aria-label="Menu aksi ${escapeHtml(acc.display_name)}"
-          >
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></svg>
-          </button>`
-      : "";
 
     return `
       <tr>
@@ -335,7 +316,6 @@
           </span>
           ${issueNote}
         </td>
-        <td class="col-actions">${actionCell}</td>
       </tr>
     `;
   }
@@ -477,500 +457,6 @@
     const syncMobile = document.getElementById("btn-sync-mobile");
     if (syncMobile) syncMobile.addEventListener("click", reload);
 
-    // Connect Account Modal (WhatsApp Direct QR/Pairing + Remote Link)
-    const connectModal = document.getElementById("connect-account-modal");
-    const step1 = document.getElementById("connect-step-1");
-    const stepWaQr = document.getElementById("connect-step-wa-qr");
-    const stepLink = document.getElementById("connect-step-link");
-    const openConnectBtn = document.getElementById("btn-open-connect-modal");
-    const closeConnectBtn = document.getElementById("btn-close-connect-modal");
-    let activeWaConnId = null;
-    let waPollTimer = null;
-
-    const stopWaPoll = () => {
-      if (waPollTimer) {
-        clearInterval(waPollTimer);
-        waPollTimer = null;
-      }
-    };
-
-    const showConnectStep = (target) => {
-      if (step1) step1.hidden = target !== "step1";
-      if (stepWaQr) stepWaQr.hidden = target !== "wa-qr";
-      if (stepLink) stepLink.hidden = target !== "link";
-    };
-
-    const closeConnectModal = () => {
-      stopWaPoll();
-      connectModal?.classList.remove("open");
-    };
-
-    openConnectBtn?.addEventListener("click", () => {
-      stopWaPoll();
-      activeWaConnId = null;
-      const initBox = document.getElementById("wa-qr-init-box");
-      const dispBox = document.getElementById("wa-qr-display-box");
-      const existingBox = document.getElementById("wa-existing-box");
-      const errBox = document.getElementById("wa-connect-error");
-      const linkResBox = document.getElementById("connect-link-result-box");
-      const linkErrBox = document.getElementById("connect-link-error");
-      if (initBox) initBox.hidden = false;
-      if (dispBox) dispBox.hidden = true;
-      if (existingBox) existingBox.hidden = true;
-      if (errBox) errBox.hidden = true;
-      if (linkResBox) linkResBox.hidden = true;
-      if (linkErrBox) linkErrBox.hidden = true;
-      showConnectStep("step1");
-      connectModal?.classList.add("open");
-    });
-
-    closeConnectBtn?.addEventListener("click", closeConnectModal);
-    connectModal?.addEventListener("click", (e) => {
-      if (e.target === connectModal) closeConnectModal();
-    });
-    connectModal?.querySelectorAll("[data-connect-back]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        stopWaPoll();
-        showConnectStep("step1");
-      });
-    });
-
-    document.getElementById("btn-choose-wa-direct")?.addEventListener("click", () => showConnectStep("wa-qr"));
-    document.getElementById("btn-open-remote-link-step")?.addEventListener("click", () => showConnectStep("link"));
-
-    const pollWaStatus = async () => {
-      if (!activeWaConnId) return;
-      try {
-        const base = window.__TEBAR_WA_BASE__ || "/api/whatsapp";
-        const res = await fetch(`${base}/${encodeURIComponent(activeWaConnId)}/status`, {
-          headers: { Accept: "application/json" }
-        });
-        const data = await res.json().catch(() => ({}));
-        if (data.connected) {
-          stopWaPoll();
-          closeConnectModal();
-          await reload();
-          await swalAlert("success", "WhatsApp Terhubung", `Akun WhatsApp ${data.phone ? "+" + data.phone : ""} berhasil terhubung.`);
-        }
-      } catch {}
-    };
-
-    const genQrBtn = document.getElementById("btn-wa-generate-qr");
-    genQrBtn?.addEventListener("click", async () => {
-      const errBox = document.getElementById("wa-connect-error");
-      if (errBox) errBox.hidden = true;
-      genQrBtn.disabled = true;
-      try {
-        const res = await fetch(window.__TEBAR_WA_CONNECT_URL__ || "/api/whatsapp/connect", {
-          method: "POST",
-          headers: { "Content-Type": "application/json", Accept: "application/json", "X-CSRF-TOKEN": csrfToken() },
-          body: JSON.stringify({})
-        });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok || !data.ok) {
-          if (errBox) {
-            errBox.textContent = data.message || `HTTP ${res.status}`;
-            errBox.hidden = false;
-          }
-          return;
-        }
-        activeWaConnId = data.connection_id;
-        const initBox = document.getElementById("wa-qr-init-box");
-        const dispBox = document.getElementById("wa-qr-display-box");
-        const qrImg = document.getElementById("wa-qr-image");
-        if (initBox) initBox.hidden = true;
-        if (dispBox) dispBox.hidden = false;
-        if (qrImg && data.qr_link) qrImg.src = data.qr_link;
-        stopWaPoll();
-        waPollTimer = setInterval(pollWaStatus, 3000);
-      } catch (err) {
-        if (errBox) {
-          errBox.textContent = err.message;
-          errBox.hidden = false;
-        }
-      } finally {
-        genQrBtn.disabled = false;
-      }
-    });
-
-    document.getElementById("btn-wa-refresh-qr")?.addEventListener("click", async () => {
-      if (!activeWaConnId) return;
-      const base = window.__TEBAR_WA_BASE__ || "/api/whatsapp";
-      const res = await fetch(`${base}/${encodeURIComponent(activeWaConnId)}/qr`, {
-        method: "POST",
-        headers: { Accept: "application/json", "X-CSRF-TOKEN": csrfToken() }
-      });
-      const data = await res.json().catch(() => ({}));
-      const qrImg = document.getElementById("wa-qr-image");
-      if (res.ok && data.ok && qrImg && data.qr_link) {
-        qrImg.src = data.qr_link;
-      }
-    });
-
-    document.getElementById("btn-wa-request-pair")?.addEventListener("click", async () => {
-      if (!activeWaConnId) return;
-      const phone = document.getElementById("wa-pair-phone-input")?.value.trim() || "";
-      const errBox = document.getElementById("wa-connect-error");
-      const pairBox = document.getElementById("wa-pair-code-box");
-      if (!phone) return;
-      if (errBox) errBox.hidden = true;
-      const base = window.__TEBAR_WA_BASE__ || "/api/whatsapp";
-      const res = await fetch(`${base}/${encodeURIComponent(activeWaConnId)}/pair`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Accept: "application/json", "X-CSRF-TOKEN": csrfToken() },
-        body: JSON.stringify({ phone })
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok || !data.ok) {
-        if (errBox) {
-          errBox.textContent = data.message || "Gagal meminta kode pairing.";
-          errBox.hidden = false;
-        }
-        return;
-      }
-      if (pairBox) {
-        pairBox.textContent = `Kode Pairing: ${data.pair_code}`;
-        pairBox.hidden = false;
-      }
-    });
-
-    const pickExistingBtn = document.getElementById("btn-wa-pick-existing");
-    const existingBox = document.getElementById("wa-existing-box");
-    const existingList = document.getElementById("wa-existing-list");
-    document.getElementById("btn-wa-back-to-init")?.addEventListener("click", () => {
-      const initBox = document.getElementById("wa-qr-init-box");
-      if (existingBox) existingBox.hidden = true;
-      if (initBox) initBox.hidden = false;
-    });
-
-    pickExistingBtn?.addEventListener("click", async () => {
-      const initBox = document.getElementById("wa-qr-init-box");
-      const errBox = document.getElementById("wa-connect-error");
-      if (errBox) errBox.hidden = true;
-      if (initBox) initBox.hidden = true;
-      if (existingBox) existingBox.hidden = false;
-      if (existingList) existingList.innerHTML = `<div style="padding:16px;text-align:center;font-size:12.5px;color:var(--muted-text);">Memuat device dari server GOWA...</div>`;
-      try {
-        const res = await fetch(window.__TEBAR_WA_GOWA_DEVICES_URL__ || "/api/whatsapp/gowa-devices", {
-          headers: { Accept: "application/json" }
-        });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok || !data.ok) {
-          if (existingList) existingList.innerHTML = "";
-          if (errBox) {
-            errBox.textContent = data.message || "Gagal memuat daftar device GOWA.";
-            errBox.hidden = false;
-          }
-          return;
-        }
-        const devs = Array.isArray(data.devices) ? data.devices : [];
-        if (devs.length === 0) {
-          if (existingList) existingList.innerHTML = `<div style="padding:16px;text-align:center;font-size:12.5px;color:var(--muted-text);">Belum ada device terdaftar di server GOWA.</div>`;
-          return;
-        }
-        if (existingList) {
-          existingList.innerHTML = devs.map((d) => {
-            const name = d.display_name || d.device_id;
-            const initial = escapeHtml(String(name).trim().charAt(0).toUpperCase() || "W");
-            const statusText = d.is_logged_in
-              ? `<span style="color:#15803d;font-weight:600;">Logged in</span>`
-              : `<span style="color:#b45309;font-weight:600;">Disconnected</span>`;
-            const wsInfo = d.already_linked
-              ? `<span style="display:inline-block;margin-left:6px;padding:1px 7px;border-radius:999px;font-size:10.5px;font-weight:600;background:#eff6ff;color:#1d4ed8;border:1px solid #bfdbfe;">Terhubung ke ${escapeHtml(d.linked_workspace_name || d.linked_workspace_id || "Workspace lain")}</span>`
-              : "";
-            return `
-              <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 4px;border-bottom:1px solid var(--border-subtle, #eef2f6);">
-                <div style="display:flex;align-items:center;gap:12px;min-width:0;">
-                  <div style="position:relative;width:40px;height:40px;flex-shrink:0;">
-                    <div style="width:40px;height:40px;border-radius:9999px;background:linear-gradient(135deg,#0f172a,#1e293b);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:15px;">${initial}</div>
-                    <img src="/assets/images/whatsapp-logo.avif" alt="WA" style="position:absolute;right:-2px;bottom:-2px;width:18px;height:18px;border-radius:9999px;object-fit:cover;border:2px solid #fff;background:#fff;" />
-                  </div>
-                  <div style="min-width:0;line-height:1.35;">
-                    <div style="font-size:13.5px;font-weight:600;color:var(--heading);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(name)}</div>
-                    <div style="font-size:12px;color:var(--muted-text);">${escapeHtml(d.phone || d.device_id)}</div>
-                    <div style="font-size:11.5px;margin-top:2px;">${statusText}${wsInfo}</div>
-                  </div>
-                </div>
-                <button type="button" class="btn-primary" style="height:30px;padding:0 12px;font-size:12px;flex-shrink:0;" data-attach-gowa-id="${escapeHtml(d.device_id)}">Hubungkan</button>
-              </div>
-            `;
-          }).join("");
-        }
-      } catch (err) {
-        if (errBox) {
-          errBox.textContent = err.message;
-          errBox.hidden = false;
-        }
-      }
-    });
-
-    existingList?.addEventListener("click", async (e) => {
-      const btn = e.target.closest("[data-attach-gowa-id]");
-      if (!btn) return;
-      const devId = btn.getAttribute("data-attach-gowa-id");
-      btn.disabled = true;
-      try {
-        const res = await fetch(window.__TEBAR_WA_ATTACH_URL__ || "/api/whatsapp/attach-existing", {
-          method: "POST",
-          headers: { "Content-Type": "application/json", Accept: "application/json", "X-CSRF-TOKEN": csrfToken() },
-          body: JSON.stringify({ device_id: devId })
-        });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok || !data.ok) {
-          await swalAlert("error", "Gagal Menghubungkan", data.message || "Gagal menautkan device.");
-          btn.disabled = false;
-          return;
-        }
-        closeConnectModal();
-        await reload();
-        await swalAlert("success", "Akun Terhubung", data.message || "Akun WhatsApp berhasil dihubungkan.");
-      } catch (err) {
-        await swalAlert("error", "Gagal", err.message);
-        btn.disabled = false;
-      }
-    });
-
-    const createLinkBtn = document.getElementById("btn-create-connect-link");
-    createLinkBtn?.addEventListener("click", async () => {
-      const linkErrBox = document.getElementById("connect-link-error");
-      if (linkErrBox) linkErrBox.hidden = true;
-      createLinkBtn.disabled = true;
-      try {
-        const res = await fetch(window.__TEBAR_CONNECT_INVITE_URL__ || "/api/connect-invites", {
-          method: "POST",
-          headers: { "Content-Type": "application/json", Accept: "application/json", "X-CSRF-TOKEN": csrfToken() },
-          body: JSON.stringify({ platform: "whatsapp" })
-        });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok || !data.ok) {
-          if (linkErrBox) {
-            linkErrBox.textContent = data.message || "Gagal membuat link.";
-            linkErrBox.hidden = false;
-          }
-          return;
-        }
-        const resBox = document.getElementById("connect-link-result-box");
-        const urlInput = document.getElementById("connect-link-url-input");
-        if (resBox) resBox.hidden = false;
-        if (urlInput) urlInput.value = data.url || "";
-      } catch (err) {
-        if (linkErrBox) {
-          linkErrBox.textContent = err.message;
-          linkErrBox.hidden = false;
-        }
-      } finally {
-        createLinkBtn.disabled = false;
-      }
-    });
-
-    const copyLinkBtn = document.getElementById("btn-copy-connect-link");
-    copyLinkBtn?.addEventListener("click", async () => {
-      const urlInput = document.getElementById("connect-link-url-input");
-      if (!urlInput) return;
-      try {
-        await navigator.clipboard.writeText(urlInput.value);
-        copyLinkBtn.textContent = "Tersalin ✓";
-        setTimeout(() => { copyLinkBtn.textContent = "Salin"; }, 1800);
-      } catch {
-        urlInput.select();
-        document.execCommand("copy");
-      }
-    });
-
-    const akunMenu = document.getElementById("akun-row-action-menu");
-    let activeAkunTrigger = null;
-
-    const closeAkunMenu = () => {
-      if (akunMenu) {
-        akunMenu.classList.remove("open");
-        akunMenu.innerHTML = "";
-      }
-      if (activeAkunTrigger) {
-        activeAkunTrigger.setAttribute("aria-expanded", "false");
-        activeAkunTrigger = null;
-      }
-    };
-
-    const moveModal = document.getElementById("move-account-modal");
-    const moveForm = document.getElementById("move-account-form");
-    const moveTitleEl = document.getElementById("move-account-title");
-    const moveSelectEl = document.getElementById("move-account-ws-select");
-    const moveErrEl = document.getElementById("move-account-error");
-    const moveSubmitBtn = document.getElementById("btn-submit-move-account");
-    let activeMoveAccount = null;
-
-    const closeMoveModal = () => {
-      moveModal?.classList.remove("open");
-      activeMoveAccount = null;
-    };
-
-    document.getElementById("btn-close-move-modal")?.addEventListener("click", closeMoveModal);
-    moveModal?.addEventListener("click", (e) => {
-      if (e.target === moveModal) closeMoveModal();
-    });
-
-    const moveAccountToWorkspace = async (acc) => {
-      const wsList = Array.isArray(window.__TEBAR_WORKSPACES_LIST__) ? window.__TEBAR_WORKSPACES_LIST__ : [];
-      const currentWs = String(acc.profile_id || window.__TEBAR_ACTIVE_WORKSPACE_ID__ || "");
-      const choices = wsList.filter((w) => String(w.id) !== currentWs);
-      if (choices.length === 0) {
-        await swalAlert("info", "Tidak Ada Workspace Tujuan", "Buat workspace lain terlebih dahulu di menu Kelola Workspace.");
-        return;
-      }
-
-      if (!moveModal || !moveSelectEl) return;
-      activeMoveAccount = acc;
-      if (moveTitleEl) moveTitleEl.textContent = `Pindahkan ${acc.username || acc.display_name}`;
-      if (moveErrEl) {
-        moveErrEl.hidden = true;
-        moveErrEl.textContent = "";
-      }
-      moveSelectEl.innerHTML = choices
-        .map((w) => `<option value="${escapeHtml(String(w.id))}">${escapeHtml(String(w.name || w.id))}</option>`)
-        .join("");
-      moveModal.classList.add("open");
-    };
-
-    moveForm?.addEventListener("submit", async (e) => {
-      e.preventDefault();
-      if (!activeMoveAccount || !moveSelectEl?.value) return;
-      if (moveErrEl) moveErrEl.hidden = true;
-      if (moveSubmitBtn) moveSubmitBtn.disabled = true;
-      try {
-        const base = window.__TEBAR_MOVE_ACCOUNT_BASE__ || "/workspace/move-account";
-        const res = await fetch(`${base}/${encodeURIComponent(activeMoveAccount.id)}`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json", Accept: "application/json", "X-CSRF-TOKEN": csrfToken() },
-          body: JSON.stringify({ profile_id: moveSelectEl.value })
-        });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok || !data.ok) {
-          const msg = data.message || `HTTP ${res.status}`;
-          if (moveErrEl) {
-            moveErrEl.textContent = msg;
-            moveErrEl.hidden = false;
-          }
-          return;
-        }
-        closeMoveModal();
-        await reload();
-        await swalAlert("success", "Berhasil Dipindahkan", data.message || "Akun berhasil dipindahkan.");
-      } catch (err) {
-        if (moveErrEl) {
-          moveErrEl.textContent = err.message;
-          moveErrEl.hidden = false;
-        }
-      } finally {
-        if (moveSubmitBtn) moveSubmitBtn.disabled = false;
-      }
-    });
-
-    const disconnectWaAccount = async (acc) => {
-      const connId = acc.wa_connection_id;
-      if (!connId) return;
-      const confirmed = await swalConfirm({
-        title: `Putuskan ${acc.display_name}?`,
-        text: "Sesi WhatsApp akan di-logout dari server GOWA dan dihapus dari workspace ini.",
-        icon: "warning",
-        confirmButtonText: "Ya, Putuskan",
-        danger: true
-      });
-      if (!confirmed) return;
-
-      swalLoading("Memutuskan WhatsApp...", "Menghapus sesi dari server GOWA...");
-      try {
-        const base = window.__TEBAR_WA_DELETE_BASE__ || "/whatsapp/connections";
-        const res = await fetch(`${base}/${encodeURIComponent(connId)}`, {
-          method: "DELETE",
-          headers: { Accept: "application/json", "X-CSRF-TOKEN": csrfToken() }
-        });
-        const data = await res.json().catch(() => ({}));
-        await reload();
-        await swalAlert(res.ok && data.ok ? "success" : "error", res.ok && data.ok ? "Diputuskan" : "Gagal", data.message || "Selesai.");
-      } catch (err) {
-        await swalAlert("error", "Gagal", err.message);
-      }
-    };
-
-    tbody.addEventListener("click", (e) => {
-      const trigger = e.target.closest("[data-akun-action-trigger]");
-      if (!trigger || !akunMenu) return;
-      e.stopPropagation();
-
-      if (activeAkunTrigger === trigger && akunMenu.classList.contains("open")) {
-        closeAkunMenu();
-        return;
-      }
-
-      closeAkunMenu();
-      const accId = trigger.getAttribute("data-akun-action-trigger");
-      const acc = accounts.find((a) => String(a.id) === String(accId));
-      if (!acc) return;
-
-      activeAkunTrigger = trigger;
-      trigger.setAttribute("aria-expanded", "true");
-
-      const isWa = acc.provider === "gowa_whatsapp" && acc.wa_connection_id;
-      const isWaNl = acc.provider === "gowa_whatsapp_newsletter" && acc.wa_newsletter_id;
-      if (isWaNl) {
-        akunMenu.innerHTML = `<button type="button" class="action-dropdown-item" role="menuitem" data-akun-disconnect-nl="${acc.wa_newsletter_id}" style="color:#b91c1c;"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/><line x1="12" y1="2" x2="12" y2="12"/></svg><span>Putuskan</span></button>`;
-        const rect = trigger.getBoundingClientRect();
-        akunMenu.classList.add("open");
-        const menuWidth = akunMenu.offsetWidth || 168;
-        const left = Math.min(window.innerWidth - menuWidth - 10, Math.max(10, rect.right - menuWidth));
-        const top = Math.min(window.innerHeight - (akunMenu.offsetHeight || 54) - 10, rect.bottom + 6);
-        akunMenu.style.left = `${left}px`;
-        akunMenu.style.top = `${top}px`;
-        akunMenu.querySelector("[data-akun-disconnect-nl]")?.addEventListener("click", async () => {
-          closeAkunMenu();
-          if (!confirm(`Putuskan WA Newsletter "${acc.display_name}"?`)) return;
-          const res = await fetch(`/api/whatsapp/newsletters/${acc.wa_newsletter_id}`, {
-            method: "DELETE",
-            headers: { "Accept": "application/json", "X-CSRF-TOKEN": csrf },
-          });
-          if (res.ok) window.location.reload();
-        });
-        return;
-      }
-      akunMenu.innerHTML = `
-        <button type="button" class="action-dropdown-item" role="menuitem" data-akun-menu="move">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
-          <span>Pindahkan</span>
-        </button>
-        ${isWa ? `
-        <button type="button" class="action-dropdown-item" role="menuitem" data-akun-menu="disconnect" style="color:#b91c1c;">
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/><line x1="12" y1="2" x2="12" y2="12"/></svg>
-          <span>Putuskan</span>
-        </button>` : ""}
-      `;
-
-      const rect = trigger.getBoundingClientRect();
-      akunMenu.classList.add("open");
-      const menuWidth = akunMenu.offsetWidth || 168;
-      const left = Math.min(window.innerWidth - menuWidth - 10, Math.max(10, rect.right - menuWidth));
-      const top = Math.min(window.innerHeight - (akunMenu.offsetHeight || 90) - 10, rect.bottom + 6);
-      akunMenu.style.left = `${left}px`;
-      akunMenu.style.top = `${top}px`;
-
-      akunMenu.querySelector('[data-akun-menu="move"]')?.addEventListener("click", () => {
-        closeAkunMenu();
-        moveAccountToWorkspace(acc);
-      });
-      akunMenu.querySelector('[data-akun-menu="disconnect"]')?.addEventListener("click", () => {
-        closeAkunMenu();
-        disconnectWaAccount(acc);
-      });
-    });
-
-    document.addEventListener("click", (e) => {
-      if (akunMenu && akunMenu.classList.contains("open") && !akunMenu.contains(e.target)) {
-        closeAkunMenu();
-      }
-    });
-    document.addEventListener("keydown", (e) => {
-      if (e.key === "Escape") closeAkunMenu();
-    });
-
     updateAkunCounts();
     renderAccountsTable();
   }
@@ -1056,109 +542,6 @@
     });
   }
 
-  const selectedPostIds = new Set();
-
-  function parseWibInputMs(val) {
-    if (!val || typeof val !== "string") return null;
-    const m = val.trim().match(/^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})$/);
-    if (!m) return null;
-    const ts = Date.parse(`${m[1]}T${m[2]}:00+07:00`);
-    return Number.isFinite(ts) ? ts : null;
-  }
-
-  function formatWibInputFromMs(ms) {
-    if (!Number.isFinite(ms)) return "";
-    return new Date(ms + 7 * 3600 * 1000).toISOString().slice(0, 16);
-  }
-
-  function formatWibReadableFromMs(ms) {
-    if (!Number.isFinite(ms)) return "-";
-    const d = new Date(ms + 7 * 3600 * 1000);
-    const months = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
-    const dd = String(d.getUTCDate()).padStart(2, "0");
-    const mon = months[d.getUTCMonth()] || "";
-    const yyyy = d.getUTCFullYear();
-    const hh = String(d.getUTCHours()).padStart(2, "0");
-    const mm = String(d.getUTCMinutes()).padStart(2, "0");
-    return `${dd} ${mon} ${yyyy} · ${hh}:${mm} WIB`;
-  }
-
-  function getUniqueSelectedEditablePosts() {
-    const seen = new Set();
-    const list = [];
-    getFilteredSortedPosts().forEach((p) => {
-      if (!p.can_edit || !selectedPostIds.has(p.id)) return;
-      const pid = p.post_id || p.id;
-      if (seen.has(pid)) return;
-      seen.add(pid);
-      list.push(p);
-    });
-    // Include any selected editable posts currently outside filter as fallback
-    posts.forEach((p) => {
-      if (!p.can_edit || !selectedPostIds.has(p.id)) return;
-      const pid = p.post_id || p.id;
-      if (seen.has(pid)) return;
-      seen.add(pid);
-      list.push(p);
-    });
-    return list;
-  }
-
-  function updatePostsBulkBar() {
-    const bar = document.getElementById("posts-bulk-bar");
-    const countBadge = document.getElementById("posts-bulk-selected-count");
-    const bulkBtn = document.getElementById("btn-posts-bulk-schedule");
-    const editableIds = new Set(posts.filter((p) => p.can_edit).map((p) => p.id));
-    Array.from(selectedPostIds).forEach((id) => {
-      if (!editableIds.has(id)) selectedPostIds.delete(id);
-    });
-
-    const uniquePosts = getUniqueSelectedEditablePosts();
-    const rowCount = selectedPostIds.size;
-    if (bar) bar.hidden = rowCount === 0;
-    if (countBadge) {
-      countBadge.textContent = uniquePosts.length !== rowCount
-        ? `${rowCount} baris (${uniquePosts.length} post unik) dipilih`
-        : `${rowCount} post dipilih`;
-    }
-    if (bulkBtn) {
-      bulkBtn.disabled = uniquePosts.length === 0;
-      bulkBtn.textContent = `Bulk Edit Waktu (${uniquePosts.length})`;
-    }
-  }
-
-  function getCurrentPagePosts() {
-    const list = getFilteredSortedPosts();
-    const perPage = Math.max(1, Number(postsState.perPage) || 20);
-    const totalPages = Math.max(1, Math.ceil(list.length / perPage));
-    if (postsState.page > totalPages) postsState.page = totalPages;
-    if (postsState.page < 1) postsState.page = 1;
-    const startIdx = (postsState.page - 1) * perPage;
-    return {
-      allFiltered: list,
-      pageItems: list.slice(startIdx, startIdx + perPage),
-      startIdx,
-      totalPages,
-      perPage
-    };
-  }
-
-  function syncSelectAllPostsCheckbox() {
-    const selectAllEl = document.getElementById("posts-select-all");
-    if (!selectAllEl) return;
-    const editableVisible = getCurrentPagePosts().pageItems.filter((p) => p.can_edit);
-    if (editableVisible.length === 0) {
-      selectAllEl.checked = false;
-      selectAllEl.indeterminate = false;
-      selectAllEl.disabled = true;
-      return;
-    }
-    selectAllEl.disabled = false;
-    const checkedCount = editableVisible.filter((p) => selectedPostIds.has(p.id)).length;
-    selectAllEl.checked = checkedCount === editableVisible.length;
-    selectAllEl.indeterminate = checkedCount > 0 && checkedCount < editableVisible.length;
-  }
-
   function renderPostRow(post) {
     const thumbHtml = post.thumb_url
       ? `<img class="post-thumb" src="${escapeHtml(post.thumb_url)}" alt="Media post" />`
@@ -1166,19 +549,9 @@
     const errorNote = post.error_message
       ? `<div class="connected-ago" style="color:#b91c1c;max-width:200px;white-space:normal;">${escapeHtml(post.error_message)}</div>`
       : "";
-    const isChecked = post.can_edit && selectedPostIds.has(post.id);
 
     return `
       <tr>
-        <td style="text-align:center;">
-          <input
-            type="checkbox"
-            class="post-select-cb"
-            data-post-select="${escapeHtml(post.id)}"
-            ${isChecked ? "checked" : ""}
-            ${post.can_edit ? "" : 'disabled title="Post sudah terbit tidak dapat diubah jadwalnya"'}
-          />
-        </td>
         <td>
           <div class="akun-cell">
             <div class="akun-avatar-wrap">
@@ -1218,17 +591,8 @@
           ${errorNote}
         </td>
         <td>
-          ${post.can_edit
-            ? `<div class="post-inline-sched-trigger" data-inline-sched-trigger="${escapeHtml(post.id)}" role="button" tabindex="0" title="Klik untuk ubah waktu jadwal langsung">
-                 <div class="connected-date" style="display:flex;align-items:center;gap:5px;">
-                   <span>${escapeHtml(post.scheduled_at_formatted)}</span>
-                   <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="opacity:.45;flex-shrink:0;"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
-                 </div>
-                 <div class="connected-ago">${escapeHtml(post.scheduled_at_relative)}</div>
-               </div>`
-            : `<div class="connected-date">${escapeHtml(post.scheduled_at_formatted)}</div>
-               <div class="connected-ago">${escapeHtml(post.scheduled_at_relative)}</div>`
-          }
+          <div class="connected-date">${escapeHtml(post.scheduled_at_formatted)}</div>
+          <div class="connected-ago">${escapeHtml(post.scheduled_at_relative)}</div>
         </td>
         <td class="col-actions">
           <button
@@ -1309,7 +673,7 @@
     const tableEl = document.getElementById("posts-table");
     if (!tbody) return;
 
-    const { allFiltered: list, pageItems, startIdx, totalPages } = getCurrentPagePosts();
+    const list = getFilteredSortedPosts();
     if (list.length === 0) {
       tbody.innerHTML = "";
       if (emptyEl) emptyEl.hidden = false;
@@ -1317,23 +681,13 @@
     } else {
       if (emptyEl) emptyEl.hidden = true;
       if (tableEl) tableEl.style.display = "";
-      tbody.innerHTML = pageItems.map(renderPostRow).join("");
+      tbody.innerHTML = list.map(renderPostRow).join("");
     }
 
     const summary = document.getElementById("posts-summary");
     if (summary) summary.textContent = `Menampilkan ${list.length} dari ${posts.length} post · Sumber: ${payload.endpoint || "https://api.tebar.app/v1/posts"}`;
     const footerCount = document.getElementById("posts-footer-count");
-    if (footerCount) {
-      if (list.length === 0) {
-        footerCount.textContent = `0 dari ${posts.length} post ditampilkan`;
-      } else {
-        const fromNum = startIdx + 1;
-        const toNum = startIdx + pageItems.length;
-        footerCount.textContent = `Menampilkan ${fromNum}–${toNum} dari ${list.length} post` + (list.length !== posts.length ? ` (total ${posts.length})` : "");
-      }
-    }
-
-    renderPostsPagination(list.length, totalPages);
+    if (footerCount) footerCount.textContent = `${list.length} dari ${posts.length} post ditampilkan`;
 
     document.querySelectorAll("[data-post-sort-icon]").forEach((icon) => {
       const k = icon.getAttribute("data-post-sort-icon");
@@ -1344,187 +698,6 @@
       btn.addEventListener("click", (e) => {
         e.stopPropagation();
         openActionDropdown(btn, btn.getAttribute("data-action-trigger"));
-      });
-    });
-
-    let lastCheckedPostIndex = null;
-    const rowCheckboxes = Array.from(tbody.querySelectorAll(".post-select-cb"));
-    rowCheckboxes.forEach((cb, idx) => {
-      cb.addEventListener("click", (e) => {
-        const pid = cb.getAttribute("data-post-select");
-        if (!pid) return;
-        if (e.shiftKey && lastCheckedPostIndex !== null) {
-          const [start, end] = lastCheckedPostIndex < idx ? [lastCheckedPostIndex, idx] : [idx, lastCheckedPostIndex];
-          const targetChecked = cb.checked;
-          for (let i = start; i <= end; i++) {
-            const rcb = rowCheckboxes[i];
-            if (rcb && !rcb.disabled) {
-              const rpid = rcb.getAttribute("data-post-select");
-              rcb.checked = targetChecked;
-              if (rpid) {
-                if (targetChecked) selectedPostIds.add(rpid);
-                else selectedPostIds.delete(rpid);
-              }
-            }
-          }
-        } else {
-          if (cb.checked) selectedPostIds.add(pid);
-          else selectedPostIds.delete(pid);
-        }
-        lastCheckedPostIndex = idx;
-        updatePostsBulkBar();
-        syncSelectAllPostsCheckbox();
-      });
-    });
-
-    updatePostsBulkBar();
-    syncSelectAllPostsCheckbox();
-
-    // Inline schedule edit when clicking schedule cell on editable posts
-    const openInlineSchedEditor = (triggerEl) => {
-      const rowPostId = triggerEl.getAttribute("data-inline-sched-trigger");
-      const post = posts.find((p) => p.id === rowPostId);
-      const cell = triggerEl.closest("td");
-      if (!post || !post.can_edit || !cell) return;
-
-      const defaultVal = post.scheduled_at_input || formatWibInputFromMs(Date.now() + 3600 * 1000);
-      cell.innerHTML = `
-        <form class="post-inline-sched-form">
-          <input type="datetime-local" class="field-control" value="${escapeHtml(defaultVal)}" style="height:30px;font-size:12px;padding:0 7px;width:auto;min-width:165px;" required />
-          <button type="submit" class="btn-primary" style="height:30px;padding:0 9px;font-size:11.5px;">Simpan</button>
-          <button type="button" class="btn-secondary" data-inline-sched-cancel style="height:30px;padding:0 8px;font-size:11.5px;">Batal</button>
-        </form>
-      `;
-
-      const inlineForm = cell.querySelector(".post-inline-sched-form");
-      const dtInput = inlineForm?.querySelector('input[type="datetime-local"]');
-      const saveBtn = inlineForm?.querySelector('button[type="submit"]');
-      const cancelBtn = inlineForm?.querySelector("[data-inline-sched-cancel]");
-
-      dtInput?.focus();
-
-      const restoreCell = () => {
-        renderPostsTable();
-      };
-
-      cancelBtn?.addEventListener("click", (ev) => {
-        ev.stopPropagation();
-        restoreCell();
-      });
-
-      dtInput?.addEventListener("keydown", (ev) => {
-        if (ev.key === "Escape") {
-          ev.preventDefault();
-          restoreCell();
-        }
-      });
-
-      inlineForm?.addEventListener("submit", async (ev) => {
-        ev.preventDefault();
-        ev.stopPropagation();
-        const newScheduledAt = dtInput?.value || "";
-        if (!newScheduledAt) return;
-
-        if (dtInput) dtInput.disabled = true;
-        if (saveBtn) {
-          saveBtn.disabled = true;
-          saveBtn.textContent = "Menyimpan...";
-        }
-        if (cancelBtn) cancelBtn.disabled = true;
-
-        try {
-          const targetPostId = post.post_id || post.id;
-          const res = await fetch(`${window.__TEBAR_POST_UPDATE_BASE__}/${encodeURIComponent(targetPostId)}`, {
-            method: "PATCH",
-            headers: {
-              "Content-Type": "application/json",
-              Accept: "application/json",
-              "X-CSRF-TOKEN": csrfToken()
-            },
-            body: JSON.stringify({ scheduled_at: newScheduledAt })
-          });
-          const data = await res.json().catch(() => ({}));
-          if (!res.ok || !data.ok) {
-            throw new Error(data?.error?.message || data?.message || `HTTP ${res.status}`);
-          }
-          if (data.payload) {
-            payload = data.payload;
-            posts = Array.isArray(payload.posts) ? payload.posts : [];
-            updatePostsCounts();
-          }
-          renderPostsTable();
-          showToast("Jadwal post diperbarui.", "success");
-        } catch (err) {
-          if (dtInput) dtInput.disabled = false;
-          if (saveBtn) {
-            saveBtn.disabled = false;
-            saveBtn.textContent = "Simpan";
-          }
-          if (cancelBtn) cancelBtn.disabled = false;
-          await swalAlert("error", "Gagal Mengubah Jadwal", err.message || "Terjadi kesalahan.");
-        }
-      });
-    };
-
-    tbody.querySelectorAll("[data-inline-sched-trigger]").forEach((triggerEl) => {
-      triggerEl.addEventListener("click", (e) => {
-        e.stopPropagation();
-        openInlineSchedEditor(triggerEl);
-      });
-      triggerEl.addEventListener("keydown", (e) => {
-        if (e.key === "Enter" || e.key === " ") {
-          e.preventDefault();
-          openInlineSchedEditor(triggerEl);
-        }
-      });
-    });
-  }
-
-  function renderPostsPagination(totalFiltered, totalPages) {
-    const wrap = document.getElementById("posts-pagination-wrap");
-    const controls = document.getElementById("posts-pagination-controls");
-    if (!wrap || !controls) return;
-
-    if (totalFiltered === 0) {
-      wrap.hidden = true;
-      controls.innerHTML = "";
-      return;
-    }
-
-    wrap.hidden = false;
-    const cur = postsState.page;
-    const tokens = [];
-
-    if (totalPages <= 7) {
-      for (let p = 1; p <= totalPages; p++) tokens.push(p);
-    } else {
-      tokens.push(1);
-      if (cur > 3) tokens.push("...");
-      const winStart = Math.max(2, cur - 1);
-      const winEnd = Math.min(totalPages - 1, cur + 1);
-      for (let p = winStart; p <= winEnd; p++) tokens.push(p);
-      if (cur < totalPages - 2) tokens.push("...");
-      tokens.push(totalPages);
-    }
-
-    const prevBtn = `<button type="button" class="btn-secondary" data-posts-page="${cur - 1}" ${cur <= 1 ? "disabled" : ""} style="height:30px;padding:0 10px;font-size:12px;">&lsaquo; Prev</button>`;
-    const pageBtns = tokens.map((t) => {
-      if (t === "...") {
-        return `<span style="padding:0 4px;font-size:12px;color:var(--muted-text);">&hellip;</span>`;
-      }
-      const cls = t === cur ? "btn-primary" : "btn-secondary";
-      return `<button type="button" class="${cls}" data-posts-page="${t}" style="height:30px;min-width:30px;padding:0 8px;font-size:12px;">${t}</button>`;
-    }).join("");
-    const nextBtn = `<button type="button" class="btn-secondary" data-posts-page="${cur + 1}" ${cur >= totalPages ? "disabled" : ""} style="height:30px;padding:0 10px;font-size:12px;">Next &rsaquo;</button>`;
-
-    controls.innerHTML = prevBtn + pageBtns + nextBtn;
-    controls.querySelectorAll("[data-posts-page]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const nextPage = Number(btn.getAttribute("data-posts-page"));
-        if (!Number.isFinite(nextPage) || nextPage < 1 || nextPage > totalPages || nextPage === postsState.page) return;
-        postsState.page = nextPage;
-        renderPostsTable();
-        document.getElementById("posts-table")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
       });
     });
   }
@@ -1540,27 +713,13 @@
         { title: "Platform", stateKey: "platforms", itemField: "platform", options: ALL_PLATFORMS },
         { title: "Status Post", stateKey: "statuses", itemField: "status", options: POST_STATUSES }
       ],
-      onChange: () => {
-        postsState.page = 1;
-        renderPostsTable();
-      }
+      onChange: renderPostsTable
     });
-
-    const perPageSelect = document.getElementById("posts-per-page");
-    if (perPageSelect) {
-      perPageSelect.value = String(postsState.perPage);
-      perPageSelect.addEventListener("change", () => {
-        postsState.perPage = Math.max(1, Number(perPageSelect.value) || 20);
-        postsState.page = 1;
-        renderPostsTable();
-      });
-    }
 
     const searchInput = document.getElementById("search-posts");
     if (searchInput) {
       searchInput.addEventListener("input", () => {
         postsState.search = searchInput.value;
-        postsState.page = 1;
         renderPostsTable();
       });
     }
@@ -1573,7 +732,6 @@
           postsState.sortKey = key;
           postsState.sortDir = key === "scheduled_ts" ? "desc" : "asc";
         }
-        postsState.page = 1;
         renderPostsTable();
       });
     });
@@ -1641,11 +799,6 @@
 
         if (!sourcePost) return;
 
-        swalLoading(
-          mode === "edit" ? "Memperbarui Post..." : "Menduplikasi Post...",
-          "Menghubungi Tebar API..."
-        );
-
         try {
           let url = "";
           let method = "POST";
@@ -1680,7 +833,7 @@
           const data = await res.json();
           if (!res.ok || !data.ok) {
             const msg = data?.error?.message || data?.message || `HTTP ${res.status}`;
-            await swalAlert("error", "Gagal Memproses Post", msg);
+            showToast(`Gagal memproses post: ${msg}`);
             return;
           }
 
@@ -1691,348 +844,15 @@
             updatePostsCounts();
             renderPostsTable();
           }
-          await swalAlert(
-            "success",
-            mode === "edit" ? "Post Diperbarui" : "Post Diduplikasi",
-            mode === "edit" ? "Post berhasil diperbarui di Tebar." : "Post berhasil diduplikasi."
-          );
+          showToast(mode === "edit" ? "Post berhasil diperbarui" : "Post berhasil diduplikasi");
         } catch (err) {
-          await swalAlert("error", "Gagal Mengirim Request", err.message);
+          showToast(`Gagal mengirim request: ${err.message}`);
         }
       });
     }
 
     updatePostsCounts();
     renderPostsTable();
-
-    // Bulk Edit Waktu Modal & Selection Handlers (/posts)
-    const selectAllPostsEl = document.getElementById("posts-select-all");
-    const selectAllEditableBtn = document.getElementById("btn-posts-select-all-editable");
-    const clearSelectionBtn = document.getElementById("btn-posts-clear-selection");
-    const bulkSchedTopBtn = document.getElementById("btn-posts-bulk-schedule-top");
-    const bulkSchedBarBtn = document.getElementById("btn-posts-bulk-schedule");
-    const bulkSchedModal = document.getElementById("posts-bulk-schedule-modal");
-    const bulkSchedForm = document.getElementById("posts-bulk-schedule-form");
-    const bulkSchedSub = document.getElementById("posts-bulk-sched-sub");
-    const bulkSchedCloseBtn = document.getElementById("btn-close-bulk-sched");
-    const bulkSchedCancelBtn = document.getElementById("btn-cancel-bulk-sched");
-    const bulkSchedStartInput = document.getElementById("bulk-sched-start-at");
-    const bulkSchedOrderSelect = document.getElementById("bulk-sched-order");
-    const bulkSchedIntervalInput = document.getElementById("bulk-sched-interval-val");
-    const bulkSchedMaxWrap = document.getElementById("bulk-sched-max-wrap");
-    const bulkSchedMaxInput = document.getElementById("bulk-sched-interval-max");
-    const bulkSchedMinLabel = document.getElementById("bulk-sched-min-label");
-    const bulkSchedUnitSelect = document.getElementById("bulk-sched-interval-unit");
-    const bulkSchedRandomChk = document.getElementById("bulk-sched-random");
-    const bulkSchedShiftDir = document.getElementById("bulk-sched-shift-dir");
-    const bulkSchedShiftVal = document.getElementById("bulk-sched-shift-val");
-    const bulkSchedShiftUnit = document.getElementById("bulk-sched-shift-unit");
-    const bulkSchedSameInput = document.getElementById("bulk-sched-same-at");
-    const bulkSchedPreviewCount = document.getElementById("bulk-sched-preview-count");
-    const bulkSchedPreviewList = document.getElementById("bulk-sched-preview-list");
-
-    const closeBulkSchedModal = () => bulkSchedModal?.classList.remove("open");
-
-    selectAllPostsEl?.addEventListener("change", () => {
-      const editableVisible = getCurrentPagePosts().pageItems.filter((p) => p.can_edit);
-      editableVisible.forEach((p) => {
-        if (selectAllPostsEl.checked) selectedPostIds.add(p.id);
-        else selectedPostIds.delete(p.id);
-      });
-      renderPostsTable();
-    });
-
-    selectAllEditableBtn?.addEventListener("click", () => {
-      getFilteredSortedPosts().filter((p) => p.can_edit).forEach((p) => selectedPostIds.add(p.id));
-      renderPostsTable();
-    });
-
-    clearSelectionBtn?.addEventListener("click", () => {
-      selectedPostIds.clear();
-      renderPostsTable();
-    });
-
-    function computeBulkSchedulePlan() {
-      const mode = document.querySelector('input[name="bulk_sched_mode"]:checked')?.value || "interval";
-      let items = getUniqueSelectedEditablePosts();
-      if (mode === "interval" && bulkSchedOrderSelect?.value === "oldest") {
-        items = [...items].sort((a, b) => (a.scheduled_ts || 0) - (b.scheduled_ts || 0));
-      }
-
-      const plan = [];
-      if (items.length === 0) return plan;
-
-      if (mode === "same") {
-        const targetMs = parseWibInputMs(bulkSchedSameInput?.value || "") ?? (Date.now() + 3600 * 1000);
-        const targetInput = formatWibInputFromMs(targetMs);
-        const targetReadable = formatWibReadableFromMs(targetMs);
-        items.forEach((p) => {
-          plan.push({
-            post: p,
-            post_id: p.post_id || p.id,
-            scheduled_at: targetInput,
-            readable: targetReadable
-          });
-        });
-        return plan;
-      }
-
-      if (mode === "shift") {
-        const dir = Number(bulkSchedShiftDir?.value || 1) >= 0 ? 1 : -1;
-        const val = Math.max(1, Number(bulkSchedShiftVal?.value || 60));
-        const unit = bulkSchedShiftUnit?.value || "minutes";
-        const deltaMs = dir * val * (unit === "days" ? 86400000 : (unit === "hours" ? 3600000 : 60000));
-        const fallbackBase = Date.now() + 3600 * 1000;
-        items.forEach((p) => {
-          const curMs = parseWibInputMs(p.scheduled_at_input || "") ?? fallbackBase;
-          const nextMs = Math.max(Date.now() + 60000, curMs + deltaMs);
-          plan.push({
-            post: p,
-            post_id: p.post_id || p.id,
-            scheduled_at: formatWibInputFromMs(nextMs),
-            readable: formatWibReadableFromMs(nextMs)
-          });
-        });
-        return plan;
-      }
-
-      // Interval mode
-      const startMs = parseWibInputMs(bulkSchedStartInput?.value || "") ?? (Date.now() + 3600 * 1000);
-      const minVal = Math.max(1, Number(bulkSchedIntervalInput?.value || 30));
-      const useRandom = Boolean(bulkSchedRandomChk?.checked);
-      const maxVal = useRandom ? Math.max(minVal, Number(bulkSchedMaxInput?.value || minVal)) : minVal;
-      const mult = (bulkSchedUnitSelect?.value || "minutes") === "hours" ? 3600000 : 60000;
-
-      let cursorMs = startMs;
-      items.forEach((p, idx) => {
-        if (idx > 0) {
-          const stepUnits = useRandom
-            ? (minVal + Math.floor(Math.random() * (maxVal - minVal + 1)))
-            : minVal;
-          cursorMs += stepUnits * mult;
-        }
-        plan.push({
-          post: p,
-          post_id: p.post_id || p.id,
-          scheduled_at: formatWibInputFromMs(cursorMs),
-          readable: formatWibReadableFromMs(cursorMs)
-        });
-      });
-
-      return plan;
-    }
-
-    function syncBulkSchedModeUi() {
-      const mode = document.querySelector('input[name="bulk_sched_mode"]:checked')?.value || "interval";
-      const pInt = document.getElementById("bulk-sched-pane-interval");
-      const pShift = document.getElementById("bulk-sched-pane-shift");
-      const pSame = document.getElementById("bulk-sched-pane-same");
-      if (pInt) pInt.hidden = mode !== "interval";
-      if (pShift) pShift.hidden = mode !== "shift";
-      if (pSame) pSame.hidden = mode !== "same";
-
-      const isRandom = Boolean(bulkSchedRandomChk?.checked);
-      if (bulkSchedMaxWrap) bulkSchedMaxWrap.hidden = !isRandom;
-      if (bulkSchedMinLabel) bulkSchedMinLabel.textContent = isRandom ? "Minimal Interval" : "Jarak Interval";
-
-      const plan = computeBulkSchedulePlan();
-      if (bulkSchedPreviewCount) bulkSchedPreviewCount.textContent = String(plan.length);
-      if (bulkSchedPreviewList) {
-        if (plan.length === 0) {
-          bulkSchedPreviewList.innerHTML = `<div style="color:var(--muted-text);">Belum ada post yang dipilih.</div>`;
-        } else {
-          const shown = plan.slice(0, 8);
-          const extra = Math.max(0, plan.length - 8);
-          bulkSchedPreviewList.innerHTML = shown.map((entry, idx) => `
-            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 8px;border:1px solid var(--border);border-radius:8px;background:var(--surface);">
-              <div style="min-width:0;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
-                <strong>#${idx + 1}</strong> ${escapeHtml(entry.post.display_name)} — ${escapeHtml((entry.post.content || "(Tanpa teks)").slice(0, 38))}
-              </div>
-              <div style="flex-shrink:0;text-align:right;">
-                <span style="color:var(--muted-text);text-decoration:line-through;margin-right:4px;">${escapeHtml(entry.post.scheduled_at_formatted || "-")}</span>
-                <span style="font-weight:600;color:#2563eb;">${escapeHtml(entry.readable)}</span>
-              </div>
-            </div>
-          `).join("") + (extra > 0 ? `<div style="text-align:center;color:var(--muted-text);padding:4px;">+ ${extra} post lainnya...</div>` : "");
-        }
-      }
-    }
-
-    function openBulkScheduleModal() {
-      if (!bulkSchedModal) return;
-      if (selectedPostIds.size === 0) {
-        const editable = getFilteredSortedPosts().filter((p) => p.can_edit);
-        if (editable.length === 0) {
-          swalAlert("warning", "Tidak Ada Post yang Bisa Diedit", "Semua post yang tampil sudah terbit atau tidak ada post terjadwal/draft.");
-          return;
-        }
-        editable.forEach((p) => selectedPostIds.add(p.id));
-        renderPostsTable();
-      }
-
-      const uniqueCount = getUniqueSelectedEditablePosts().length;
-      if (bulkSchedSub) {
-        bulkSchedSub.textContent = `${uniqueCount} post terjadwal/draft terpilih siap diperbarui jadwal waktunya.`;
-      }
-      const nextHourMs = Math.ceil((Date.now() + 30 * 60000) / 1800000) * 1800000;
-      const defaultWib = formatWibInputFromMs(nextHourMs);
-      if (bulkSchedStartInput && !bulkSchedStartInput.value) bulkSchedStartInput.value = defaultWib;
-      if (bulkSchedSameInput && !bulkSchedSameInput.value) bulkSchedSameInput.value = defaultWib;
-
-      syncBulkSchedModeUi();
-      bulkSchedModal.classList.add("open");
-    }
-
-    bulkSchedTopBtn?.addEventListener("click", openBulkScheduleModal);
-    bulkSchedBarBtn?.addEventListener("click", openBulkScheduleModal);
-    bulkSchedCloseBtn?.addEventListener("click", closeBulkSchedModal);
-    bulkSchedCancelBtn?.addEventListener("click", closeBulkSchedModal);
-    bulkSchedModal?.addEventListener("click", (e) => {
-      if (e.target === bulkSchedModal) closeBulkSchedModal();
-    });
-
-    document.querySelectorAll('input[name="bulk_sched_mode"]').forEach((r) => r.addEventListener("change", syncBulkSchedModeUi));
-    [
-      bulkSchedStartInput,
-      bulkSchedOrderSelect,
-      bulkSchedIntervalInput,
-      bulkSchedMaxInput,
-      bulkSchedUnitSelect,
-      bulkSchedRandomChk,
-      bulkSchedShiftDir,
-      bulkSchedShiftVal,
-      bulkSchedShiftUnit,
-      bulkSchedSameInput
-    ].forEach((el) => {
-      el?.addEventListener("input", syncBulkSchedModeUi);
-      el?.addEventListener("change", syncBulkSchedModeUi);
-    });
-
-    bulkSchedForm?.addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const plan = computeBulkSchedulePlan();
-      if (plan.length === 0 || !window.__TEBAR_POST_BULK_SCHEDULE_URL__) return;
-
-      closeBulkSchedModal();
-
-      const abortController = typeof AbortController === "function" ? new AbortController() : null;
-      let isCancelled = false;
-      let updatedTotal = 0;
-      let failedTotal = 0;
-      let firstError = "";
-
-      if (window.Swal) {
-        Swal.fire({
-          title: "Menyimpan Bulk Edit Waktu",
-          html: `
-            <div style="text-align:left;font-size:13px;">
-              <div style="display:flex;justify-content:space-between;margin-bottom:6px;">
-                <span id="swal-sched-stage" style="font-weight:600;">Mengirim pembaruan jadwal ke Tebar API...</span>
-                <span id="swal-sched-pct" style="font-weight:700;color:#2563eb;">0%</span>
-              </div>
-              <div style="height:10px;border-radius:999px;background:rgba(148,163,184,.25);overflow:hidden;margin-bottom:8px;">
-                <div id="swal-sched-bar" style="width:0%;height:100%;background:linear-gradient(90deg,#2563eb,#0ea5e9);transition:width .2s ease;"></div>
-              </div>
-              <div id="swal-sched-detail" style="font-size:12px;color:#64748b;">0 dari ${plan.length} post diperbarui...</div>
-            </div>
-          `,
-          width: 440,
-          allowOutsideClick: false,
-          allowEscapeKey: false,
-          showConfirmButton: false,
-          showCancelButton: true,
-          cancelButtonText: "Batalkan",
-          buttonsStyling: false,
-          customClass: {
-            popup: "tebar-swal-popup",
-            title: "tebar-swal-title",
-            htmlContainer: "tebar-swal-html",
-            actions: "tebar-swal-actions",
-            cancelButton: "tebar-swal-cancel"
-          }
-        }).then((res) => {
-          if (res?.dismiss === Swal.DismissReason.cancel) {
-            isCancelled = true;
-            abortController?.abort();
-          }
-        });
-      }
-
-      const chunks = [];
-      for (let i = 0; i < plan.length; i += 10) {
-        chunks.push(plan.slice(i, i + 10));
-      }
-
-      try {
-        for (let c = 0; c < chunks.length; c++) {
-          if (isCancelled || abortController?.signal?.aborted) break;
-          const batch = chunks[c];
-          const res = await fetch(window.__TEBAR_POST_BULK_SCHEDULE_URL__, {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-              Accept: "application/json",
-              "X-CSRF-TOKEN": csrfToken()
-            },
-            signal: abortController?.signal,
-            body: JSON.stringify({
-              items: batch.map((x) => ({
-                post_id: x.post_id,
-                scheduled_at: x.scheduled_at
-              }))
-            })
-          });
-          const data = await res.json().catch(() => ({}));
-          if (!res.ok && (data.updated_count || 0) === 0) {
-            failedTotal += batch.length;
-            if (!firstError) firstError = data?.error?.message || data?.message || `HTTP ${res.status}`;
-          } else {
-            updatedTotal += Number(data.updated_count || 0);
-            failedTotal += Number(data.failed_count || 0);
-            if (!firstError && Array.isArray(data.errors) && data.errors[0]?.message) {
-              firstError = data.errors[0].message;
-            }
-          }
-
-          const processed = Math.min(plan.length, (c + 1) * 10);
-          const pct = Math.round((processed / plan.length) * 100);
-          const container = window.Swal ? Swal.getHtmlContainer() : null;
-          if (container) {
-            const pctEl = container.querySelector("#swal-sched-pct");
-            const barEl = container.querySelector("#swal-sched-bar");
-            const detailEl = container.querySelector("#swal-sched-detail");
-            if (pctEl) pctEl.textContent = `${pct}%`;
-            if (barEl) barEl.style.width = `${pct}%`;
-            if (detailEl) detailEl.textContent = `${updatedTotal} berhasil dari ${processed}/${plan.length} post diproses...`;
-          }
-        }
-
-        if (window.Swal && Swal.isVisible()) Swal.close();
-
-        if (updatedTotal > 0) {
-          selectedPostIds.clear();
-          await reload();
-        }
-
-        if (isCancelled) {
-          await swalAlert("info", "Bulk Edit Waktu Dibatalkan", `${updatedTotal} jadwal post sudah sempat diperbarui.`);
-        } else if (failedTotal > 0 && updatedTotal === 0) {
-          await swalAlert("error", "Bulk Edit Waktu Gagal", firstError || "Semua pembaruan jadwal gagal.");
-        } else if (failedTotal > 0) {
-          await swalAlert("warning", "Sebagian Jadwal Diperbarui", `${updatedTotal} post berhasil diubah waktunya, ${failedTotal} gagal (${firstError}).`);
-        } else {
-          await swalAlert("success", "Bulk Edit Waktu Selesai", `${updatedTotal} post berhasil diperbarui jadwal waktunya.`);
-        }
-      } catch (err) {
-        if (window.Swal && Swal.isVisible()) Swal.close();
-        if (isCancelled || err?.name === "AbortError") {
-          if (updatedTotal > 0) await reload();
-          await swalAlert("info", "Bulk Edit Waktu Dibatalkan", `${updatedTotal} jadwal post sudah sempat diperbarui.`);
-        } else {
-          await swalAlert("error", "Bulk Edit Waktu Gagal", err.message || "Gagal menghubungi server.");
-        }
-      }
-    });
 
     initLocalDraftsModal({
       openBtnId: "btn-posts-local-drafts",
@@ -2043,6 +863,235 @@
       countElId: "posts-local-drafts-count",
       kind: ""
     });
+  }
+
+  let galleryPickerController = null;
+
+  function initGalleryPickerModal() {
+    const modal = document.getElementById("gallery-picker-modal");
+    if (!modal) return null;
+
+    const titleEl = document.getElementById("gallery-picker-title");
+    const subtitleEl = document.getElementById("gallery-picker-subtitle");
+    const closeBtn = document.getElementById("btn-close-gallery-picker");
+    const cancelBtn = document.getElementById("btn-cancel-gallery-picker");
+    const confirmBtn = document.getElementById("btn-confirm-gallery-picker");
+    const searchEl = document.getElementById("gallery-picker-search");
+    const sourceEl = document.getElementById("gallery-picker-source");
+    const usageTabs = document.getElementById("gallery-picker-usage-tabs");
+    const bulkBar = document.getElementById("gallery-picker-bulk-actions");
+    const hintEl = document.getElementById("gallery-picker-hint");
+    const selectVisibleBtn = document.getElementById("btn-gp-select-visible");
+    const clearSelBtn = document.getElementById("btn-gp-clear-selection");
+    const gridEl = document.getElementById("gallery-picker-grid");
+    const statusEl = document.getElementById("gallery-picker-selection-status");
+    const countAllEl = document.getElementById("gp-count-all");
+    const countUnusedEl = document.getElementById("gp-count-unused");
+    const countUsedEl = document.getElementById("gp-count-used");
+
+    const state = {
+      mode: "single",
+      usage: "all",
+      inUseIds: [],
+      emptySlots: 0,
+      items: [],
+      selectedIds: new Set(),
+      selectedMap: new Map(),
+      onConfirm: null,
+      searchTimer: null
+    };
+
+    const closeModal = () => modal.classList.remove("open");
+
+    function updateSelectionUi() {
+      const count = state.selectedIds.size;
+      if (confirmBtn) {
+        confirmBtn.disabled = count === 0;
+        confirmBtn.textContent = count > 0 ? `Terapkan Gambar (${count})` : "Terapkan Gambar";
+      }
+      if (statusEl) {
+        if (count === 0) {
+          statusEl.textContent = state.mode === "multiple" && state.emptySlots > 0
+            ? `Belum ada gambar dipilih · Item kosong saat ini: ${state.emptySlots}`
+            : "Belum ada gambar dipilih";
+        } else if (state.mode === "multiple" && state.emptySlots > 0) {
+          statusEl.textContent = `Terpilih: ${count} gambar (untuk ${state.emptySlots} item kosong)`;
+        } else {
+          statusEl.textContent = `Terpilih: ${count} gambar`;
+        }
+      }
+    }
+
+    function renderGrid() {
+      if (!gridEl) return;
+      if (state.items.length === 0) {
+        gridEl.innerHTML = `<div style="grid-column:1/-1;text-align:center;padding:34px 16px;font-size:12.5px;color:var(--muted-text);">Tidak ada gambar di galeri yang cocok dengan filter ini.</div>`;
+        updateSelectionUi();
+        return;
+      }
+
+      gridEl.innerHTML = state.items.map((item) => {
+        const isSelected = state.selectedIds.has(item.id);
+        let badgeHtml = `<span class="gallery-picker-badge">Belum Digunakan</span>`;
+        if (item.in_current_batch && item.usage_count === 0) {
+          badgeHtml = `<span class="gallery-picker-badge is-batch">Dipakai di Antrean</span>`;
+        } else if (item.is_used) {
+          badgeHtml = `<span class="gallery-picker-badge is-used">Sudah Digunakan (${Math.max(1, item.usage_count)}&times;)</span>`;
+        }
+
+        const dims = item.width && item.height ? `${item.width}&times;${item.height}` : `${Math.max(1, Math.round((item.file_size || 0) / 1024))} KB`;
+        const subText = item.usage_summary || `${item.source_label || "Galeri"} · ${dims}`;
+
+        return `
+          <div class="gallery-picker-card ${isSelected ? "is-selected" : ""}" data-gp-id="${item.id}" role="button" tabindex="0">
+            <div class="gallery-picker-thumb">
+              <img src="${escapeHtml(item.preview_url)}" alt="${escapeHtml(item.display_name)}" loading="lazy" />
+              <span class="gallery-picker-check">${isSelected ? "&#10003;" : ""}</span>
+              ${badgeHtml}
+            </div>
+            <div class="gallery-picker-meta">
+              <div class="gallery-picker-name font-mono" title="${escapeHtml(item.display_name)}">${escapeHtml(item.display_name)}</div>
+              <div class="gallery-picker-sub" title="${escapeHtml(subText)}">${escapeHtml(subText)}</div>
+            </div>
+          </div>
+        `;
+      }).join("");
+
+      gridEl.querySelectorAll("[data-gp-id]").forEach((card) => {
+        const toggle = () => {
+          const id = Number(card.getAttribute("data-gp-id"));
+          const found = state.items.find((x) => x.id === id);
+          if (!found) return;
+          if (state.mode === "single") {
+            state.selectedIds.clear();
+            state.selectedMap.clear();
+            state.selectedIds.add(id);
+            state.selectedMap.set(id, found);
+          } else if (state.selectedIds.has(id)) {
+            state.selectedIds.delete(id);
+            state.selectedMap.delete(id);
+          } else {
+            state.selectedIds.add(id);
+            state.selectedMap.set(id, found);
+          }
+          renderGrid();
+        };
+        card.addEventListener("click", toggle);
+        card.addEventListener("keydown", (e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            toggle();
+          }
+        });
+      });
+
+      updateSelectionUi();
+    }
+
+    async function loadItems() {
+      if (!gridEl) return;
+      gridEl.innerHTML = `<div style="grid-column:1/-1;text-align:center;padding:34px 16px;font-size:12.5px;color:var(--muted-text);">Memuat gambar dari galeri...</div>`;
+      const params = new URLSearchParams();
+      params.set("usage", state.usage);
+      if (sourceEl && sourceEl.value && sourceEl.value !== "all") params.set("source", sourceEl.value);
+      if (searchEl && searchEl.value.trim() !== "") params.set("q", searchEl.value.trim());
+      if (state.inUseIds.length > 0) params.set("in_use_ids", state.inUseIds.join(","));
+
+      try {
+        const res = await fetch(`${window.__TEBAR_GALLERY_API_URL__ || "/api/gallery"}?${params.toString()}`, {
+          headers: { Accept: "application/json" }
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) {
+          gridEl.innerHTML = `<div style="grid-column:1/-1;text-align:center;padding:30px 16px;font-size:12.5px;color:#b91c1c;">Gagal memuat galeri.</div>`;
+          return;
+        }
+        state.items = Array.isArray(data.items) ? data.items : [];
+        if (countAllEl) countAllEl.textContent = String(data.stats?.total ?? 0);
+        if (countUnusedEl) countUnusedEl.textContent = String(data.stats?.unused ?? 0);
+        if (countUsedEl) countUsedEl.textContent = String(data.stats?.used ?? 0);
+        renderGrid();
+      } catch (err) {
+        gridEl.innerHTML = `<div style="grid-column:1/-1;text-align:center;padding:30px 16px;font-size:12.5px;color:#b91c1c;">Error memuat galeri: ${escapeHtml(err.message)}</div>`;
+      }
+    }
+
+    usageTabs?.querySelectorAll("[data-gp-usage]").forEach((tab) => {
+      tab.addEventListener("click", () => {
+        state.usage = tab.getAttribute("data-gp-usage") || "all";
+        usageTabs.querySelectorAll("[data-gp-usage]").forEach((t) => {
+          t.classList.toggle("is-active", t === tab);
+        });
+        loadItems();
+      });
+    });
+
+    sourceEl?.addEventListener("change", loadItems);
+    searchEl?.addEventListener("input", () => {
+      clearTimeout(state.searchTimer);
+      state.searchTimer = setTimeout(loadItems, 220);
+    });
+
+    selectVisibleBtn?.addEventListener("click", () => {
+      state.items.forEach((it) => {
+        state.selectedIds.add(it.id);
+        state.selectedMap.set(it.id, it);
+      });
+      renderGrid();
+    });
+
+    clearSelBtn?.addEventListener("click", () => {
+      state.selectedIds.clear();
+      state.selectedMap.clear();
+      renderGrid();
+    });
+
+    closeBtn?.addEventListener("click", closeModal);
+    cancelBtn?.addEventListener("click", closeModal);
+    modal.addEventListener("click", (e) => {
+      if (e.target === modal) closeModal();
+    });
+
+    confirmBtn?.addEventListener("click", async () => {
+      const chosen = Array.from(state.selectedMap.values());
+      if (chosen.length === 0 || typeof state.onConfirm !== "function") return;
+      closeModal();
+      await state.onConfirm(chosen);
+    });
+
+    return {
+      open(opts = {}) {
+        state.mode = opts.mode === "multiple" ? "multiple" : "single";
+        state.usage = opts.defaultUsage || "all";
+        state.inUseIds = Array.isArray(opts.inUseIds) ? opts.inUseIds : [];
+        state.emptySlots = Number(opts.emptySlots || 0);
+        state.selectedIds.clear();
+        state.selectedMap.clear();
+        state.onConfirm = opts.onConfirm || null;
+
+        if (titleEl) titleEl.textContent = opts.title || "Pilih Gambar dari Galeri";
+        if (subtitleEl) {
+          subtitleEl.textContent = opts.subtitle || (state.mode === "multiple"
+            ? "Mode Bulk — pilih beberapa gambar untuk diisi ke item kosong"
+            : "Mode Satuan — pilih 1 gambar dari galeri");
+        }
+        if (bulkBar) bulkBar.hidden = state.mode !== "multiple";
+        if (hintEl && state.emptySlots > 0) {
+          hintEl.textContent = `Klik kartu untuk memilih gambar (${state.emptySlots} item kosong siap diisi).`;
+        } else if (hintEl) {
+          hintEl.textContent = "Klik kartu untuk memilih banyak gambar.";
+        }
+        if (searchEl) searchEl.value = "";
+        if (sourceEl) sourceEl.value = "all";
+        usageTabs?.querySelectorAll("[data-gp-usage]").forEach((t) => {
+          t.classList.toggle("is-active", t.getAttribute("data-gp-usage") === state.usage);
+        });
+
+        updateSelectionUi();
+        modal.classList.add("open");
+        loadItems();
+      }
+    };
   }
 
   function initLocalDraftsModal(cfg) {
@@ -2127,28 +1176,17 @@
         listEl.querySelectorAll("[data-delete-draft]").forEach((btn) => {
           btn.addEventListener("click", async () => {
             const id = btn.getAttribute("data-delete-draft");
-            const confirmed = await swalConfirm({
-              title: "Hapus Draft Lokal?",
-              text: "Draft yang dihapus tidak dapat dikembalikan.",
-              icon: "warning",
-              confirmButtonText: "Ya, Hapus",
-              danger: true
-            });
-            if (!confirmed) return;
-
             btn.disabled = true;
-            swalLoading("Menghapus Draft...", "Menghapus draft dari database...");
             try {
               const res = await fetch(`${draftsBase}/${encodeURIComponent(id)}`, {
                 method: "DELETE",
                 headers: { Accept: "application/json", "X-CSRF-TOKEN": csrfToken() }
               });
               if (!res.ok) throw new Error(`HTTP ${res.status}`);
-              if (typeof Swal !== "undefined") Swal.close();
-              showToast("Draft lokal dihapus.", "success");
+              showToast("Draft lokal dihapus.");
               await renderList();
             } catch (err) {
-              await swalAlert("error", "Gagal Menghapus Draft", err.message);
+              showToast(`Gagal menghapus draft: ${err.message}`);
               btn.disabled = false;
             }
           });
@@ -2389,10 +1427,6 @@
 
       if (rule.noAngleBrackets && /[<>]/.test(text)) {
         issues.push("Deskripsi YouTube tidak boleh mengandung < atau >.");
-      }
-
-      if (acc.platform === "whatsapp" && text.trim().length < 1 && stats.total < 1) {
-        issues.push("WhatsApp butuh minimal 1 huruf atau media (foto/video).");
       }
 
       if (acc.platform === "instagram") {
@@ -3501,6 +2535,59 @@
       fileInput.value = "";
     });
 
+    document.getElementById("btn-composer-pick-gallery")?.addEventListener("click", () => {
+      if (!galleryPickerController) return;
+      const alreadyAttachedIds = uploadedMedia
+        .map((m) => Number(m.media_asset_id || 0))
+        .filter((id) => id > 0);
+
+      galleryPickerController.open({
+        mode: "multiple",
+        defaultUsage: "unused",
+        inUseIds: alreadyAttachedIds,
+        title: "Pilih Gambar dari Galeri",
+        subtitle: "Pilih 1 atau beberapa gambar dari galeri untuk dilampirkan ke post ini",
+        onConfirm: async (chosenAssets) => {
+          showError("");
+          if (uploadStatus) uploadStatus.textContent = `Menyiapkan ${chosenAssets.length} gambar dari galeri...`;
+          for (const asset of chosenAssets) {
+            try {
+              const res = await fetch(window.__TEBAR_MEDIA_FROM_GALLERY_URL__ || "/api/media/upload-from-gallery", {
+                method: "POST",
+                headers: {
+                  "Content-Type": "application/json",
+                  Accept: "application/json",
+                  "X-CSRF-TOKEN": csrfToken()
+                },
+                body: JSON.stringify({ media_asset_id: asset.id })
+              });
+              const data = await res.json();
+              if (!res.ok || !data.ok || !data.media?.id) {
+                showError(data?.error?.message || data?.message || `Gagal melampirkan ${asset.display_name}`);
+              } else {
+                uploadedMedia.push({
+                  id: data.media.id,
+                  media_asset_id: data.media_asset_id || asset.id,
+                  name: data.name || asset.display_name,
+                  kind: "image",
+                  previewUrl: data.preview_url || asset.preview_url
+                });
+                renderUploadedMedia();
+                renderTabsBar();
+                renderToolbarPills();
+                renderValidationAndNotices();
+                renderLivePreviews();
+                updateCharRing();
+              }
+            } catch (err) {
+              showError(`Gagal melampirkan ${asset.display_name}: ${err.message}`);
+            }
+          }
+          if (uploadStatus) uploadStatus.textContent = "";
+        }
+      });
+    });
+
     form.addEventListener("submit", async (e) => {
       e.preventDefault();
       showError("");
@@ -3547,7 +2634,6 @@
       });
 
       if (submitBtn) submitBtn.disabled = true;
-      swalLoading("Memproses Post...", "Sedang memposting / menjadwalkan postingan...");
       try {
         const res = await fetch(window.__TEBAR_POST_CREATE_URL__, {
           method: "POST",
@@ -3561,41 +2647,19 @@
             media_ids: stats.mediaIds,
             media_urls: stats.urls,
             targets,
-            scheduled_at: scheduledAt,
-            auto_delete_policy: document.getElementById("composer-auto-delete-policy")?.value || window.__TEBAR_AUTO_DELETE_POLICY__ || "never"
+            scheduled_at: scheduledAt
           })
         });
 
         const data = await res.json();
         if (!res.ok || !data.ok) {
-          const msg = data?.error?.message || data?.message || `HTTP ${res.status}`;
-          showError(msg);
-          await swalAlert("error", "Gagal Mengirim Post", msg);
+          showError(data?.error?.message || data?.message || `HTTP ${res.status}`);
           return;
         }
 
-        if (currentSingleDraftId) {
-          try {
-            await fetch(`${window.__TEBAR_DRAFTS_API__ || "/api/drafts"}/${encodeURIComponent(currentSingleDraftId)}`, {
-              method: "DELETE",
-              headers: { Accept: "application/json", "X-CSRF-TOKEN": csrfToken() }
-            });
-            setActiveSingleDraftId(null);
-            if (window.history?.replaceState) {
-              const cleanUrl = new URL(window.location.href);
-              cleanUrl.searchParams.delete("draft");
-              window.history.replaceState({}, "", cleanUrl.toString());
-            }
-          } catch {
-            // Non-fatal: post is already published to Tebar
-          }
-        }
-
-        await swalAlert("success", "Post Berhasil Diproses", "Postingan berhasil diproses.");
         window.location.href = data.redirect || window.__TEBAR_POSTS_INDEX_URL__;
       } catch (err) {
         showError(`Gagal mengirim post: ${err.message}`);
-        await swalAlert("error", "Gagal Mengirim Post", err.message);
       } finally {
         if (submitBtn) submitBtn.disabled = false;
       }
@@ -3606,7 +2670,6 @@
     const singleDraftIdSpan = document.getElementById("composer-active-draft-id");
     const singleDraftsCountEl = document.getElementById("composer-drafts-count");
     const saveSingleDraftBtn = document.getElementById("btn-composer-save-draft");
-    const composerAutoDeleteEl = document.getElementById("composer-auto-delete-policy");
 
     function setActiveSingleDraftId(id) {
       currentSingleDraftId = id ? Number(id) : null;
@@ -3652,9 +2715,6 @@
       });
       if (scheduleWrap) scheduleWrap.hidden = publishMode !== "schedule";
       if (scheduleInput) scheduleInput.value = String(p.scheduled_at || "");
-      if (composerAutoDeleteEl && p.auto_delete_policy) {
-        composerAutoDeleteEl.value = String(p.auto_delete_policy);
-      }
       syncScheduleLabels();
 
       renderUploadedMedia();
@@ -3685,7 +2745,6 @@
       }
 
       saveSingleDraftBtn.disabled = true;
-      swalLoading("Menyimpan Draft...", "Menyimpan draft post satuan ke database lokal...");
       try {
         const res = await fetch(window.__TEBAR_DRAFTS_API__ || "/api/drafts", {
           method: "POST",
@@ -3706,34 +2765,25 @@
               media_urls_text: mediaUrlsEl?.value || "",
               uploaded_media: uploadedMedia,
               publish_mode: publishMode,
-              scheduled_at: scheduleInput?.value || "",
-              auto_delete_policy: composerAutoDeleteEl?.value || "never"
+              scheduled_at: scheduleInput?.value || ""
             }
           })
         });
         const data = await res.json();
         if (!res.ok || !data.ok) {
-          const msg = data?.message || "Gagal menyimpan draft lokal.";
-          showError(msg);
-          await swalAlert("error", "Gagal Menyimpan Draft", msg);
+          showError(data?.message || "Gagal menyimpan draft lokal.");
           return;
         }
         setActiveSingleDraftId(data.draft?.id || null);
         await singleDraftsModal.refreshCount();
-        await swalAlert("success", "Draft Tersimpan", "Draft post satuan berhasil disimpan di aplikasi.");
+        showToast("Draft post satuan tersimpan di aplikasi.");
       } catch (err) {
         showError(`Gagal menyimpan draft: ${err.message}`);
-        await swalAlert("error", "Gagal Menyimpan Draft", err.message);
       } finally {
         saveSingleDraftBtn.disabled = false;
       }
     });
 
-    if (selectedIds.size === 0 && !window.__TEBAR_INITIAL_DRAFT__) {
-      availAccounts.forEach((a) => {
-        if (!a.is_expired) selectedIds.add(a.id);
-      });
-    }
     renderUploadedMedia();
     renderAll();
     if (window.__TEBAR_INITIAL_DRAFT__) {
@@ -3750,7 +2800,6 @@
     const openers = document.querySelectorAll("[data-open-api-modal]");
     const closeBtn = document.getElementById("btn-close-modal");
     const cancelBtn = document.getElementById("btn-cancel-modal");
-    const form = document.getElementById("api-config-form");
 
     const closeModal = () => modal.classList.remove("open");
     openers.forEach((btn) => {
@@ -3765,196 +2814,16 @@
     modal.addEventListener("click", (e) => {
       if (e.target === modal) closeModal();
     });
-
-    form?.addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const submitter = e.submitter || null;
-      const isClear = submitter?.name === "clear";
-      if (isClear) {
-        const ok = await swalConfirm({
-          title: "Hapus API Key Tebar?",
-          text: "API Key Tebar akan dihapus dari database pengaturan aplikasi.",
-          icon: "warning",
-          confirmButtonText: "Ya, Hapus Key",
-          danger: true
-        });
-        if (!ok) return;
-      }
-
-      const fd = new FormData(form);
-      if (submitter?.name) {
-        fd.append(submitter.name, submitter.value || "1");
-      }
-
-      swalLoading(
-        isClear ? "Menghapus Konfigurasi..." : "Menyimpan Konfigurasi...",
-        "Memperbarui konfigurasi API Tebar..."
-      );
-      try {
-        const res = await fetch(form.getAttribute("action"), {
-          method: "POST",
-          headers: { Accept: "application/json", "X-CSRF-TOKEN": csrfToken() },
-          body: fd
-        });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok || !data.ok) {
-          const firstErr = data?.errors ? Object.values(data.errors).flat()[0] : null;
-          await swalAlert("error", "Gagal Menyimpan Konfigurasi", firstErr || data?.message || `HTTP ${res.status}`);
-          return;
-        }
-        closeModal();
-        await swalAlert("success", "Konfigurasi Tersimpan", data.message || "Konfigurasi API berhasil disimpan.");
-        window.location.reload();
-      } catch (err) {
-        await swalAlert("error", "Gagal Menyimpan Konfigurasi", err.message);
-      }
-    });
   }
 
   let toastTimer = null;
-  const TEBAR_SWAL_CUSTOM_CLASS = {
-    popup: "tebar-swal-popup",
-    title: "tebar-swal-title",
-    htmlContainer: "tebar-swal-html",
-    actions: "tebar-swal-actions",
-    confirmButton: "tebar-swal-confirm",
-    cancelButton: "tebar-swal-cancel"
-  };
-
-  function inferSwalIcon(msg, explicitIcon) {
-    if (explicitIcon) return explicitIcon;
-    const text = String(msg || "").toLowerCase();
-    if (/^(gagal|error|terjadi error)/.test(text) || text.includes("belum diisi") || text.includes("tidak ditemukan")) {
-      return "error";
-    }
-    if (text.includes("memuat ulang") || text.includes("mengunggah") || text.includes("sedang")) {
-      return "info";
-    }
-    return "success";
-  }
-
-  function showToast(msg, icon = null) {
-    const resolvedIcon = inferSwalIcon(msg, icon);
-    if (typeof Swal !== "undefined") {
-      Swal.fire({
-        toast: true,
-        position: "bottom-end",
-        backdrop: false,
-        icon: resolvedIcon,
-        title: String(msg || ""),
-        showConfirmButton: false,
-        timer: 3200,
-        timerProgressBar: true,
-        customClass: {
-          container: "tebar-swal-toast-container",
-          popup: "tebar-swal-popup tebar-swal-toast",
-          title: "tebar-swal-title"
-        },
-        buttonsStyling: false
-      });
-      return;
-    }
+  function showToast(msg) {
     const el = document.getElementById("app-toast");
     if (!el) return;
     el.textContent = msg;
     el.classList.add("show");
     clearTimeout(toastTimer);
     toastTimer = setTimeout(() => el.classList.remove("show"), 2800);
-  }
-
-  function swalLoading(title, text = "Mohon tunggu sebentar...") {
-    if (typeof Swal === "undefined") return;
-    Swal.fire({
-      title,
-      text,
-      width: 380,
-      allowOutsideClick: false,
-      allowEscapeKey: false,
-      showConfirmButton: false,
-      showCancelButton: false,
-      buttonsStyling: false,
-      customClass: TEBAR_SWAL_CUSTOM_CLASS,
-      didOpen: () => {
-        Swal.showLoading();
-      }
-    });
-  }
-
-  async function swalAlert(icon, title, text = "") {
-    if (typeof Swal === "undefined") {
-      showToast(text || title, icon);
-      return;
-    }
-    return Swal.fire({
-      icon: icon || "info",
-      title,
-      text,
-      width: 420,
-      confirmButtonText: "OK",
-      buttonsStyling: false,
-      customClass: TEBAR_SWAL_CUSTOM_CLASS
-    });
-  }
-
-  async function swalConfirm({
-    title = "Konfirmasi",
-    text = "",
-    icon = "question",
-    confirmButtonText = "Ya, Lanjutkan",
-    cancelButtonText = "Batal",
-    danger = false
-  } = {}) {
-    if (typeof Swal === "undefined") {
-      return window.confirm(text || title);
-    }
-    const res = await Swal.fire({
-      icon,
-      title,
-      text,
-      width: 430,
-      showCancelButton: true,
-      reverseButtons: true,
-      confirmButtonText,
-      cancelButtonText,
-      buttonsStyling: false,
-      customClass: {
-        ...TEBAR_SWAL_CUSTOM_CLASS,
-        confirmButton: danger ? "tebar-swal-confirm tebar-swal-confirm-danger" : "tebar-swal-confirm"
-      }
-    });
-    return Boolean(res.isConfirmed);
-  }
-
-  async function submitWorkspaceSwitchForm(form) {
-    if (!form) return;
-    swalLoading("Mengganti Workspace...", "Memuat akun dan data workspace terpilih...");
-    try {
-      const res = await fetch(form.getAttribute("action"), {
-        method: "POST",
-        headers: { Accept: "application/json", "X-CSRF-TOKEN": csrfToken() },
-        body: new FormData(form)
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok || !data.ok) {
-        const firstErr = data?.errors ? Object.values(data.errors).flat()[0] : null;
-        await swalAlert("error", "Gagal Mengganti Workspace", firstErr || data?.message || `HTTP ${res.status}`);
-        return;
-      }
-      await swalAlert("success", "Workspace Aktif", data.message || "Workspace berhasil diganti.");
-      if (data.redirect) {
-        window.location.href = data.redirect;
-      } else {
-        const curUrl = new URL(window.location.href);
-        if (curUrl.searchParams.has("draft")) {
-          curUrl.searchParams.delete("draft");
-          window.location.href = curUrl.toString();
-        } else {
-          window.location.reload();
-        }
-      }
-    } catch (err) {
-      await swalAlert("error", "Gagal Mengganti Workspace", err.message);
-    }
   }
 
   function initWorkspaceUI() {
@@ -4021,39 +2890,6 @@
       });
     }
 
-    const createForm = document.getElementById("create-workspace-form");
-    createForm?.addEventListener("submit", async (e) => {
-      e.preventDefault();
-      swalLoading("Membuat Workspace...", "Menyimpan workspace baru...");
-      try {
-        const res = await fetch(createForm.getAttribute("action"), {
-          method: "POST",
-          headers: { Accept: "application/json", "X-CSRF-TOKEN": csrfToken() },
-          body: new FormData(createForm)
-        });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok || !data.ok) {
-          const firstErr = data?.errors ? Object.values(data.errors).flat()[0] : null;
-          await swalAlert("error", "Gagal Membuat Workspace", firstErr || data?.message || `HTTP ${res.status}`);
-          return;
-        }
-        closeCreateModal();
-        await swalAlert("success", "Workspace Dibuat", data.message || "Workspace baru berhasil dibuat.");
-        window.location.reload();
-      } catch (err) {
-        await swalAlert("error", "Gagal Membuat Workspace", err.message);
-      }
-    });
-
-    document.addEventListener("submit", (e) => {
-      const targetForm = e.target;
-      if (targetForm instanceof HTMLFormElement && targetForm.matches('form[action*="workspace/switch"]')) {
-        e.preventDefault();
-        closePopover();
-        submitWorkspaceSwitchForm(targetForm);
-      }
-    });
-
     // Edit Workspace Modal (/workspace)
     const editModal = document.getElementById("edit-workspace-modal");
     const editForm = document.getElementById("edit-workspace-form");
@@ -4078,51 +2914,6 @@
       });
     }
 
-    editForm?.addEventListener("submit", async (e) => {
-      e.preventDefault();
-      swalLoading("Menyimpan Workspace...", "Memperbarui detail workspace...");
-      try {
-        const res = await fetch(editForm.getAttribute("action"), {
-          method: "POST",
-          headers: { Accept: "application/json", "X-CSRF-TOKEN": csrfToken() },
-          body: new FormData(editForm)
-        });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok || !data.ok) {
-          const firstErr = data?.errors ? Object.values(data.errors).flat()[0] : null;
-          await swalAlert("error", "Gagal Memperbarui Workspace", firstErr || data?.message || `HTTP ${res.status}`);
-          return;
-        }
-        closeEditModal();
-        await swalAlert("success", "Workspace Diperbarui", data.message || "Perubahan workspace berhasil disimpan.");
-        window.location.reload();
-      } catch (err) {
-        await swalAlert("error", "Gagal Memperbarui Workspace", err.message);
-      }
-    });
-
-    document.querySelectorAll("[data-sync-workspaces]").forEach((syncBtn) => {
-      syncBtn.addEventListener("click", async () => {
-        if (!window.__TEBAR_WORKSPACE_SYNC_URL__) return;
-        swalLoading("Menyinkronkan Workspace...", "Mengambil & menyinkronkan daftar workspace serta akun terhubung dari API Tebar...");
-        try {
-          const res = await fetch(window.__TEBAR_WORKSPACE_SYNC_URL__, {
-            method: "POST",
-            headers: { Accept: "application/json", "X-CSRF-TOKEN": csrfToken() }
-          });
-          const data = await res.json().catch(() => ({}));
-          if (!res.ok || !data.ok) {
-            await swalAlert("error", "Sinkronisasi Gagal", data?.message || data?.error?.message || `HTTP ${res.status}`);
-            return;
-          }
-          await swalAlert("success", "Sinkronisasi Workspace Selesai", data.message || "Workspace berhasil disinkronkan dengan API Tebar.");
-          window.location.reload();
-        } catch (err) {
-          await swalAlert("error", "Sinkronisasi Gagal", err.message || "Gagal terhubung ke server.");
-        }
-      });
-    });
-
     initWorkspaceTablePage(openEditWorkspaceModal);
   }
 
@@ -4139,8 +2930,6 @@
       const flags = [];
       if (isActive) flags.push("active");
       if (ws.is_default) flags.push("default");
-      if (ws.access_role === "employee") flags.push("employee");
-      else flags.push("owner");
       if (hasAccounts) flags.push("has_accounts");
       else flags.push("empty_accounts");
 
@@ -4157,8 +2946,6 @@
 
     const WS_FILTER_OPTIONS = [
       { key: "active", label: "Sedang Aktif" },
-      { key: "owner", label: "Pemilik" },
-      { key: "employee", label: "Karyawan" },
       { key: "default", label: "Bawaan" },
       { key: "has_accounts", label: "Memiliki Akun" },
       { key: "empty_accounts", label: "Belum Ada Akun" }
@@ -4192,8 +2979,6 @@
       activeWsTrigger = triggerBtn;
       triggerBtn.setAttribute("aria-expanded", "true");
 
-      const canManage = Boolean(ws.can_manage);
-
       const activateBtn = !ws.is_active
         ? `<button type="button" class="action-dropdown-item primary" role="menuitem" data-ws-activate="${escapeHtml(ws.id)}">
              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></svg>
@@ -4201,31 +2986,19 @@
            </button>`
         : "";
 
-      const membersMenuBtn = canManage
-        ? `<button type="button" class="action-dropdown-item" role="menuitem" data-ws-members-open="${escapeHtml(ws.id)}">
-             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
-             <span>Kelola Karyawan</span>
-           </button>`
-        : "";
+      const editBtn = `<button type="button" class="action-dropdown-item" role="menuitem" data-ws-edit="${escapeHtml(ws.id)}">
+           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
+           <span>Edit</span>
+         </button>`;
 
-      const editBtn = canManage
-        ? `<button type="button" class="action-dropdown-item" role="menuitem" data-ws-edit="${escapeHtml(ws.id)}">
-             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
-             <span>Edit</span>
-           </button>`
-        : "";
-
-      const deleteBtn = canManage && !ws.is_default
+      const deleteBtn = !ws.is_default
         ? `<button type="button" class="action-dropdown-item" style="color:#b91c1c;" role="menuitem" data-ws-delete="${escapeHtml(ws.id)}">
              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
              <span>Hapus</span>
            </button>`
         : "";
 
-      menu.innerHTML = activateBtn + membersMenuBtn + editBtn + deleteBtn;
-      if (!menu.innerHTML.trim()) {
-        menu.innerHTML = `<div style="padding:8px 12px;font-size:12px;color:var(--muted-text);">Workspace aktif (Karyawan)</div>`;
-      }
+      menu.innerHTML = activateBtn + editBtn + deleteBtn;
       menu.classList.add("open");
 
       const rect = triggerBtn.getBoundingClientRect();
@@ -4244,13 +3017,8 @@
         if (form) {
           document.getElementById("ws-switch-id").value = ws.id;
           document.getElementById("ws-switch-name").value = ws.name;
-          submitWorkspaceSwitchForm(form);
+          form.submit();
         }
-      });
-
-      menu.querySelector("[data-ws-members-open]")?.addEventListener("click", () => {
-        closeWsDropdown();
-        openMembersModal(ws.id);
       });
 
       menu.querySelector("[data-ws-edit]")?.addEventListener("click", () => {
@@ -4258,63 +3026,25 @@
         openEditWorkspaceModal(ws);
       });
 
-      menu.querySelector("[data-ws-delete]")?.addEventListener("click", async () => {
+      menu.querySelector("[data-ws-delete]")?.addEventListener("click", () => {
         closeWsDropdown();
-        const confirmed = await swalConfirm({
-          title: "Hapus Workspace?",
-          text: `Hapus workspace "${ws.name}"? Tindakan ini tidak dapat dibatalkan.`,
-          icon: "warning",
-          confirmButtonText: "Ya, Hapus",
-          danger: true
-        });
-        if (!confirmed) return;
-
-        swalLoading("Menghapus Workspace...", `Menghapus "${ws.name}"...`);
-        try {
-          const res = await fetch(`${window.__TEBAR_WORKSPACE_UPDATE_BASE__}/${encodeURIComponent(ws.id)}`, {
-            method: "DELETE",
-            headers: { Accept: "application/json", "X-CSRF-TOKEN": csrfToken() }
-          });
-          const data = await res.json().catch(() => ({}));
-          if (!res.ok || !data.ok) {
-            await swalAlert("error", "Gagal Menghapus Workspace", data?.message || `HTTP ${res.status}`);
-            return;
+        if (window.confirm(`Hapus workspace ${ws.name}?`)) {
+          const form = document.getElementById("ws-delete-form");
+          if (form) {
+            form.action = `${window.__TEBAR_WORKSPACE_UPDATE_BASE__}/${encodeURIComponent(ws.id)}`;
+            form.submit();
           }
-          await swalAlert("success", "Workspace Dihapus", data.message || `Workspace "${ws.name}" dihapus.`);
-          window.location.reload();
-        } catch (err) {
-          await swalAlert("error", "Gagal Menghapus Workspace", err.message);
         }
       });
     }
 
     function renderWorkspaceRow(ws) {
-      const sourceBadge = (ws.source || "local") === "tebar"
-        ? `<span style="font-size:11px;font-weight:600;padding:2px 7px;border-radius:999px;background:rgba(37,99,235,.08);color:#2563eb;border:1px solid rgba(37,99,235,.2);">Tebar API</span>`
-        : `<span style="font-size:11px;font-weight:600;padding:2px 7px;border-radius:999px;background:rgba(245,158,11,.10);color:#b45309;border:1px solid rgba(245,158,11,.25);">Lokal</span>`;
       const defaultPill = ws.is_default ? `<span class="ws-pill-default">Bawaan</span>` : "";
       const activePill = ws.is_active
         ? `<span class="ws-pill-active">
              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></svg>
              <span>Aktif</span>
            </span>`
-        : "";
-
-      const canManage = Boolean(ws.can_manage);
-      const isEmployee = ws.access_role === "employee";
-      const membersCount = Number(ws.members_count || 0);
-      const roleHtml = isEmployee
-        ? `<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-             <span class="ws-role-chip is-employee">Karyawan</span>
-             ${ws.owner_name ? `<span style="font-size:12px;color:var(--muted-text);">Pemilik: ${escapeHtml(ws.owner_name)}</span>` : ""}
-           </div>`
-        : `<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-             <span class="ws-role-chip is-owner">Pemilik</span>
-             ${membersCount > 0 ? `<span style="font-size:12px;color:var(--muted-text);">${membersCount} karyawan</span>` : ""}
-           </div>`;
-
-      const manageBtnHtml = canManage
-        ? `<button type="button" class="btn-secondary" data-ws-members-open="${escapeHtml(ws.id)}" style="height:32px;padding:0 11px;font-size:12px;">Karyawan (${membersCount})</button>`
         : "";
 
       const accs = Array.isArray(ws.accounts) ? ws.accounts : [];
@@ -4337,16 +3067,13 @@
             <div class="ws-row-identity">
               <span class="ws-row-initial">${escapeHtml(ws.initial)}</span>
               <span class="ws-row-name">${escapeHtml(ws.name)}</span>
-              ${sourceBadge}
               ${defaultPill}
               ${activePill}
             </div>
           </td>
-          <td>${roleHtml}</td>
           <td>${accountsHtml}</td>
           <td style="text-align:right;">
             <div class="ws-row-actions">
-              ${manageBtnHtml}
               <form method="POST" action="${escapeHtml(window.__TEBAR_WORKSPACE_SWITCH_URL__)}" style="display:inline;">
                 <input type="hidden" name="_token" value="${escapeHtml(csrfToken())}" />
                 <input type="hidden" name="profile_id" value="${escapeHtml(ws.id)}" />
@@ -4404,155 +3131,7 @@
           openWsDropdown(btn, btn.getAttribute("data-ws-action-trigger"));
         });
       });
-
-      tbody.querySelectorAll("[data-ws-members-open]").forEach((btn) => {
-        btn.addEventListener("click", () => openMembersModal(btn.getAttribute("data-ws-members-open")));
-      });
     }
-
-    // Workspace Karyawan (Members) Modal
-    const membersModal = document.getElementById("ws-members-modal");
-    const membersSub = document.getElementById("ws-members-modal-sub");
-    const membersListEl = document.getElementById("ws-members-list");
-    const membersCountLabel = document.getElementById("ws-members-count-label");
-    const addMemberForm = document.getElementById("ws-add-member-form");
-    const memberEmailInput = document.getElementById("ws-member-email-input");
-    const closeMembersBtn = document.getElementById("btn-close-ws-members");
-    const cancelMembersBtn = document.getElementById("btn-cancel-ws-members");
-    let currentMembersWsId = null;
-
-    function closeMembersModal() {
-      membersModal?.classList.remove("open");
-      currentMembersWsId = null;
-    }
-
-    closeMembersBtn?.addEventListener("click", closeMembersModal);
-    cancelMembersBtn?.addEventListener("click", closeMembersModal);
-    membersModal?.addEventListener("click", (e) => {
-      if (e.target === membersModal) closeMembersModal();
-    });
-
-    function renderMembersModalBody(data) {
-      const members = Array.isArray(data.members) ? data.members : [];
-      if (membersSub && data.workspace) {
-        membersSub.textContent = `${data.workspace.name} · Pemilik: ${data.workspace.owner_name}`;
-      }
-      if (membersCountLabel) membersCountLabel.textContent = String(members.length);
-
-      if (membersListEl) {
-        if (members.length === 0) {
-          membersListEl.innerHTML = `<div style="padding:12px;border:1px dashed var(--border);border-radius:8px;font-size:12.5px;color:var(--muted-text);text-align:center;">Belum ada karyawan di workspace ini.</div>`;
-        } else {
-          membersListEl.innerHTML = members
-            .map((m) => `
-              <div class="ws-member-row">
-                <div class="ws-member-meta">
-                  <div class="ws-member-name">${escapeHtml(m.name)} <span class="ws-role-chip is-employee" style="height:17px;font-size:10px;margin-left:4px;">Karyawan</span></div>
-                  <div class="ws-member-email">${escapeHtml(m.email)}</div>
-                </div>
-                <button type="button" class="btn-secondary" data-ws-remove-member="${escapeHtml(String(m.id))}" data-ws-remove-name="${escapeHtml(m.name)}" style="height:30px;padding:0 10px;font-size:12px;color:#b91c1c;border-color:#fecaca;">Keluarkan</button>
-              </div>
-            `)
-            .join("");
-
-          membersListEl.querySelectorAll("[data-ws-remove-member]").forEach((btn) => {
-            btn.addEventListener("click", async () => {
-              const uid = btn.getAttribute("data-ws-remove-member");
-              const uname = btn.getAttribute("data-ws-remove-name") || "karyawan ini";
-              const confirmed = await swalConfirm({
-                title: "Keluarkan Karyawan?",
-                text: `Keluarkan ${uname} dari workspace ini?`,
-                icon: "warning",
-                confirmButtonText: "Ya, Keluarkan",
-                danger: true
-              });
-              if (!confirmed || !currentMembersWsId) return;
-
-              swalLoading("Memproses...", `Mengeluarkan ${uname}...`);
-              try {
-                const res = await fetch(`${window.__TEBAR_WORKSPACE_UPDATE_BASE__}/${encodeURIComponent(currentMembersWsId)}/members/${encodeURIComponent(uid)}`, {
-                  method: "DELETE",
-                  headers: { Accept: "application/json", "X-CSRF-TOKEN": csrfToken() }
-                });
-                const d = await res.json().catch(() => ({}));
-                if (!res.ok || !d.ok) {
-                  await swalAlert("error", "Gagal Mengeluarkan Karyawan", d?.message || `HTTP ${res.status}`);
-                  return;
-                }
-                if (typeof Swal !== "undefined") Swal.close();
-                renderMembersModalBody(d);
-                const ws = workspaces.find((w) => w.id === currentMembersWsId);
-                if (ws) {
-                  ws.members_count = Array.isArray(d.members) ? d.members.length : 0;
-                  renderWorkspaceTable();
-                }
-                showToast(`${uname} dikeluarkan dari workspace.`, "success");
-              } catch (err) {
-                await swalAlert("error", "Gagal Mengeluarkan Karyawan", err.message);
-              }
-            });
-          });
-        }
-      }
-    }
-
-    async function openMembersModal(wsId) {
-      if (!membersModal || !wsId) return;
-      currentMembersWsId = wsId;
-      swalLoading("Memuat Karyawan...", "Mengambil daftar karyawan workspace...");
-      try {
-        const res = await fetch(`${window.__TEBAR_WORKSPACE_UPDATE_BASE__}/${encodeURIComponent(wsId)}/members`, {
-          headers: { Accept: "application/json" }
-        });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok || !data.ok) {
-          await swalAlert("error", "Gagal Memuat Karyawan", data?.message || `HTTP ${res.status}`);
-          return;
-        }
-        if (typeof Swal !== "undefined") Swal.close();
-        renderMembersModalBody(data);
-        membersModal.classList.add("open");
-        if (memberEmailInput) {
-          memberEmailInput.value = "";
-          memberEmailInput.focus();
-        }
-      } catch (err) {
-        await swalAlert("error", "Gagal Memuat Karyawan", err.message);
-      }
-    }
-
-    addMemberForm?.addEventListener("submit", async (e) => {
-      e.preventDefault();
-      if (!currentMembersWsId || !memberEmailInput) return;
-      const email = memberEmailInput.value.trim();
-      if (!email) return;
-
-      swalLoading("Menambahkan Karyawan...", `Menambahkan ${email} ke workspace...`);
-      try {
-        const res = await fetch(`${window.__TEBAR_WORKSPACE_UPDATE_BASE__}/${encodeURIComponent(currentMembersWsId)}/members`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json", Accept: "application/json", "X-CSRF-TOKEN": csrfToken() },
-          body: JSON.stringify({ email })
-        });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok || !data.ok) {
-          const firstErr = data?.errors ? Object.values(data.errors).flat()[0] : null;
-          await swalAlert("error", "Gagal Menambahkan Karyawan", firstErr || data?.message || `HTTP ${res.status}`);
-          return;
-        }
-        memberEmailInput.value = "";
-        if (typeof Swal !== "undefined") Swal.close();
-        renderMembersModalBody(data);
-        const ws = workspaces.find((w) => w.id === currentMembersWsId);
-        if (ws) {
-          ws.members_count = Array.isArray(data.members) ? data.members.length : 0;
-          renderWorkspaceTable();
-        }
-        showToast("Karyawan berhasil ditambahkan ke workspace.", "success");
-      } catch (err) {
-        await swalAlert("error", "Gagal Menambahkan Karyawan", err.message);
-      }
-    });
 
     // Override createMultiselectFilter counts slightly via custom filter if needed:
     const openBtn = document.getElementById("btn-open-filter");
@@ -4746,17 +3325,14 @@
     const overlayStatus = document.getElementById("bulk-overlay-status");
     const optionBFields = document.getElementById("bulk-option-b-fields");
     const startAtEl = document.getElementById("bulk-start-at");
-    const bulkAutoDeleteEl = document.getElementById("bulk-auto-delete-policy");
     const intervalValEl = document.getElementById("bulk-interval-val");
-    const intervalMaxWrap = document.getElementById("bulk-interval-max-wrap");
     const intervalMaxEl = document.getElementById("bulk-interval-max");
-    const intervalRandomEl = document.getElementById("bulk-interval-random");
-    const intervalMinLabel = document.getElementById("bulk-interval-min-label");
     const intervalUnitEl = document.getElementById("bulk-interval-unit");
     const scheduleScopeEl = document.getElementById("bulk-schedule-scope");
+    const recalcScheduleBtn = document.getElementById("btn-bulk-recalc-schedule");
     const prepareBtn = document.getElementById("btn-bulk-prepare");
     const uploadBulkImagesBtn = document.getElementById("btn-bulk-upload-images");
-    const selectBulkGalleryBtn = document.getElementById("btn-bulk-select-gallery");
+    const pickBulkGalleryBtn = document.getElementById("btn-bulk-pick-gallery");
     const manualSingleInput = document.getElementById("bulk-manual-single-input");
     const manualBulkInput = document.getElementById("bulk-manual-bulk-input");
     const generateBtn = document.getElementById("btn-bulk-generate");
@@ -4770,6 +3346,8 @@
     const errorBox = document.getElementById("bulk-error-box");
     const previewTbody = document.getElementById("bulk-preview-tbody");
     const previewSub = document.getElementById("bulk-preview-sub");
+    const rowActionMenu = document.getElementById("bulk-row-action-menu");
+    let openActionMenuUid = null;
 
     const selectedPlatforms = new Set();
     const selectedAccountIds = new Set();
@@ -5388,13 +3966,21 @@
       if (imgCountHintEl) {
         imgCountHintEl.textContent = `${totalContents} gambar akan digenerate`;
       }
+      const geminiStep3CountEl = document.getElementById("bulk-gemini-needed-count");
+      if (geminiStep3CountEl) {
+        geminiStep3CountEl.textContent = String(totalContents);
+      }
+      const geminiStep5CountEl = document.getElementById("bulk-step5-gemini-count");
+      if (geminiStep5CountEl) {
+        geminiStep5CountEl.textContent = String(totalContents);
+      }
+      const geminiHudCountEl = document.getElementById("bulk-hud-gemini-count");
+      if (geminiHudCountEl) {
+        geminiHudCountEl.textContent = String(totalContents);
+      }
 
       const startAt = startAtEl?.value || "";
-      const intervalVal = Math.max(1, Number(intervalValEl?.value || 1));
-      const isRandomInterval = Boolean(intervalRandomEl?.checked);
-      const intervalMax = Math.max(intervalVal, Number(intervalMaxEl?.value || intervalVal));
-      const intervalUnit = intervalUnitEl?.value || "hours";
-      const scope = scheduleScopeEl?.value || "per_platform";
+      const { minVal: intervalVal, maxVal: intervalMax, unit: intervalUnit, scope } = getIntervalRangeConfig();
 
       let finishNote = "";
       let endTimeShort = "";
@@ -5402,24 +3988,23 @@
         const lastSlot = perPlatDiff && scope === "per_platform"
           ? Math.max(0, rowCount - 1)
           : Math.max(0, totalContents - 1);
-        const estPerSlot = isRandomInterval && intervalMax > intervalVal
-          ? (intervalVal + intervalMax) / 2
-          : intervalVal;
-        const endIso = buildScheduledIso(startAt, lastSlot, estPerSlot, intervalUnit);
+        const avgVal = (intervalVal + intervalMax) / 2;
+        const endIso = buildScheduledIso(startAt, lastSlot, avgVal, intervalUnit);
         if (endIso) {
-          finishNote = ` · ${isRandomInterval ? "Estimasi" : "Perkiraan"} selesai: ${endIso.replace("T", " ")} WIB`;
-          endTimeShort = endIso.split("T")[1] || endIso;
+          const prefix = intervalMax > intervalVal ? "~" : "";
+          finishNote = ` · Perkiraan selesai: ${prefix}${endIso.replace("T", " ")} WIB`;
+          endTimeShort = `${prefix}${endIso.split("T")[1] || endIso}`;
         }
       }
 
       const imageModeVal = document.querySelector('input[name="bulk_image_mode"]:checked')?.value || "option_a";
       const imageModeShort = imageModeVal === "option_b" ? "Opsi B" : "Opsi A";
       const unitLabelShort = intervalUnit === "minutes" ? "mnt" : "jam";
-      const intervalDisplayShort = isRandomInterval && intervalMax > intervalVal
-        ? `Acak ${intervalVal}-${intervalMax} ${unitLabelShort}`
+      const intervalRangeShort = intervalMax > intervalVal
+        ? `Antara ${intervalVal}–${intervalMax} ${unitLabelShort}`
         : `Per ${intervalVal} ${unitLabelShort}`;
-      const intervalDisplayLong = isRandomInterval && intervalMax > intervalVal
-        ? `Acak ${intervalVal}-${intervalMax} ${intervalUnit === "minutes" ? "Menit" : "Jam"}`
+      const intervalRangeFull = intervalMax > intervalVal
+        ? `Antara ${intervalVal}–${intervalMax} ${intervalUnit === "minutes" ? "Menit" : "Jam"}`
         : `Per ${intervalVal} ${intervalUnit === "minutes" ? "Menit" : "Jam"}`;
 
       const hudTotalEl = document.getElementById("hud-total-contents");
@@ -5451,7 +4036,7 @@
         hudImgEl.textContent = refLabel ? `${refLabel} · ${imageModeShort}` : `Belum dipilih · ${imageModeShort}`;
       }
       if (hudSchedEl) {
-        hudSchedEl.textContent = `${intervalDisplayShort}${endTimeShort ? ` · Selesai ${endTimeShort}` : ""}`;
+        hudSchedEl.textContent = `${intervalRangeShort}${endTimeShort ? ` · Selesai ${endTimeShort}` : ""}`;
       }
 
       const sub1 = document.getElementById("hud-step-sub-1");
@@ -5462,7 +4047,7 @@
       if (sub1) sub1.textContent = accs.length > 0 ? `${accs.length} akun dipilih` : "Belum dipilih";
       if (sub2) sub2.textContent = rowCount > 0 ? `${rowCount} variasi data` : "Belum ada data";
       if (sub3) sub3.textContent = refLabel || `Belum dipilih · ${imageModeShort}`;
-      if (sub4) sub4.textContent = intervalDisplayLong;
+      if (sub4) sub4.textContent = intervalRangeFull;
       if (sub5) sub5.textContent = batchItems.length > 0 ? `${batchItems.length} item preview` : "Siap generate";
 
       root.querySelector('[data-bulk-step-btn="1"]')?.classList.toggle("is-ready", accs.length > 0);
@@ -5671,106 +4256,116 @@
       tokenHintEl.innerHTML = `<span>Token kolom terisi (${activeIndices.length}):</span> ${pills || `<span style="color:var(--muted-text);font-size:11.5px;">Belum ada kolom terisi</span>`} <span class="bulk-token-pill">{platform}</span> <span class="bulk-token-pill">{akun}</span> <span class="bulk-token-pill">{index}</span>`;
     }
 
-    function formatOffsetIso(baseStr, offsetMs) {
-      if (!baseStr) return "";
-      const dt = new Date(baseStr);
-      if (Number.isNaN(dt.getTime())) return baseStr;
-      const target = new Date(dt.getTime() + offsetMs);
-      const pad = (n) => String(n).padStart(2, "0");
-      return `${target.getFullYear()}-${pad(target.getMonth() + 1)}-${pad(target.getDate())}T${pad(target.getHours())}:${pad(target.getMinutes())}`;
+    function formatWibDatetimeLocal(ms) {
+      const dt = new Date(ms);
+      if (Number.isNaN(dt.getTime())) return "";
+      const parts = new Intl.DateTimeFormat("en-CA", {
+        timeZone: "Asia/Jakarta",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: false
+      }).formatToParts(dt);
+      const map = {};
+      parts.forEach((p) => { map[p.type] = p.value; });
+      const hh = map.hour === "24" ? "00" : map.hour;
+      return `${map.year}-${map.month}-${map.day}T${hh}:${map.minute}`;
+    }
+
+    function parseWibIsoMs(isoStr) {
+      if (!isoStr || typeof isoStr !== "string") return NaN;
+      const trimmed = isoStr.trim();
+      if (trimmed === "") return NaN;
+      const normalized = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(trimmed)
+        ? `${trimmed}:00+07:00`
+        : trimmed;
+      return Date.parse(normalized);
+    }
+
+    function isPastSchedule(isoStr) {
+      const ms = parseWibIsoMs(isoStr);
+      if (Number.isNaN(ms)) return false;
+      return ms <= Date.now();
+    }
+
+    function getIntervalRangeConfig() {
+      const minVal = Math.max(1, Number(intervalValEl?.value || 1));
+      const rawMax = Number(intervalMaxEl?.value || minVal);
+      const maxVal = Number.isFinite(rawMax) && rawMax >= minVal ? rawMax : minVal;
+      const unit = intervalUnitEl?.value || "hours";
+      const scope = scheduleScopeEl?.value || "per_platform";
+      return { minVal, maxVal, unit, scope };
     }
 
     function buildScheduledIso(baseStr, slotIndex, val, unit) {
-      const addMs = unit === "minutes" ? Math.round(slotIndex * val * 60000) : Math.round(slotIndex * val * 3600000);
-      return formatOffsetIso(baseStr, addMs);
+      if (!baseStr) return "";
+      const baseMs = parseWibIsoMs(baseStr);
+      if (Number.isNaN(baseMs)) return baseStr;
+      const addMs = Math.round(unit === "minutes" ? slotIndex * val * 60000 : slotIndex * val * 3600000);
+      return formatWibDatetimeLocal(baseMs + addMs);
     }
 
-    function buildRandomSlotOffsets(count, minVal, maxVal, unit, isRandom) {
-      const offsets = [];
-      let cumulativeMs = 0;
-      const unitMs = unit === "minutes" ? 60000 : 3600000;
-      const minMinutes = Math.max(1, Math.round(unit === "minutes" ? minVal : minVal * 60));
-      const maxMinutes = Math.max(minMinutes, Math.round(unit === "minutes" ? maxVal : maxVal * 60));
-
-      for (let i = 0; i < count; i++) {
-        offsets.push(cumulativeMs);
-        if (isRandom && maxMinutes > minMinutes) {
-          const randMin = minMinutes + Math.floor(Math.random() * (maxMinutes - minMinutes + 1));
-          cumulativeMs += randMin * 60000;
-        } else {
-          cumulativeMs += minVal * unitMs;
-        }
+    function buildScheduleSlotArray(baseStr, slotCount, minVal, maxVal, unit) {
+      if (!baseStr || slotCount <= 0) return [];
+      const baseMs = parseWibIsoMs(baseStr);
+      if (Number.isNaN(baseMs)) {
+        return Array.from({ length: slotCount }, () => baseStr);
       }
-      return offsets;
+      const mult = unit === "minutes" ? 1 : 60;
+      const minMinutes = Math.max(1, Math.round(minVal * mult));
+      const maxMinutes = Math.max(minMinutes, Math.round(maxVal * mult));
+
+      const slots = [formatWibDatetimeLocal(baseMs)];
+      let cursorMs = baseMs;
+      for (let s = 1; s < slotCount; s++) {
+        const stepMinutes = maxMinutes > minMinutes
+          ? minMinutes + Math.floor(Math.random() * (maxMinutes - minMinutes + 1))
+          : minMinutes;
+        cursorMs += stepMinutes * 60000;
+        slots.push(formatWibDatetimeLocal(cursorMs));
+      }
+      return slots;
     }
 
-    function getNextBulkIntervalStepMs() {
-      const intervalVal = Math.max(1, Number(intervalValEl?.value || 1));
-      const isRand = Boolean(intervalRandomEl?.checked);
-      const intervalMax = Math.max(intervalVal, Number(intervalMaxEl?.value || intervalVal));
-      const unit = intervalUnitEl?.value || "hours";
-      const unitMs = unit === "minutes" ? 60000 : 3600000;
-      const minMinutes = Math.max(1, Math.round(unit === "minutes" ? intervalVal : intervalVal * 60));
-      const maxMinutes = Math.max(minMinutes, Math.round(unit === "minutes" ? intervalMax : intervalMax * 60));
+    function rescheduleBatchItemsFrom(baseStartIso) {
+      const { minVal, maxVal, unit, scope } = getIntervalRangeConfig();
+      if (startAtEl && baseStartIso) {
+        startAtEl.value = baseStartIso;
+      }
+      const activeStart = baseStartIso || startAtEl?.value || formatWibDatetimeLocal(Date.now() + 2 * 60000);
+      const pendingItems = batchItems.filter((it) => it.status !== "published");
+      if (pendingItems.length === 0) return;
 
-      if (isRand && maxMinutes > minMinutes) {
-        const randMin = minMinutes + Math.floor(Math.random() * (maxMinutes - minMinutes + 1));
-        return randMin * 60000;
+      const distMode = distModeEl?.value || "round_robin_per_platform";
+      const platImgMode = platformImageModeEl?.value || "same";
+      const usePerPlatParallel = platImgMode === "different" && distMode !== "round_robin_global" && scope === "per_platform";
+
+      if (usePerPlatParallel) {
+        const perPlatIdx = {};
+        let maxSlot = 0;
+        const slotIndexForItem = new Map();
+        pendingItems.forEach((it) => {
+          const pKey = it.account?.platform || "default";
+          const idx = perPlatIdx[pKey] || 0;
+          perPlatIdx[pKey] = idx + 1;
+          slotIndexForItem.set(it, idx);
+          if (idx + 1 > maxSlot) maxSlot = idx + 1;
+        });
+        const slots = buildScheduleSlotArray(activeStart, Math.max(1, maxSlot), minVal, maxVal, unit);
+        pendingItems.forEach((it) => {
+          it.scheduled_at = slots[slotIndexForItem.get(it) || 0] || activeStart;
+        });
+      } else {
+        const slots = buildScheduleSlotArray(activeStart, pendingItems.length, minVal, maxVal, unit);
+        pendingItems.forEach((it, idx) => {
+          it.scheduled_at = slots[idx] || activeStart;
+        });
       }
 
-      return intervalVal * unitMs;
-    }
-
-    function isScheduleOverdue(item) {
-      if (!item || !item.scheduled_at) return false;
-      const ts = parseWibInputMs(String(item.scheduled_at));
-      if (ts === null) return false;
-      return ts <= Date.now() + 60000;
-    }
-
-    function getLastBulkScheduleMs(forItem = null) {
-      const scheduleScope = scheduleScopeEl?.value || "per_platform";
-      const targetAccs = forItem
-        ? (Array.isArray(forItem.accounts) && forItem.accounts.length > 0 ? forItem.accounts : (forItem.account ? [forItem.account] : []))
-        : [];
-      const scopePlatform = scheduleScope === "per_platform" && targetAccs.length === 1
-        ? String(targetAccs[0]?.platform || "")
-        : "";
-
-      let maxTs = Date.now();
-      batchItems.forEach((it) => {
-        if (!it || (forItem && it.uid === forItem.uid) || !it.scheduled_at) return;
-        if (scopePlatform !== "") {
-          const itAccs = Array.isArray(it.accounts) && it.accounts.length > 0 ? it.accounts : (it.account ? [it.account] : []);
-          const itPlat = itAccs.length === 1 ? String(itAccs[0]?.platform || "") : "";
-          if (itPlat !== "" && itPlat !== scopePlatform) return;
-        }
-        const ts = parseWibInputMs(String(it.scheduled_at));
-        if (ts !== null && ts > maxTs) {
-          maxTs = ts;
-        }
-      });
-
-      return maxTs;
-    }
-
-    function rescheduleIfOverdue(item) {
-      if (!isScheduleOverdue(item)) return false;
-      const nextMs = getLastBulkScheduleMs(item) + getNextBulkIntervalStepMs();
-      item.scheduled_at = formatWibInputFromMs(nextMs);
-      item._rescheduled = true;
-      return true;
-    }
-
-    function syncRandomIntervalUi() {
-      const isRand = Boolean(intervalRandomEl?.checked);
-      if (intervalMaxWrap) intervalMaxWrap.hidden = !isRand;
-      if (intervalMinLabel) intervalMinLabel.textContent = isRand ? "Interval Minimal" : "Interval Antar Konten";
-      if (isRand && intervalValEl && intervalMaxEl) {
-        const minV = Math.max(1, Number(intervalValEl.value || 1));
-        const maxV = Number(intervalMaxEl.value || minV);
-        if (maxV < minV) intervalMaxEl.value = String(minV);
-      }
+      updateDistributionSummary();
+      renderBatchPreviewTable();
     }
 
     function interpolateAndSpinText(tpl, vars) {
@@ -5911,18 +4506,10 @@
       const distMode = distModeEl?.value || "round_robin_per_platform";
       const platImgMode = platformImageModeEl?.value || "same";
       const startAt = startAtEl?.value || "";
-      const intervalVal = Math.max(1, Number(intervalValEl?.value || 1));
-      const isRandomInterval = Boolean(intervalRandomEl?.checked);
-      const intervalMax = Math.max(intervalVal, Number(intervalMaxEl?.value || intervalVal));
-      const intervalUnit = intervalUnitEl?.value || "hours";
-      const scheduleScope = scheduleScopeEl?.value || "per_platform";
+      const { minVal: intervalVal, maxVal: intervalMax, unit: intervalUnit, scope: scheduleScope } = getIntervalRangeConfig();
 
       const plan = [];
       if (accs.length === 0 || dataRows.length === 0) return plan;
-
-      const totalSlotBudget = Math.max(dataRows.length * Math.max(1, accs.length), dataRows.length + 1);
-      const slotOffsets = buildRandomSlotOffsets(totalSlotBudget, intervalVal, intervalMax, intervalUnit, isRandomInterval);
-      const isoForSlot = (slotIdx) => formatOffsetIso(startAt, slotOffsets[slotIdx] ?? (slotIdx * intervalVal * (intervalUnit === "minutes" ? 60000 : 3600000)));
 
       const activeCols = getActiveColumnIndices();
       const makeVariables = (row, rowNumber) => {
@@ -5943,6 +4530,7 @@
       };
 
       if (distMode === "round_robin_global") {
+        const slots = buildScheduleSlotArray(startAt, dataRows.length, intervalVal, intervalMax, intervalUnit);
         dataRows.forEach((row, idx) => {
           const acc = accs[idx % accs.length];
           const vars = makeVariables(row, idx + 1);
@@ -5955,7 +4543,7 @@
             account: acc,
             accounts: [acc],
             variables: vars,
-            scheduled_at: isoForSlot(idx)
+            scheduled_at: slots[idx] || ""
           }));
         });
         return plan;
@@ -5969,6 +4557,8 @@
 
       const platformKeys = Object.keys(groupedByPlatform);
       if (platImgMode === "different" && platformKeys.length > 0) {
+        const totalSlots = scheduleScope === "per_platform" ? dataRows.length : dataRows.length * platformKeys.length;
+        const slots = buildScheduleSlotArray(startAt, totalSlots, intervalVal, intervalMax, intervalUnit);
         let globalSeq = 0;
         dataRows.forEach((row, rIdx) => {
           platformKeys.forEach((platKey) => {
@@ -5987,7 +4577,7 @@
               account: acc,
               accounts: [acc],
               variables: vars,
-              scheduled_at: isoForSlot(slotIndex)
+              scheduled_at: slots[slotIndex] || ""
             }));
           });
         });
@@ -5995,6 +4585,7 @@
         return plan;
       }
 
+      const slots = buildScheduleSlotArray(startAt, dataRows.length, intervalVal, intervalMax, intervalUnit);
       dataRows.forEach((row, rIdx) => {
         const pickedAccounts = platformKeys.map((platKey) => {
           const platAccounts = groupedByPlatform[platKey];
@@ -6012,56 +4603,17 @@
           account: primaryAcc,
           accounts: pickedAccounts,
           variables: vars,
-          scheduled_at: isoForSlot(rIdx)
+          scheduled_at: slots[rIdx] || ""
         }));
       });
 
       return plan;
     }
 
-    const bulkTableSort = {
-      key: "index",
-      dir: "asc"
-    };
-
-    function getSortedBatchItems() {
-      const statusRank = { error: 1, pending: 2, generating: 3, ready: 4, publishing: 5, published: 6 };
-      return [...batchItems].sort((a, b) => {
-        let cmp = 0;
-        if (bulkTableSort.key === "index") {
-          cmp = (Number(a.index) || 0) - (Number(b.index) || 0);
-        } else if (bulkTableSort.key === "account") {
-          const accA = ((a.accounts && a.accounts[0]) || a.account || {}).display_name || "";
-          const accB = ((b.accounts && b.accounts[0]) || b.account || {}).display_name || "";
-          cmp = String(accA).localeCompare(String(accB), "id");
-        } else if (bulkTableSort.key === "scheduled_at") {
-          const tA = a.scheduled_at ? Date.parse(String(a.scheduled_at)) || 0 : 0;
-          const tB = b.scheduled_at ? Date.parse(String(b.scheduled_at)) || 0 : 0;
-          cmp = tA - tB;
-        } else if (bulkTableSort.key === "filename") {
-          const fA = a.filename || a.variables?.keyword || "";
-          const fB = b.filename || b.variables?.keyword || "";
-          cmp = String(fA).localeCompare(String(fB), "id");
-        } else if (bulkTableSort.key === "caption") {
-          cmp = String(a.caption || "").localeCompare(String(b.caption || ""), "id");
-        } else if (bulkTableSort.key === "status") {
-          cmp = (statusRank[a.status] || 9) - (statusRank[b.status] || 9);
-        }
-        if (cmp === 0) {
-          cmp = (Number(a.index) || 0) - (Number(b.index) || 0);
-        }
-        return bulkTableSort.dir === "asc" ? cmp : -cmp;
-      });
-    }
-
     function renderBatchPreviewTable() {
       if (!previewTbody) return;
-      document.querySelectorAll("[data-bulk-sort-icon]").forEach((icon) => {
-        const k = icon.getAttribute("data-bulk-sort-icon");
-        icon.textContent = k === bulkTableSort.key ? (bulkTableSort.dir === "asc" ? "↑" : "↓") : "↕";
-      });
       if (batchItems.length === 0) {
-        previewTbody.innerHTML = `<tr><td colspan="8" style="text-align:center;padding:34px 16px;color:var(--muted-text);font-size:13px;">Siapkan akun, data kata kunci, dan gambar acuan, lalu klik <strong>Muat Daftar</strong> untuk generate satuan atau <strong>Generate Semua</strong>.</td></tr>`;
+        previewTbody.innerHTML = `<tr><td colspan="7" style="text-align:center;padding:34px 16px;color:var(--muted-text);font-size:13px;">Siapkan akun, data kata kunci, dan gambar acuan, lalu klik <strong>Muat Daftar</strong> untuk generate satuan atau <strong>Generate Semua</strong>.</td></tr>`;
         if (publishAllBtn) publishAllBtn.disabled = true;
         if (generateBtn) generateBtn.textContent = "Generate Semua";
         return;
@@ -6082,8 +4634,7 @@
         publishAllBtn.disabled = isBusy || readyCount === 0;
       }
 
-      const displayBatchItems = getSortedBatchItems();
-      previewTbody.innerHTML = displayBatchItems
+      previewTbody.innerHTML = batchItems
         .map((it) => {
           const isOpen = expandedRows.has(it.uid);
           const accsList = Array.isArray(it.accounts) && it.accounts.length > 0 ? it.accounts : [it.account];
@@ -6098,7 +4649,7 @@
                 </div>
                 <div style="min-width:0;">
                   <div style="font-size:12.5px;font-weight:600;color:var(--foreground);white-space:nowrap;">${escapeHtml(acc.display_name)}</div>
-                  <div style="font-size:11px;color:var(--muted-text);">${escapeHtml(acc.username)}</div>
+                  <div style="font-size:11px;color:var(--muted-text);">${escapeHtml(acc.platform_label)} · ${escapeHtml(acc.username)}</div>
                 </div>
               </div>`
             : `<div style="display:flex;flex-direction:column;gap:4px;">
@@ -6107,13 +4658,11 @@
                   ${accsList.map((a) => `<span class="badge-type" style="font-size:10.5px;padding:1px 6px;">${escapeHtml(a.platform_label)}: ${escapeHtml(a.display_name)}</span>`).join("")}
                 </div>
               </div>`;
-          const rawCaptionOneLine = it.caption ? String(it.caption).replace(/\s+/g, " ").trim() : "";
-          const shortCaption = rawCaptionOneLine
-            ? (rawCaptionOneLine.length > 36 ? `${rawCaptionOneLine.slice(0, 36)}...` : rawCaptionOneLine)
-            : "Menunggu generate...";
-          const schedParts = it.scheduled_at ? String(it.scheduled_at).split("T") : [];
-          const schedDate = schedParts[0] || "Langsung";
-          const schedTime = schedParts[1] ? `${schedParts[1]} WIB` : "";
+          const shortCaption = it.caption ? (it.caption.length > 72 ? `${it.caption.slice(0, 72)}...` : it.caption) : "Menunggu generate...";
+          const schedDisplay = it.scheduled_at ? it.scheduled_at.replace("T", " ") + " WIB" : "Langsung";
+          const schedPastBadge = it.status !== "published" && isPastSchedule(it.scheduled_at)
+            ? `<span class="badge-type" style="background:#fef3c7;color:#92400e;border-color:#fde68a;font-size:10px;padding:1px 6px;margin-left:4px;">Terlewat</span>`
+            : "";
 
           let statusHtml = `<span class="status-badge scheduled"><span class="dot"></span><span>Menunggu</span></span>`;
           if (it.status === "generating") statusHtml = `<span class="status-badge scheduled"><span class="dot"></span><span>Generating...</span></span>`;
@@ -6126,62 +4675,43 @@
             ? `<img src="${escapeHtml(it.preview_url)}" alt="${escapeHtml(it.filename)}" class="bulk-preview-thumb" />`
             : `<div class="bulk-preview-thumb" style="display:flex;align-items:center;justify-content:center;font-size:10px;color:var(--muted-text);background:var(--surface-subtle);">...</div>`;
 
-          const collapseIcon = isOpen
-            ? `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>`
-            : `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>`;
+          const isPending = it.status === "pending" || it.status === "error";
 
           const summaryRow = `
-            <tr>
-              <td style="padding-right:0;text-align:center;">
-                <button
-                  type="button"
-                  class="bulk-collapse-btn"
-                  data-toggle-detail="${escapeHtml(it.uid)}"
-                  aria-expanded="${isOpen ? "true" : "false"}"
-                  title="${isOpen ? "Tutup Detail" : "Lihat Detail"}"
-                >${collapseIcon}</button>
+            <tr class="bulk-summary-row ${isOpen ? "is-expanded" : ""}" data-row-toggle="${escapeHtml(it.uid)}">
+              <td class="font-mono" style="font-size:12px;">
+                <button type="button" class="bulk-collapse-toggle" data-toggle-detail="${escapeHtml(it.uid)}" aria-expanded="${isOpen ? "true" : "false"}" title="${isOpen ? "Tutup detail" : "Lihat detail"}">
+                  <svg class="bulk-collapse-chevron" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
+                  <span>${it.index}</span>
+                </button>
               </td>
-              <td class="font-mono" style="font-size:12px;">${it.index}</td>
               <td>${targetsHtml}</td>
-              <td class="font-mono" style="white-space:nowrap;" title="${it._rescheduled ? "Dijadwal ulang otomatis ke akhir antrean karena jadwal lama terlewat" : ""}">
-                <div style="font-size:12px;font-weight:600;color:var(--foreground);">${escapeHtml(schedDate)}</div>
-                ${schedTime ? `<div style="font-size:11px;color:var(--muted-text);margin-top:1px;">${escapeHtml(schedTime)}${it._rescheduled ? ` <span style="color:#2563eb;font-weight:600;">· Auto</span>` : ""}</div>` : ""}
-              </td>
+              <td class="font-mono" style="font-size:11.5px;white-space:nowrap;">${escapeHtml(schedDisplay)}${schedPastBadge}</td>
               <td>
                 <div style="display:flex;align-items:center;gap:8px;">
                   ${thumbHtml}
                   <div style="min-width:0;">
-                    <div class="font-mono" style="font-size:11.5px;color:var(--foreground);max-width:170px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${escapeHtml(it.filename)}">${escapeHtml(it.filename || "-")}</div>
-                    <div style="font-size:11px;color:var(--muted-text);max-width:170px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${escapeHtml(it.variables.keyword || "-")}">${escapeHtml(it.variables.keyword || "-")}</div>
+                    <div class="font-mono" style="font-size:11.5px;color:var(--foreground);max-width:155px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${escapeHtml(it.filename)}">${escapeHtml(it.filename || "-")}</div>
+                    <div style="font-size:11px;color:var(--muted-text);">Kata kunci: ${escapeHtml(it.variables.keyword || "-")}</div>
                   </div>
                 </div>
               </td>
-              <td style="max-width:190px;font-size:12px;color:var(--body);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;" title="${escapeHtml(it.caption || "")}">${escapeHtml(shortCaption)}</td>
+              <td style="max-width:210px;font-size:12px;color:var(--body);">${escapeHtml(shortCaption)}</td>
               <td>${statusHtml}</td>
-              <td class="col-actions">
-                <button
-                  type="button"
-                  class="action-dropdown-trigger"
-                  data-bulk-action-trigger="${escapeHtml(it.uid)}"
-                  aria-haspopup="menu"
-                  aria-expanded="false"
-                  aria-label="Menu aksi item #${it.index}"
-                >
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></svg>
+              <td style="text-align:right;white-space:nowrap;" data-no-row-toggle>
+                <button type="button" class="btn-secondary bulk-action-dd-btn" data-bulk-action-trigger="${escapeHtml(it.uid)}" aria-haspopup="menu" aria-expanded="${openActionMenuUid === it.uid ? "true" : "false"}">
+                  <span>Aksi</span>
+                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
                 </button>
               </td>
             </tr>`;
 
           const detailRow = isOpen ? `
             <tr class="bulk-detail-row">
-              <td colspan="8" style="padding:0;border-bottom:1px solid var(--border);">
+              <td colspan="7" style="padding:0;border-bottom:1px solid var(--border);">
                 <div class="bulk-detail-card">
                   <div>
                     ${it.preview_url ? `<img src="${escapeHtml(it.preview_url)}" alt="Detail Gambar" class="bulk-detail-full-img" />` : `<div style="padding:24px;border:1px dashed var(--border);border-radius:10px;text-align:center;font-size:12px;color:var(--muted-text);">Gambar belum digenerate</div>`}
-                    <div style="margin-top:8px;display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-                      <button type="button" class="btn-secondary" style="height:28px;padding:0 10px;font-size:11.5px;" data-gallery-item="${escapeHtml(it.uid)}" ${isBusy || it.status === "published" ? "disabled" : ""}>Pilih dari Galeri</button>
-                      <a href="https://share.gemini.google/cCV1QgGUW90x" target="_blank" rel="noopener noreferrer" class="btn-secondary" style="height:28px;padding:0 10px;font-size:11.5px;">Buka Gemini Kanvas &#8599;</a>
-                    </div>
                     ${it.error ? `<div style="margin-top:8px;font-size:11.5px;color:#b91c1c;">${escapeHtml(it.error)}</div>` : ""}
                   </div>
                   <div style="display:flex;flex-direction:column;gap:10px;">
@@ -6212,172 +4742,14 @@
         })
         .join("");
 
-      const bulkMenu = document.getElementById("bulk-row-action-menu");
-      let activeBulkMenuTrigger = null;
+      closeRowActionMenu();
 
-      function closeBulkRowMenu() {
-        if (bulkMenu) {
-          bulkMenu.classList.remove("open");
-          bulkMenu.innerHTML = "";
-        }
-        if (activeBulkMenuTrigger) {
-          activeBulkMenuTrigger.setAttribute("aria-expanded", "false");
-          activeBulkMenuTrigger = null;
-        }
-      }
-
-      function toggleBulkRowDetail(uid) {
-        if (expandedRows.has(uid)) expandedRows.delete(uid);
-        else expandedRows.add(uid);
-        renderBatchPreviewTable();
-      }
-
-      function triggerBulkSingleUpload(uid) {
-        if (isBusy) return;
-        pendingSingleUploadUid = uid;
-        manualSingleInput?.click();
-      }
-
-      function triggerBulkSingleGallery(uid) {
-        if (isBusy) return;
-        openBulkGalleryModal("single", uid);
-      }
-
-      async function triggerBulkSingleRegen(uid) {
-        const item = batchItems.find((x) => x.uid === uid);
-        if (!item || isBusy) return;
-        showBulkError("");
-        isBusy = true;
-        if (generateBtn) generateBtn.disabled = true;
-        renderBatchPreviewTable();
-
-        try {
-          if (!item.manual_file) {
-            const ready = await ensureAssetsUploaded();
-            if (!ready) {
-              setProgress(false, "", 0, 0);
-              return;
-            }
-          }
-          setProgress(true, `Men-generate satuan item #${item.index} (${item.variables.keyword || "konten"})...`, 0, 1);
-          await generateSingleItem(item);
-          if (item.status === "error" && item.error) {
-            showBulkError(`Item #${item.index}: ${item.error}`);
-          }
-          setProgress(true, item.status === "error" ? `Item #${item.index} gagal digenerate.` : `Generate satuan item #${item.index} selesai.`, 1, 1);
-        } finally {
-          isBusy = false;
-          if (generateBtn) generateBtn.disabled = false;
-          renderBatchPreviewTable();
-        }
-      }
-
-      async function triggerBulkSinglePublish(uid) {
-        const item = batchItems.find((x) => x.uid === uid);
-        if (!item || isBusy) return;
-
-        const confirmed = await swalConfirm({
-          title: `Jadwalkan Item #${item.index}?`,
-          text: "Konten dan media item ini akan diunggah dan dijadwalkan ke Tebar.",
-          icon: "question",
-          confirmButtonText: "Ya, Jadwalkan"
+      previewTbody.querySelectorAll("[data-row-toggle]").forEach((rowEl) => {
+        rowEl.addEventListener("click", (e) => {
+          if (e.target.closest("[data-no-row-toggle], button, a, input, textarea, select")) return;
+          toggleBulkRowDetail(rowEl.getAttribute("data-row-toggle"));
         });
-        if (!confirmed) return;
-
-        showBulkError("");
-        isBusy = true;
-        if (generateBtn) generateBtn.disabled = true;
-        setProgress(true, `Mengunggah & menjadwalkan item #${item.index}...`, 0, 1);
-        const ok = await publishSingleItem(item);
-        setProgress(true, ok ? `Item #${item.index} berhasil dijadwalkan.` : `Gagal menjadwalkan item #${item.index}.`, 1, 1);
-        isBusy = false;
-        if (generateBtn) generateBtn.disabled = false;
-        renderBatchPreviewTable();
-        if (ok) {
-          const draftSyncState = await syncOrCleanupActiveBulkDraft();
-          const suffix = draftSyncState === "deleted" ? " Semua item selesai sehingga draft otomatis dihapus." : "";
-          await swalAlert("success", "Berhasil Dijadwalkan", `Item #${item.index} berhasil dijadwalkan ke Tebar.${suffix}`);
-        } else {
-          await swalAlert("error", "Gagal Menjadwalkan", item.error || `Gagal menjadwalkan item #${item.index}.`);
-        }
-      }
-
-      function openBulkRowDropdown(triggerBtn, uid) {
-        const item = batchItems.find((x) => x.uid === uid);
-        if (!bulkMenu || !item) return;
-
-        if (activeBulkMenuTrigger === triggerBtn && bulkMenu.classList.contains("open")) {
-          closeBulkRowMenu();
-          return;
-        }
-        closeBulkRowMenu();
-        activeBulkMenuTrigger = triggerBtn;
-        triggerBtn.setAttribute("aria-expanded", "true");
-
-        const isRowOpen = expandedRows.has(item.uid);
-        const isLocked = isBusy || item.status === "published";
-        const isPending = item.status === "pending" || item.status === "error";
-        const genLabel = isPending ? "Generate" : "Regen";
-
-        bulkMenu.innerHTML = `
-          <button type="button" class="action-dropdown-item" data-bmenu-detail="${escapeHtml(item.uid)}">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
-            <span>${isRowOpen ? "Tutup Detail" : "Detail &amp; Edit"}</span>
-          </button>
-          <button type="button" class="action-dropdown-item" data-bmenu-upload="${escapeHtml(item.uid)}" ${isLocked ? "disabled" : ""}>
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
-            <span>Upload Gambar</span>
-          </button>
-          <button type="button" class="action-dropdown-item" data-bmenu-gallery="${escapeHtml(item.uid)}" ${isLocked ? "disabled" : ""}>
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
-            <span>Pilih dari Galeri</span>
-          </button>
-          <button type="button" class="action-dropdown-item" data-bmenu-regen="${escapeHtml(item.uid)}" ${isLocked ? "disabled" : ""}>
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
-            <span>${genLabel}</span>
-          </button>
-          ${item.status === "ready" ? `
-            <button type="button" class="action-dropdown-item" style="color:#047857;font-weight:600;" data-bmenu-publish="${escapeHtml(item.uid)}" ${isBusy ? "disabled" : ""}>
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
-              <span>Jadwalkan ke Tebar</span>
-            </button>
-          ` : ""}
-        `;
-
-        bulkMenu.classList.add("open");
-        const rect = triggerBtn.getBoundingClientRect();
-        const menuRect = bulkMenu.getBoundingClientRect();
-        let top = rect.bottom + 6;
-        if (top + menuRect.height > window.innerHeight - 16) {
-          top = Math.max(12, rect.top - menuRect.height - 6);
-        }
-        const left = Math.max(12, Math.min(window.innerWidth - menuRect.width - 12, rect.right - menuRect.width));
-        bulkMenu.style.top = `${top}px`;
-        bulkMenu.style.left = `${left}px`;
-
-        bulkMenu.querySelector("[data-bmenu-detail]")?.addEventListener("click", () => {
-          closeBulkRowMenu();
-          toggleBulkRowDetail(item.uid);
-        });
-        bulkMenu.querySelector("[data-bmenu-upload]")?.addEventListener("click", () => {
-          closeBulkRowMenu();
-          triggerBulkSingleUpload(item.uid);
-        });
-        bulkMenu.querySelector("[data-bmenu-gallery]")?.addEventListener("click", () => {
-          closeBulkRowMenu();
-          triggerBulkSingleGallery(item.uid);
-        });
-        bulkMenu.querySelector("[data-bmenu-regen]")?.addEventListener("click", () => {
-          closeBulkRowMenu();
-          triggerBulkSingleRegen(item.uid);
-        });
-        bulkMenu.querySelector("[data-bmenu-publish]")?.addEventListener("click", () => {
-          closeBulkRowMenu();
-          triggerBulkSinglePublish(item.uid);
-        });
-      }
-
-      closeBulkRowMenu();
+      });
 
       previewTbody.querySelectorAll("[data-toggle-detail]").forEach((btn) => {
         btn.addEventListener("click", (e) => {
@@ -6389,12 +4761,13 @@
       previewTbody.querySelectorAll("[data-bulk-action-trigger]").forEach((btn) => {
         btn.addEventListener("click", (e) => {
           e.stopPropagation();
-          openBulkRowDropdown(btn, btn.getAttribute("data-bulk-action-trigger"));
+          const uid = btn.getAttribute("data-bulk-action-trigger");
+          if (openActionMenuUid === uid) {
+            closeRowActionMenu();
+          } else {
+            openRowActionMenu(uid, btn);
+          }
         });
-      });
-
-      previewTbody.querySelectorAll("[data-gallery-item]").forEach((btn) => {
-        btn.addEventListener("click", () => triggerBulkSingleGallery(btn.getAttribute("data-gallery-item")));
       });
 
       previewTbody.querySelectorAll("[data-edit-filename]").forEach((inp) => {
@@ -6435,7 +4808,181 @@
       });
     }
 
-    async function generateSingleItem(item, options = {}) {
+    function toggleBulkRowDetail(uid) {
+      if (!uid) return;
+      if (expandedRows.has(uid)) expandedRows.delete(uid);
+      else expandedRows.add(uid);
+      renderBatchPreviewTable();
+    }
+
+    function closeRowActionMenu() {
+      openActionMenuUid = null;
+      if (rowActionMenu) {
+        rowActionMenu.hidden = true;
+        rowActionMenu.innerHTML = "";
+      }
+      previewTbody?.querySelectorAll("[data-bulk-action-trigger]").forEach((b) => {
+        b.setAttribute("aria-expanded", "false");
+      });
+    }
+
+    async function handleBulkRowMenuAction(action, uid) {
+      const item = batchItems.find((x) => x.uid === uid);
+      if (!item) return;
+
+      if (action === "toggle-detail") {
+        toggleBulkRowDetail(uid);
+        return;
+      }
+      if (isBusy || item.status === "published") return;
+
+      if (action === "upload") {
+        pendingSingleUploadUid = uid;
+        manualSingleInput?.click();
+        return;
+      }
+
+      if (action === "gallery") {
+        if (!galleryPickerController) return;
+        galleryPickerController.open({
+          mode: "single",
+          defaultUsage: "unused",
+          inUseIds: getBatchInUseMediaAssetIds(),
+          title: `Pilih Gambar Galeri — Item #${item.index}`,
+          subtitle: `Pilih 1 gambar untuk akun ${item.account?.display_name || ""} (${item.variables?.keyword || "konten"})`,
+          onConfirm: async (chosen) => {
+            if (!chosen.length) return;
+            await applyGallerySelectionToBatch(chosen, item.uid);
+          }
+        });
+        return;
+      }
+
+      if (action === "regen") {
+        showBulkError("");
+        isBusy = true;
+        if (generateBtn) generateBtn.disabled = true;
+        renderBatchPreviewTable();
+
+        try {
+          if (!item.manual_file) {
+            const ready = await ensureAssetsUploaded();
+            if (!ready) {
+              setProgress(false, "", 0, 0);
+              return;
+            }
+          }
+          setProgress(true, `Men-generate satuan item #${item.index} (${item.variables.keyword || "konten"})...`, 0, 1);
+          await generateSingleItem(item);
+          if (item.status === "error" && item.error) {
+            showBulkError(`Item #${item.index}: ${item.error}`);
+          }
+          setProgress(true, item.status === "error" ? `Item #${item.index} gagal digenerate.` : `Generate satuan item #${item.index} selesai.`, 1, 1);
+        } finally {
+          isBusy = false;
+          if (generateBtn) generateBtn.disabled = false;
+          renderBatchPreviewTable();
+        }
+        return;
+      }
+
+      if (action === "publish") {
+        showBulkError("");
+        if (isPastSchedule(item.scheduled_at)) {
+          const choice = await promptPastScheduleReschedule([item], item);
+          if (choice.action === "cancel") return;
+          item.scheduled_at = choice.startIso;
+          renderBatchPreviewTable();
+          if (choice.action === "adjust_only") {
+            showToast(`Jadwal item #${item.index} disesuaikan ke ${choice.startIso.replace("T", " ")} WIB.`);
+            return;
+          }
+        }
+
+        isBusy = true;
+        if (generateBtn) generateBtn.disabled = true;
+        setProgress(true, `Mengunggah & menjadwalkan item #${item.index}...`, 0, 1);
+        const ok = await publishSingleItem(item);
+        setProgress(true, ok ? `Item #${item.index} berhasil dijadwalkan.` : `Gagal menjadwalkan item #${item.index}.`, 1, 1);
+        if (ok) showToast(`Item #${item.index} berhasil dijadwalkan ke Tebar.`);
+        isBusy = false;
+        if (generateBtn) generateBtn.disabled = false;
+        renderBatchPreviewTable();
+      }
+    }
+
+    function openRowActionMenu(uid, triggerBtn) {
+      if (!rowActionMenu || !triggerBtn) return;
+      const item = batchItems.find((x) => x.uid === uid);
+      if (!item) return;
+
+      openActionMenuUid = uid;
+      previewTbody?.querySelectorAll("[data-bulk-action-trigger]").forEach((b) => {
+        b.setAttribute("aria-expanded", b === triggerBtn ? "true" : "false");
+      });
+
+      const isOpen = expandedRows.has(uid);
+      const isPending = item.status === "pending" || item.status === "error";
+      const locked = isBusy || item.status === "published";
+      const genLabel = isPending ? "Generate AI" : "Regen AI";
+
+      rowActionMenu.innerHTML = `
+        <button type="button" class="bulk-action-item" role="menuitem" data-menu-action="toggle-detail">
+          <span>${isOpen ? "Tutup Detail" : "Lihat Detail"}</span>
+        </button>
+        <div class="bulk-action-divider"></div>
+        <button type="button" class="bulk-action-item ${isPending ? "is-primary" : ""}" role="menuitem" data-menu-action="regen" ${locked ? "disabled" : ""}>
+          <span>${genLabel}</span>
+        </button>
+        <button type="button" class="bulk-action-item" role="menuitem" data-menu-action="upload" ${locked ? "disabled" : ""}>
+          <span>Upload Gambar</span>
+        </button>
+        <button type="button" class="bulk-action-item" role="menuitem" data-menu-action="gallery" ${locked ? "disabled" : ""}>
+          <span>Pilih dari Galeri</span>
+        </button>
+        ${item.status === "ready" ? `
+          <div class="bulk-action-divider"></div>
+          <button type="button" class="bulk-action-item is-emerald" role="menuitem" data-menu-action="publish" ${isBusy ? "disabled" : ""}>
+            <span>Jadwalkan ke Tebar</span>
+          </button>
+        ` : ""}
+      `;
+
+      rowActionMenu.querySelectorAll("[data-menu-action]").forEach((mBtn) => {
+        mBtn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          const act = mBtn.getAttribute("data-menu-action");
+          closeRowActionMenu();
+          handleBulkRowMenuAction(act, uid);
+        });
+      });
+
+      rowActionMenu.hidden = false;
+      const rect = triggerBtn.getBoundingClientRect();
+      const menuRect = rowActionMenu.getBoundingClientRect();
+      const spaceBelow = window.innerHeight - rect.bottom;
+      const top = spaceBelow < menuRect.height + 12 && rect.top > menuRect.height + 12
+        ? Math.max(8, rect.top - menuRect.height - 6)
+        : Math.min(window.innerHeight - menuRect.height - 8, rect.bottom + 6);
+      const left = Math.max(8, Math.min(window.innerWidth - menuRect.width - 8, rect.right - menuRect.width));
+
+      rowActionMenu.style.top = `${top}px`;
+      rowActionMenu.style.left = `${left}px`;
+    }
+
+    document.addEventListener("click", (e) => {
+      if (openActionMenuUid && rowActionMenu && !rowActionMenu.contains(e.target) && !e.target.closest("[data-bulk-action-trigger]")) {
+        closeRowActionMenu();
+      }
+    });
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && openActionMenuUid) closeRowActionMenu();
+    });
+    window.addEventListener("scroll", () => {
+      if (openActionMenuUid) closeRowActionMenu();
+    }, true);
+
+    async function generateSingleItem(item, opts = {}) {
       item.status = "generating";
       item.error = "";
       renderBatchPreviewTable();
@@ -6454,23 +5001,28 @@
         ? hashList[Math.floor(idxZero / Math.max(1, titlesList.length * descsList.length)) % hashList.length]
         : "";
 
+      const useAiText = typeof opts.useAiText === "boolean"
+        ? opts.useAiText
+        : Boolean(document.getElementById("bulk-use-ai-text")?.checked);
+      const preserveExistingCopy = Boolean(opts.preserveExistingCopy && item.caption && String(item.caption).trim() !== "");
+
       const imageMode = document.querySelector('input[name="bulk_image_mode"]:checked')?.value || "option_a";
       const resolvedAssetId = item.asset_id || uploadedAssetInfo?.asset_id;
       const payloadBody = {
         asset_id: resolvedAssetId,
+        media_asset_id: item.media_asset_id || null,
         reference_file: item.manual_file ? null : (uploadedAssetInfo?.reference_file || null),
         manual_file: item.manual_file || null,
-        media_asset_id: item.media_asset_id || null,
         overlay_file: item.manual_file ? null : (uploadedAssetInfo?.overlay_file || null),
         index: item.index,
         platform: targetPlatformKey,
         variables: item.variables,
         title_template: pickedTitle,
-        caption_prompt: pickedDesc,
+        caption_prompt: pickedDesc || String(item.caption || "Konten"),
         hashtag_template: pickedHash,
         filename_prompt: tpl.filename || "",
         image_mode: imageMode,
-        use_ai_text: Boolean(document.getElementById("bulk-use-ai-text")?.checked),
+        use_ai_text: useAiText,
         use_ai_image: item.manual_file ? false : Boolean(document.getElementById("bulk-use-ai-image")?.checked),
         image_prompt: document.getElementById("bulk-image-prompt")?.value || "",
         fixed_rules: document.getElementById("bulk-fixed-rules")?.value || "",
@@ -6487,7 +5039,6 @@
             Accept: "application/json",
             "X-CSRF-TOKEN": csrfToken()
           },
-          signal: options?.signal,
           body: JSON.stringify(payloadBody)
         });
         const data = await res.json();
@@ -6500,17 +5051,13 @@
           item.generated_file = data.generated_file;
           item.preview_url = data.preview_url;
           if (!item._editedFilename && data.filename) item.filename = data.filename;
-          if (!item._editedTitle) item.title = data.title || item.title || "";
-          item.hashtags = data.hashtags || item.hashtags || "";
-          if (!item._editedCaption && data.caption) item.caption = data.caption;
-          rescheduleIfOverdue(item);
+          if (!preserveExistingCopy) {
+            if (!item._editedTitle) item.title = data.title || item.title || "";
+            item.hashtags = data.hashtags || item.hashtags || "";
+            if (!item._editedCaption && data.caption) item.caption = data.caption;
+          }
         }
       } catch (err) {
-        if (err?.name === "AbortError" || options?.signal?.aborted) {
-          item.status = "pending";
-          item.error = "";
-          throw err;
-        }
         item.status = "error";
         item.error = err.message;
       }
@@ -6630,17 +5177,24 @@
     combineModeEl?.addEventListener("change", updateDistributionSummary);
     startAtEl?.addEventListener("input", updateDistributionSummary);
     intervalValEl?.addEventListener("input", () => {
-      syncRandomIntervalUi();
+      if (intervalMaxEl && Number(intervalMaxEl.value || 1) < Number(intervalValEl.value || 1)) {
+        intervalMaxEl.value = intervalValEl.value;
+      }
       updateDistributionSummary();
     });
     intervalMaxEl?.addEventListener("input", updateDistributionSummary);
-    intervalRandomEl?.addEventListener("change", () => {
-      syncRandomIntervalUi();
-      updateDistributionSummary();
-    });
     intervalUnitEl?.addEventListener("change", updateDistributionSummary);
     scheduleScopeEl?.addEventListener("change", updateDistributionSummary);
-    syncRandomIntervalUi();
+    recalcScheduleBtn?.addEventListener("click", () => {
+      if (batchItems.length === 0) {
+        updateDistributionSummary();
+        showToast("Pengaturan interval diperbarui untuk daftar baru.");
+        return;
+      }
+      const chosenStart = startAtEl?.value || formatWibDatetimeLocal(Date.now() + 2 * 60000);
+      rescheduleBatchItemsFrom(chosenStart);
+      showToast("Jadwal antrean berhasil dihitung ulang sesuai interval.");
+    });
     excelHasHeader?.addEventListener("change", applyImportedExcelData);
 
     document.getElementById("btn-close-col-import")?.addEventListener("click", () => {
@@ -6851,22 +5405,9 @@
     }
 
     async function publishSingleItem(item) {
-      rescheduleIfOverdue(item);
       item.status = "publishing";
       renderBatchPreviewTable();
       const itemAccs = Array.isArray(item.accounts) && item.accounts.length > 0 ? item.accounts : [item.account];
-      const hasOtherUnpublishedSameMedia = batchItems.some((other) => {
-        if (!other || other.uid === item.uid || other.status === "published") return false;
-        if (item.media_asset_id && other.media_asset_id) {
-          return Number(item.media_asset_id) === Number(other.media_asset_id);
-        }
-        return Boolean(
-          item.generated_file
-          && other.generated_file
-          && other.generated_file === item.generated_file
-          && (other.asset_id || uploadedAssetInfo?.asset_id) === (item.asset_id || uploadedAssetInfo?.asset_id)
-        );
-      });
       try {
         const res = await fetch(window.__TEBAR_BULK_PUBLISH_ITEM_URL__, {
           method: "POST",
@@ -6877,8 +5418,8 @@
           },
           body: JSON.stringify({
             asset_id: item.asset_id || uploadedAssetInfo?.asset_id,
-            generated_file: item.generated_file,
             media_asset_id: item.media_asset_id || null,
+            generated_file: item.generated_file,
             filename: item.filename,
             title: item.title || null,
             caption: item.caption,
@@ -6889,9 +5430,7 @@
               platform_label: a.platform_label,
               account_name: a.display_name
             })),
-            scheduled_at: item.scheduled_at || null,
-            auto_delete_policy: bulkAutoDeleteEl?.value || window.__TEBAR_AUTO_DELETE_POLICY__ || "never",
-            defer_auto_delete: hasOtherUnpublishedSameMedia
+            scheduled_at: item.scheduled_at || null
           })
         });
         const data = await res.json();
@@ -6899,10 +5438,6 @@
           item.status = "error";
           item.error = data?.error?.message || data?.message || `HTTP ${res.status}`;
           return false;
-        }
-        if (data.asset_deleted) {
-          item.media_asset_id = null;
-          item.asset_deleted = true;
         }
         item.status = "published";
         return true;
@@ -6913,86 +5448,160 @@
       }
     }
 
-    async function uploadManualImagesFiles(files, sourceType, onProgress = null, signal = null) {
+    async function uploadManualImagesFiles(files, sourceType) {
       const fd = new FormData();
       const chosenAssetId = manualAssetId || uploadedAssetInfo?.asset_id || "";
       if (chosenAssetId) fd.append("asset_id", chosenAssetId);
       fd.append("source_type", sourceType);
       Array.from(files).forEach((f) => fd.append("images[]", f));
 
-      const data = await new Promise((resolve, reject) => {
-        const makeAbortError = () => {
-          const e = new Error("Proses upload dibatalkan.");
-          e.name = "AbortError";
-          return e;
-        };
-
-        if (signal?.aborted) {
-          reject(makeAbortError());
-          return;
-        }
-
-        const xhr = new XMLHttpRequest();
-        xhr.open("POST", window.__TEBAR_BULK_UPLOAD_MANUAL_URL__, true);
-        xhr.setRequestHeader("Accept", "application/json");
-        xhr.setRequestHeader("X-CSRF-TOKEN", csrfToken());
-
-        const handleAbortSignal = () => {
-          try {
-            xhr.abort();
-          } catch {
-            // ignore
-          }
-        };
-        const cleanupSignal = () => {
-          if (signal) signal.removeEventListener("abort", handleAbortSignal);
-        };
-        if (signal) {
-          signal.addEventListener("abort", handleAbortSignal, { once: true });
-        }
-
-        if (typeof onProgress === "function" && xhr.upload) {
-          xhr.upload.addEventListener("progress", (ev) => {
-            if (!ev.lengthComputable || signal?.aborted) return;
-            const pct = ev.total > 0 ? Math.min(100, Math.round((ev.loaded / ev.total) * 100)) : 0;
-            onProgress({ phase: "upload", loaded: ev.loaded, total: ev.total, percent: pct });
-          });
-          xhr.upload.addEventListener("load", () => {
-            if (signal?.aborted) return;
-            onProgress({ phase: "processing", loaded: 1, total: 1, percent: 100 });
-          });
-        }
-
-        xhr.onload = () => {
-          cleanupSignal();
-          let parsed = null;
-          try {
-            parsed = JSON.parse(xhr.responseText || "{}");
-          } catch {
-            parsed = null;
-          }
-          if (xhr.status >= 200 && xhr.status < 300 && parsed?.ok) {
-            resolve(parsed);
-            return;
-          }
-          reject(new Error(parsed?.error?.message || parsed?.message || "Gagal mengunggah gambar manual."));
-        };
-
-        xhr.onerror = () => {
-          cleanupSignal();
-          reject(new Error("Koneksi terputus saat mengunggah gambar."));
-        };
-
-        xhr.onabort = () => {
-          cleanupSignal();
-          reject(makeAbortError());
-        };
-
-        xhr.send(fd);
+      const res = await fetch(window.__TEBAR_BULK_UPLOAD_MANUAL_URL__, {
+        method: "POST",
+        headers: { Accept: "application/json", "X-CSRF-TOKEN": csrfToken() },
+        body: fd
       });
-
+      const data = await res.json();
+      if (!res.ok || !data.ok) {
+        throw new Error(data?.error?.message || data?.message || "Gagal mengunggah gambar manual.");
+      }
       manualAssetId = data.asset_id;
       return data;
+    }
+
+    function hasAssignedImage(it) {
+      return Boolean(it && (it.generated_file || it.manual_file));
+    }
+
+    function getBatchInUseMediaAssetIds() {
+      return Array.from(new Set(
+        batchItems
+          .map((it) => Number(it.media_asset_id || 0))
+          .filter((id) => id > 0)
+      ));
+    }
+
+    function ensureBulkQueueReadyForMedia() {
+      const accs = getSelectedTargetAccounts();
+      if (accs.length === 0) {
+        showBulkError("Pilih minimal 1 platform dan 1 akun tujuan di Langkah 1 terlebih dahulu.");
+        return false;
+      }
+      if (getEffectiveDataRows().length === 0) {
+        showBulkError("Isi minimal 1 baris kata kunci pada tabel Langkah 2.");
+        return false;
+      }
+      if (batchItems.length === 0) {
+        batchItems = buildPlannedAssignments();
+        expandedRows.clear();
+        renderBatchPreviewTable();
+      }
+      return true;
+    }
+
+    async function assignImagesToBatch(poolItems, options = {}) {
+      const { targetUid = null, fallbackAssetId = null, fromZip = false, sourceLabel = "upload" } = options;
+      if (!Array.isArray(poolItems) || poolItems.length === 0) {
+        throw new Error("Tidak ada gambar yang tersedia untuk diterapkan.");
+      }
+
+      if (targetUid) {
+        const item = batchItems.find((x) => x.uid === targetUid);
+        if (!item) return;
+        const picked = poolItems[0];
+        item.asset_id = picked.asset_id || fallbackAssetId;
+        item.manual_file = picked.stored_file;
+        item.media_asset_id = picked.media_asset_id || null;
+        item.generated_file = null;
+        setProgress(true, `Menyiapkan gambar & rename untuk item #${item.index}...`, 0, 1);
+        await generateSingleItem(item, { useAiText: false, preserveExistingCopy: true });
+        if (item.status === "error" && item.error) {
+          showBulkError(`Item #${item.index}: ${item.error}`);
+        } else {
+          showToast(`Gambar item #${item.index} diterapkan & direname (${item.filename}).`);
+        }
+        setProgress(true, `Gambar item #${item.index} siap.`, 1, 1);
+        return;
+      }
+
+      const emptyQueue = batchItems.filter((it) => it.status !== "published" && !hasAssignedImage(it));
+      if (emptyQueue.length === 0) {
+        const msg = `Semua item sudah terisi gambar. ${poolItems.length} gambar tersimpan di Galeri (Belum Digunakan).`;
+        setProgress(true, msg, 1, 1);
+        showToast(msg);
+        return;
+      }
+
+      const pool = [...poolItems];
+      for (let k = pool.length - 1; k > 0; k--) {
+        const j = Math.floor(Math.random() * (k + 1));
+        [pool[k], pool[j]] = [pool[j], pool[k]];
+      }
+
+      // 1-to-1 assignment into empty items only (never overwrite existing images or duplicate when fewer images than content)
+      const assignCount = Math.min(pool.length, emptyQueue.length);
+      for (let i = 0; i < assignCount; i++) {
+        const picked = pool[i];
+        emptyQueue[i].asset_id = picked.asset_id || fallbackAssetId;
+        emptyQueue[i].manual_file = picked.stored_file;
+        emptyQueue[i].media_asset_id = picked.media_asset_id || null;
+        emptyQueue[i].generated_file = null;
+        setProgress(true, `Menerapkan gambar & rename ${i + 1} dari ${assignCount}...`, i, assignCount);
+        await generateSingleItem(emptyQueue[i], { useAiText: false, preserveExistingCopy: true });
+        renderBatchPreviewTable();
+      }
+
+      const remainingEmpty = batchItems.filter((it) => it.status !== "published" && !hasAssignedImage(it)).length;
+      const leftoverCount = Math.max(0, pool.length - assignCount);
+
+      const parts = [`${assignCount} gambar diterapkan ke item kosong`];
+      if (remainingEmpty > 0) parts.push(`${remainingEmpty} item masih kosong (bisa upload .ZIP / pilih galeri lagi)`);
+      if (leftoverCount > 0) parts.push(`${leftoverCount} gambar lebihnya tersimpan di Galeri (Belum Digunakan)`);
+      const prefix = fromZip ? "Ekstrak .ZIP" : (sourceLabel === "gallery" ? "Galeri" : "Upload bulk");
+      const summaryMsg = `${prefix}: ${parts.join(" · ")}.`;
+
+      setProgress(true, summaryMsg, assignCount, assignCount);
+      showToast(summaryMsg);
+    }
+
+    async function applyGallerySelectionToBatch(chosenAssets, targetUid = null) {
+      if (!ensureBulkQueueReadyForMedia()) return;
+      showBulkError("");
+      isBusy = true;
+      if (generateBtn) generateBtn.disabled = true;
+      setProgress(true, `Menyiapkan ${chosenAssets.length} gambar dari Galeri...`, 0, chosenAssets.length);
+
+      try {
+        const res = await fetch(window.__TEBAR_BULK_USE_GALLERY_URL__ || "/api/bulk-posts/use-gallery-images", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Accept: "application/json",
+            "X-CSRF-TOKEN": csrfToken()
+          },
+          body: JSON.stringify({
+            asset_id: manualAssetId || uploadedAssetInfo?.asset_id || null,
+            media_asset_ids: chosenAssets.map((a) => a.id)
+          })
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) {
+          throw new Error(data?.error?.message || data?.message || "Gagal menyiapkan gambar dari galeri.");
+        }
+        if (data.asset_id && !manualAssetId) manualAssetId = data.asset_id;
+        await assignImagesToBatch(data.items || [], {
+          targetUid,
+          fallbackAssetId: data.asset_id,
+          fromZip: false,
+          sourceLabel: "gallery"
+        });
+      } catch (err) {
+        showBulkError(err.message);
+        setProgress(false, "", 0, 0);
+      } finally {
+        isBusy = false;
+        if (generateBtn) generateBtn.disabled = false;
+        renderBatchPreviewTable();
+      }
     }
 
     manualSingleInput?.addEventListener("change", async () => {
@@ -7002,28 +5611,21 @@
       pendingSingleUploadUid = null;
       if (!file || !targetUid || isBusy) return;
 
-      const item = batchItems.find((x) => x.uid === targetUid);
-      if (!item) return;
-
       showBulkError("");
       isBusy = true;
       if (generateBtn) generateBtn.disabled = true;
-      setProgress(true, `Mengunggah gambar satuan untuk item #${item.index}...`, 0, 1);
+      setProgress(true, `Mengunggah gambar satuan...`, 0, 1);
 
       try {
         const up = await uploadManualImagesFiles([file], "manual_single");
         const first = up.items?.[0];
         if (!first) throw new Error("Tidak ada gambar yang tersimpan.");
-        item.asset_id = up.asset_id;
-        item.manual_file = first.stored_file;
-        setProgress(true, `Menyiapkan caption & rename untuk item #${item.index}...`, 0, 1);
-        await generateSingleItem(item);
-        if (item.status === "error" && item.error) {
-          showBulkError(`Item #${item.index}: ${item.error}`);
-        } else {
-          showToast(`Gambar satuan #${item.index} diupload & direname (${item.filename}).`);
-        }
-        setProgress(true, `Upload satuan item #${item.index} selesai.`, 1, 1);
+        await assignImagesToBatch([first], {
+          targetUid,
+          fallbackAssetId: up.asset_id,
+          fromZip: false,
+          sourceLabel: "upload"
+        });
       } catch (err) {
         showBulkError(err.message);
         setProgress(false, "", 0, 0);
@@ -7037,165 +5639,30 @@
     uploadBulkImagesBtn?.addEventListener("click", () => {
       if (isBusy) return;
       showBulkError("");
-      const accs = getSelectedTargetAccounts();
-      if (accs.length === 0) {
-        showBulkError("Pilih minimal 1 platform dan 1 akun tujuan di Langkah 1 terlebih dahulu.");
-        return;
-      }
-      if (getEffectiveDataRows().length === 0) {
-        showBulkError("Isi minimal 1 baris kata kunci pada tabel Langkah 2.");
-        return;
-      }
+      if (!ensureBulkQueueReadyForMedia()) return;
       manualBulkInput?.click();
     });
 
-    function openBulkUploadSwal(hasZip, fileCount, queueCount, onCancel = null) {
-      if (!window.Swal) {
-        return { update() {}, close() {} };
-      }
-
-      const escText = (v) => String(v ?? "")
-        .replace(/&/g, "&amp;")
-        .replace(/</g, "&lt;")
-        .replace(/>/g, "&gt;")
-        .replace(/"/g, "&quot;");
-
-      const initialStatus = hasZip
-        ? `Mengunggah arsip ZIP / ${fileCount} file ke server...`
-        : `Mengunggah ${fileCount} gambar ke server...`;
-
-      let modalClosed = false;
-
-      Swal.fire({
-        title: hasZip ? "Memproses Upload Bulk ZIP" : "Memproses Upload Gambar Bulk",
-        html: `
-          <div style="text-align:left; font-size:13px; color:var(--text, #1f2937);">
-            <div style="display:flex; gap:8px; margin-bottom:12px;">
-              <div id="swal-bulk-step-1" style="flex:1; padding:8px 10px; border-radius:10px; border:1px solid #3b82f6; background:rgba(59,130,246,.08); font-weight:600; font-size:12px;">
-                1. Upload &amp; Ekstrak
-              </div>
-              <div id="swal-bulk-step-2" style="flex:1; padding:8px 10px; border-radius:10px; border:1px solid rgba(148,163,184,.35); background:rgba(148,163,184,.08); font-weight:500; font-size:12px; opacity:.75;">
-                2. Sebar &amp; Rename (${queueCount} antrean)
-              </div>
-            </div>
-            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:6px;">
-              <span id="swal-bulk-stage" style="font-weight:600;">${escText(initialStatus)}</span>
-              <span id="swal-bulk-pct" style="font-weight:700; color:#2563eb; white-space:nowrap;">0%</span>
-            </div>
-            <div style="height:10px; border-radius:999px; background:rgba(148,163,184,.25); overflow:hidden; margin-bottom:8px;">
-              <div id="swal-bulk-bar" style="width:0%; height:100%; border-radius:999px; background:linear-gradient(90deg, #2563eb, #0ea5e9); transition:width .2s ease;"></div>
-            </div>
-            <div id="swal-bulk-detail" style="font-size:12px; color:#64748b; line-height:1.45; min-height:18px;">
-              Menyiapkan file... klik Batalkan Upload jika ingin menghentikan proses.
-            </div>
-          </div>
-        `,
-        width: 460,
-        allowOutsideClick: false,
-        allowEscapeKey: false,
-        showConfirmButton: false,
-        showCancelButton: true,
-        cancelButtonText: "Batalkan Upload",
-        buttonsStyling: false,
-        customClass: {
-          popup: "tebar-swal-popup",
-          title: "tebar-swal-title",
-          htmlContainer: "tebar-swal-html",
-          actions: "tebar-swal-actions",
-          cancelButton: "tebar-swal-cancel"
-        }
-      }).then((res) => {
-        modalClosed = true;
-        if (res?.dismiss === Swal.DismissReason.cancel && typeof onCancel === "function") {
-          onCancel();
+    pickBulkGalleryBtn?.addEventListener("click", () => {
+      if (isBusy || !galleryPickerController) return;
+      showBulkError("");
+      if (!ensureBulkQueueReadyForMedia()) return;
+      const emptySlots = batchItems.filter((it) => it.status !== "published" && !hasAssignedImage(it)).length;
+      galleryPickerController.open({
+        mode: "multiple",
+        defaultUsage: "unused",
+        inUseIds: getBatchInUseMediaAssetIds(),
+        emptySlots,
+        title: "Pilih Gambar dari Galeri (Bulk)",
+        subtitle: emptySlots > 0
+          ? `Pilih gambar dari galeri untuk mengisi ${emptySlots} item yang masih kosong`
+          : "Semua item sudah memiliki gambar (Anda masih bisa memilih per baris lewat tombol Galeri)",
+        onConfirm: async (chosen) => {
+          if (!chosen.length) return;
+          await applyGallerySelectionToBatch(chosen, null);
         }
       });
-
-      return {
-        update(stageText, detailText, percent, activeStep = 1) {
-          if (modalClosed) return;
-          const container = Swal.getHtmlContainer();
-          if (!container) return;
-          const pct = Math.max(0, Math.min(100, Math.round(Number(percent) || 0)));
-          const stageEl = container.querySelector("#swal-bulk-stage");
-          const pctEl = container.querySelector("#swal-bulk-pct");
-          const barEl = container.querySelector("#swal-bulk-bar");
-          const detailEl = container.querySelector("#swal-bulk-detail");
-          const step1El = container.querySelector("#swal-bulk-step-1");
-          const step2El = container.querySelector("#swal-bulk-step-2");
-
-          if (stageEl) stageEl.textContent = stageText || "";
-          if (pctEl) pctEl.textContent = `${pct}%`;
-          if (barEl) barEl.style.width = `${pct}%`;
-          if (detailEl) detailEl.textContent = detailText || "";
-
-          if (step1El && step2El) {
-            if (activeStep <= 1) {
-              step1El.style.borderColor = "#3b82f6";
-              step1El.style.background = "rgba(59,130,246,.08)";
-              step1El.style.fontWeight = "600";
-              step1El.style.opacity = "1";
-              step2El.style.borderColor = "rgba(148,163,184,.35)";
-              step2El.style.background = "rgba(148,163,184,.08)";
-              step2El.style.fontWeight = "500";
-              step2El.style.opacity = ".75";
-            } else {
-              step1El.style.borderColor = "#16a34a";
-              step1El.style.background = "rgba(22,163,74,.10)";
-              step1El.style.fontWeight = "600";
-              step1El.style.opacity = "1";
-              step1El.textContent = "1. Upload & Ekstrak ✓";
-              step2El.style.borderColor = "#3b82f6";
-              step2El.style.background = "rgba(59,130,246,.08)";
-              step2El.style.fontWeight = "600";
-              step2El.style.opacity = "1";
-            }
-          }
-        },
-        close() {
-          if (!modalClosed && window.Swal && Swal.isVisible()) {
-            modalClosed = true;
-            Swal.close();
-          }
-        }
-      };
-    }
-
-    function getEmptyImageQueueItems() {
-      return batchItems.filter(
-        (it) => it.status !== "published" && !it.manual_file && !it.generated_file && !it.preview_url && it.status !== "ready"
-      );
-    }
-
-    async function resolveTargetBulkQueue() {
-      if (batchItems.length === 0) {
-        batchItems = buildPlannedAssignments();
-        expandedRows.clear();
-        renderBatchPreviewTable();
-      }
-
-      const emptyQueue = getEmptyImageQueueItems();
-      if (emptyQueue.length > 0) {
-        return { queue: emptyQueue, isReplacingAll: false };
-      }
-
-      const nonPublished = batchItems.filter((it) => it.status !== "published");
-      if (nonPublished.length === 0) {
-        return { queue: [], isReplacingAll: false };
-      }
-
-      const replaceAll = await swalConfirm({
-        title: "Semua Antrean Sudah Terisi Gambar",
-        text: `Seluruh ${nonPublished.length} item antrean sudah memiliki gambar. Ganti ulang gambar dari baris pertama?`,
-        icon: "question",
-        confirmButtonText: "Ya, Ganti Ulang"
-      });
-      if (!replaceAll) {
-        return { queue: null, isReplacingAll: false };
-      }
-
-      return { queue: nonPublished, isReplacingAll: true };
-    }
+    });
 
     manualBulkInput?.addEventListener("change", async () => {
       const files = manualBulkInput.files;
@@ -7207,588 +5674,40 @@
       manualBulkInput.value = "";
 
       showBulkError("");
-
-      const targetResolution = await resolveTargetBulkQueue();
-      if (!targetResolution.queue || targetResolution.queue.length === 0) {
-        if (targetResolution.queue && targetResolution.queue.length === 0) {
-          showBulkError("Tidak ada antrean yang dapat diisi gambar.");
-        }
-        return;
-      }
-      const queue = targetResolution.queue;
-
       isBusy = true;
       if (generateBtn) generateBtn.disabled = true;
 
-      let progressModal = null;
-      const abortController = typeof AbortController === "function" ? new AbortController() : null;
-      let isCancelled = false;
-      let assignedSoFar = 0;
-
-      const cancelUpload = () => {
-        if (isCancelled) return;
-        isCancelled = true;
-        abortController?.abort();
-      };
-
       try {
-        const hasZip = chosenFiles.some((f) => /\.zip$/i.test(f.name || "") || String(f.type || "").includes("zip"));
-        const formatMb = (bytes) => `${(Math.max(0, Number(bytes) || 0) / (1024 * 1024)).toFixed(2)} MB`;
+        if (!ensureBulkQueueReadyForMedia()) return;
 
-        setProgress(true, hasZip ? `Mengekstrak & mengunggah gambar dari ${chosenFiles.length} file/ZIP...` : `Mengunggah ${chosenFiles.length} gambar untuk ${queue.length} antrean...`, 0, Math.max(1, queue.length));
-        progressModal = openBulkUploadSwal(hasZip, chosenFiles.length, queue.length, cancelUpload);
-
-        const sourceType = (hasZip || chosenFiles.length > 1) ? "manual_bulk" : "manual_single";
-        const uploadChunks = [];
-        if (hasZip || chosenFiles.length <= 10) {
-          uploadChunks.push(chosenFiles);
-        } else {
-          for (let idx = 0; idx < chosenFiles.length; idx += 10) {
-            uploadChunks.push(chosenFiles.slice(idx, idx + 10));
-          }
-        }
-
-        let aggregatedAssetId = manualAssetId || uploadedAssetInfo?.asset_id || "";
-        const uploadedList = [];
-
-        for (let c = 0; c < uploadChunks.length; c++) {
-          if (isCancelled) {
-            const abortErr = new Error("Proses upload dibatalkan.");
-            abortErr.name = "AbortError";
-            throw abortErr;
-          }
-
-          const chunk = uploadChunks[c];
-          if (aggregatedAssetId) manualAssetId = aggregatedAssetId;
-
-          const up = await uploadManualImagesFiles(
-            chunk,
-            sourceType,
-            ({ phase, loaded, total, percent }) => {
-              if (isCancelled) return;
-              const chunkBasePct = (c / uploadChunks.length) * 40;
-              const chunkSpanPct = 40 / uploadChunks.length;
-              const batchSuffix = uploadChunks.length > 1 ? ` · Batch ${c + 1}/${uploadChunks.length}` : "";
-              if (phase === "upload") {
-                const overallPct = Math.round(chunkBasePct + (percent / 100) * (chunkSpanPct * 0.85));
-                progressModal?.update(
-                  hasZip ? `Mengunggah file / ZIP (${percent}%)${batchSuffix}` : `Mengunggah gambar (${percent}%)${batchSuffix}`,
-                  `Terkirim ${formatMb(loaded)} dari ${formatMb(total)} ke server lokal...`,
-                  overallPct,
-                  1
-                );
-              } else {
-                progressModal?.update(
-                  hasZip ? `Mengekstrak ZIP ke penyimpanan lokal...${batchSuffix}` : `Menyimpan gambar ke server lokal...${batchSuffix}`,
-                  "File 100% terkirim. Menyimpan gambar ke penyimpanan lokal server...",
-                  Math.round(chunkBasePct + chunkSpanPct),
-                  1
-                );
-              }
-            },
-            abortController?.signal || null
-          );
-
-          aggregatedAssetId = up.asset_id || aggregatedAssetId;
-          if (Array.isArray(up.items)) {
-            uploadedList.push(...up.items);
-          }
-        }
-
-        if (isCancelled) {
-          const abortErr = new Error("Proses upload dibatalkan.");
-          abortErr.name = "AbortError";
-          throw abortErr;
-        }
-
+        const hasZipFile = chosenFiles.some((f) => f.name.toLowerCase().endsWith(".zip") || f.type === "application/zip" || f.type === "application/x-zip-compressed");
+        setProgress(
+          true,
+          hasZipFile
+            ? `Mengunggah & mengekstrak ${chosenFiles.length} file .ZIP (semua gambar disimpan ke Galeri)...`
+            : `Mengunggah ${chosenFiles.length} gambar (semua gambar disimpan ke Galeri)...`,
+          0,
+          batchItems.length
+        );
+        const up = await uploadManualImagesFiles(chosenFiles, (chosenFiles.length > 1 || hasZipFile) ? "manual_bulk" : "manual_single");
+        const uploadedList = Array.isArray(up.items) ? [...up.items] : [];
         if (uploadedList.length === 0) throw new Error("Tidak ada gambar yang berhasil diupload.");
 
-        await assignImagePoolToQueue({
-          assetId: aggregatedAssetId,
-          uploadedList,
-          queue,
-          randomize: true,
-          isFromGallery: false,
-          progressModal,
-          abortController,
-          checkCancelled: () => isCancelled || Boolean(abortController?.signal?.aborted),
-          onProgressAssigned: (cnt) => {
-            assignedSoFar = cnt;
-          }
+        await assignImagesToBatch(uploadedList, {
+          targetUid: null,
+          fallbackAssetId: up.asset_id,
+          fromZip: Boolean(up.from_zip),
+          sourceLabel: "upload"
         });
       } catch (err) {
-        progressModal?.close();
-        if (isCancelled || err?.name === "AbortError" || abortController?.signal?.aborted) {
-          setProgress(false, "", 0, 0);
-          const msg = assignedSoFar > 0
-            ? `Proses upload gambar bulk dibatalkan. ${assignedSoFar} item yang sudah selesai tetap tersimpan.`
-            : "Proses upload gambar bulk dibatalkan.";
-          await swalAlert("info", "Upload Dibatalkan", msg);
-        } else {
-          showBulkError(err.message);
-          setProgress(false, "", 0, 0);
-          await swalAlert("error", "Upload Gambar Bulk Gagal", err.message || "Terjadi kesalahan saat memproses upload bulk.");
-        }
+        showBulkError(err.message);
+        setProgress(false, "", 0, 0);
       } finally {
         isBusy = false;
         if (generateBtn) generateBtn.disabled = false;
         renderBatchPreviewTable();
       }
     });
-
-    async function assignImagePoolToQueue({
-      assetId,
-      uploadedList,
-      queue,
-      randomize = true,
-      isFromGallery = false,
-      progressModal = null,
-      abortController = null,
-      checkCancelled = () => false,
-      onProgressAssigned = () => {}
-    }) {
-      const pool = [...uploadedList];
-      if (randomize) {
-        for (let k = pool.length - 1; k > 0; k--) {
-          const j = Math.floor(Math.random() * (k + 1));
-          [pool[k], pool[j]] = [pool[j], pool[k]];
-        }
-      }
-
-      const assignCount = Math.min(pool.length, queue.length);
-      const missingCount = Math.max(0, queue.length - assignCount);
-
-      progressModal?.update(
-        `Ditemukan ${uploadedList.length} gambar unik`,
-        assignCount > 0
-          ? `Memasang & merename otomatis untuk ${assignCount} antrean kosong...`
-          : "Tidak ada antrean yang perlu diisi gambar.",
-        45,
-        2
-      );
-
-      for (let i = 0; i < assignCount; i++) {
-        if (checkCancelled()) {
-          const abortErr = new Error("Proses dibatalkan.");
-          abortErr.name = "AbortError";
-          throw abortErr;
-        }
-
-        const picked = pool[i];
-        const itemLabel = queue[i].keyword || queue[i].title || `Baris #${i + 1}`;
-        const fileName = picked.original_name || picked.stored_file || "gambar";
-        const overallPct = 45 + Math.round(((i + 1) / assignCount) * 55);
-
-        queue[i].asset_id = assetId;
-        queue[i].manual_file = picked.stored_file;
-        queue[i].media_asset_id = picked.media_asset_id || null;
-        setProgress(true, `Memasang gambar unik & rename ${i + 1} dari ${assignCount}...`, i + 1, assignCount);
-        progressModal?.update(
-          `Memasang & Merename Gambar (${i + 1}/${assignCount})`,
-          `File: ${fileName} → ${itemLabel}`,
-          overallPct,
-          2
-        );
-
-        try {
-          await generateSingleItem(queue[i], { signal: abortController?.signal });
-        } catch (itemErr) {
-          if (itemErr?.name === "AbortError" || checkCancelled()) {
-            queue[i].asset_id = null;
-            queue[i].manual_file = "";
-            queue[i].media_asset_id = null;
-            queue[i].status = "pending";
-            queue[i].error = "";
-            throw itemErr;
-          }
-        }
-        onProgressAssigned(i + 1);
-        renderBatchPreviewTable();
-      }
-
-      progressModal?.close();
-
-      if (missingCount > 0) {
-        setProgress(true, `Selesai: ${assignCount} gambar dipasang unik (${missingCount} antrean masih kosong & siap diisi upload berikutnya).`, assignCount, queue.length);
-        await swalAlert(
-          "success",
-          isFromGallery ? "Pilih Gambar Galeri Selesai" : "Upload Gambar Bulk Selesai",
-          `Berhasil menyiapkan ${uploadedList.length} gambar unik dan memasang ${assignCount} antrean kosong tanpa menimpa baris sebelumnya.\nMasih ada ${missingCount} antrean kosong yang bisa dilanjutkan dengan upload / pilih gambar berikutnya.`
-        );
-      } else {
-        setProgress(true, `Selesai (${assignCount} gambar unik dipasang ke ${queue.length} antrean target).`, assignCount, assignCount);
-        await swalAlert(
-          "success",
-          isFromGallery ? "Pilih Gambar Galeri Selesai" : "Upload Gambar Bulk Selesai",
-          `Berhasil menyiapkan ${uploadedList.length} gambar unik dan memasang serta merename ${assignCount} item antrean. Klik "Jadwalkan Semua ke Tebar" untuk queue ke Instagram.`
-        );
-      }
-    }
-
-    // Step 5: Galeri Picker Modal (Single Row & Bulk Mode)
-    const galleryModal = document.getElementById("bulk-gallery-modal");
-    const galleryModalTitle = document.getElementById("bulk-gallery-modal-title");
-    const galleryModalSub = document.getElementById("bulk-gallery-modal-sub");
-    const gallerySearchInput = document.getElementById("bulk-gallery-search");
-    const galleryUsageFilter = document.getElementById("bulk-gallery-usage-filter");
-    const galleryScopeFilter = document.getElementById("bulk-gallery-scope-filter");
-    const galleryBulkBar = document.getElementById("bulk-gallery-bulk-bar");
-    const galleryPickedCount = document.getElementById("bulk-gallery-picked-count");
-    const galleryPickAutoBtn = document.getElementById("btn-bulk-gallery-pick-auto");
-    const galleryPickAllBtn = document.getElementById("btn-bulk-gallery-pick-all");
-    const galleryPickClearBtn = document.getElementById("btn-bulk-gallery-pick-clear");
-    const galleryGrid = document.getElementById("bulk-gallery-grid");
-    const galleryFootHint = document.getElementById("bulk-gallery-foot-hint");
-    const galleryConfirmBtn = document.getElementById("btn-confirm-bulk-gallery");
-    const galleryCancelBtn = document.getElementById("btn-cancel-bulk-gallery");
-    const galleryCloseBtn = document.getElementById("btn-close-bulk-gallery");
-
-    const galleryPickerState = {
-      mode: "bulk",
-      targetUid: null,
-      items: [],
-      selectedIds: [],
-      searchTimer: null
-    };
-
-    function closeBulkGalleryModal() {
-      galleryModal?.classList.remove("open");
-    }
-
-    function getPendingQueueItemsCount() {
-      if (batchItems.length === 0) return getEffectiveDataRows().length * Math.max(1, getSelectedTargetAccounts().length);
-      const emptyCount = getEmptyImageQueueItems().length;
-      if (emptyCount > 0) return emptyCount;
-      return batchItems.filter((it) => it.status !== "published").length;
-    }
-
-    function updateGallerySelectionUi() {
-      const count = galleryPickerState.selectedIds.length;
-      const queueCount = getPendingQueueItemsCount();
-      if (galleryPickerState.mode === "bulk") {
-        if (galleryBulkBar) galleryBulkBar.hidden = false;
-        if (galleryPickedCount) {
-          galleryPickedCount.textContent = `Dipilih: ${count} gambar (antrean: ${queueCount})`;
-        }
-        if (galleryPickAutoBtn) {
-          galleryPickAutoBtn.textContent = `Pilih Otomatis (${queueCount})`;
-        }
-        if (galleryConfirmBtn) {
-          galleryConfirmBtn.disabled = count === 0;
-          galleryConfirmBtn.textContent = count > 0 ? `Pasang ${count} Gambar ke Antrean` : "Pilih Minimal 1 Gambar";
-        }
-        if (galleryFootHint) {
-          galleryFootHint.textContent = count > queueCount && queueCount > 0
-            ? `Catatan: hanya ${queueCount} gambar pertama yang dipasang sesuai jumlah antrean.`
-            : "Gambar terpasang unik sesuai urutan pilihan Anda (tanpa duplikasi).";
-        }
-      } else {
-        if (galleryBulkBar) galleryBulkBar.hidden = true;
-        if (galleryConfirmBtn) {
-          galleryConfirmBtn.disabled = count !== 1;
-          galleryConfirmBtn.textContent = count === 1 ? "Pasang ke Baris Ini" : "Pilih 1 Gambar";
-        }
-        if (galleryFootHint) {
-          galleryFootHint.textContent = "Klik 1 gambar lalu tekan Pasang ke Baris Ini (atau klik dua kali gambar).";
-        }
-      }
-    }
-
-    function renderGalleryGrid() {
-      if (!galleryGrid) return;
-      const items = galleryPickerState.items;
-      if (items.length === 0) {
-        galleryGrid.innerHTML = `<div style="grid-column:1 / -1;padding:28px;text-align:center;font-size:12.5px;color:var(--muted-text);border:1px dashed var(--border);border-radius:10px;">Tidak ada gambar di galeri yang sesuai filter saat ini.</div>`;
-        updateGallerySelectionUi();
-        return;
-      }
-
-      galleryGrid.innerHTML = items.map((g) => {
-        const idx = galleryPickerState.selectedIds.indexOf(g.id);
-        const isSelected = idx !== -1;
-        const badgeText = isSelected
-          ? (galleryPickerState.mode === "bulk" ? `#${idx + 1}` : "✓")
-          : "";
-        const usageTag = g.usages_count > 0
-          ? `<span style="font-size:10px;padding:1px 6px;border-radius:999px;background:rgba(148,163,184,.18);color:var(--muted-text);">Dipakai ${g.usages_count}x</span>`
-          : `<span style="font-size:10px;padding:1px 6px;border-radius:999px;background:rgba(22,163,74,.12);color:#15803d;font-weight:600;">Baru</span>`;
-
-        return `
-          <button
-            type="button"
-            data-gallery-card="${g.id}"
-            style="text-align:left;padding:6px;border-radius:10px;border:${isSelected ? "2px solid #2563eb" : "1px solid var(--border)"};background:${isSelected ? "rgba(37,99,235,.06)" : "var(--surface)"};cursor:pointer;position:relative;display:flex;flex-direction:column;gap:5px;transition:border-color .15s ease;"
-          >
-            ${isSelected ? `<span style="position:absolute;top:10px;right:10px;min-width:22px;height:22px;padding:0 6px;border-radius:999px;background:#2563eb;color:#fff;font-size:11px;font-weight:700;display:inline-flex;align-items:center;justify-content:center;box-shadow:0 2px 6px rgba(0,0,0,.22);">${badgeText}</span>` : ""}
-            <div style="width:100%;aspect-ratio:1/1;border-radius:7px;overflow:hidden;background:#f1f5f9;">
-              <img src="${escapeHtml(g.preview_url)}" alt="${escapeHtml(g.name)}" loading="lazy" style="width:100%;height:100%;object-fit:cover;display:block;" />
-            </div>
-            <div style="font-size:11.5px;font-weight:600;color:var(--heading);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;" title="${escapeHtml(g.name)}">${escapeHtml(g.name)}</div>
-            <div style="display:flex;align-items:center;justify-content:space-between;gap:4px;">
-              ${usageTag}
-            </div>
-          </button>
-        `;
-      }).join("");
-
-      galleryGrid.querySelectorAll("[data-gallery-card]").forEach((card) => {
-        const gid = Number(card.getAttribute("data-gallery-card"));
-        card.addEventListener("click", () => {
-          if (galleryPickerState.mode === "single") {
-            galleryPickerState.selectedIds = galleryPickerState.selectedIds[0] === gid ? [] : [gid];
-          } else {
-            const pos = galleryPickerState.selectedIds.indexOf(gid);
-            if (pos === -1) galleryPickerState.selectedIds.push(gid);
-            else galleryPickerState.selectedIds.splice(pos, 1);
-          }
-          renderGalleryGrid();
-        });
-
-        card.addEventListener("dblclick", () => {
-          if (galleryPickerState.mode === "single") {
-            galleryPickerState.selectedIds = [gid];
-            applySelectedGalleryImages();
-          }
-        });
-      });
-
-      updateGallerySelectionUi();
-    }
-
-    async function loadGalleryPickerItems() {
-      if (!galleryGrid || !window.__TEBAR_GALLERY_ITEMS_URL__) return;
-      galleryGrid.innerHTML = `<div style="grid-column:1 / -1;padding:28px;text-align:center;font-size:12.5px;color:var(--muted-text);">Memuat gambar galeri...</div>`;
-
-      try {
-        const params = new URLSearchParams();
-        params.set("scope", galleryScopeFilter?.value || "workspace");
-        params.set("usage", galleryUsageFilter?.value || "all");
-        const q = (gallerySearchInput?.value || "").trim();
-        if (q) params.set("q", q);
-
-        const res = await fetch(`${window.__TEBAR_GALLERY_ITEMS_URL__}?${params.toString()}`, {
-          headers: { Accept: "application/json" }
-        });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok || !data.ok) {
-          throw new Error(data?.message || `HTTP ${res.status}`);
-        }
-        galleryPickerState.items = Array.isArray(data.items) ? data.items : [];
-        if (galleryModalSub) {
-          const wsLabel = data.workspace_name || "Workspace Aktif";
-          galleryModalSub.textContent = galleryPickerState.mode === "bulk"
-            ? `Sumber: ${wsLabel} · Pilih gambar untuk dipasang sekaligus ke antrean.`
-            : `Sumber: ${wsLabel} · Pilih 1 gambar untuk baris ini.`;
-        }
-        renderGalleryGrid();
-      } catch (err) {
-        galleryGrid.innerHTML = `<div style="grid-column:1 / -1;padding:24px;text-align:center;font-size:12.5px;color:#b91c1c;">Gagal memuat galeri: ${escapeHtml(err.message)}</div>`;
-      }
-    }
-
-    async function openBulkGalleryModal(mode, targetUid = null) {
-      if (isBusy || !galleryModal) return;
-      showBulkError("");
-
-      if (mode === "bulk") {
-        const accs = getSelectedTargetAccounts();
-        if (accs.length === 0) {
-          showBulkError("Pilih minimal 1 platform dan 1 akun tujuan di Langkah 1 terlebih dahulu.");
-          return;
-        }
-        if (getEffectiveDataRows().length === 0) {
-          showBulkError("Isi minimal 1 baris kata kunci pada tabel Langkah 2.");
-          return;
-        }
-      }
-
-      galleryPickerState.mode = mode;
-      galleryPickerState.targetUid = targetUid;
-      galleryPickerState.selectedIds = [];
-
-      if (galleryModalTitle) {
-        if (mode === "single" && targetUid) {
-          const targetItem = batchItems.find((it) => it.uid === targetUid);
-          galleryModalTitle.textContent = targetItem
-            ? `Pilih Gambar dari Galeri — Item #${targetItem.index}`
-            : "Pilih Gambar dari Galeri (Satuan)";
-        } else {
-          galleryModalTitle.textContent = "Pilih Banyak Gambar dari Galeri (Bulk)";
-        }
-      }
-
-      updateGallerySelectionUi();
-      galleryModal.classList.add("open");
-      await loadGalleryPickerItems();
-    }
-
-    async function applySelectedGalleryImages() {
-      const selectedIds = [...galleryPickerState.selectedIds];
-      if (selectedIds.length === 0 || isBusy || !window.__TEBAR_BULK_SELECT_GALLERY_URL__) return;
-
-      closeBulkGalleryModal();
-      showBulkError("");
-      isBusy = true;
-      if (generateBtn) generateBtn.disabled = true;
-
-      if (galleryPickerState.mode === "single") {
-        const item = batchItems.find((x) => x.uid === galleryPickerState.targetUid);
-        if (!item) {
-          isBusy = false;
-          if (generateBtn) generateBtn.disabled = false;
-          return;
-        }
-        setProgress(true, `Mengambil gambar dari galeri untuk item #${item.index}...`, 0, 1);
-        swalLoading("Memasang Gambar Galeri...", `Menyiapkan gambar dari Galeri untuk item #${item.index}...`);
-        try {
-          const res = await fetch(window.__TEBAR_BULK_SELECT_GALLERY_URL__, {
-            method: "POST",
-            headers: { "Content-Type": "application/json", Accept: "application/json", "X-CSRF-TOKEN": csrfToken() },
-            body: JSON.stringify({
-              asset_id: manualAssetId || uploadedAssetInfo?.asset_id || null,
-              media_asset_ids: [selectedIds[0]]
-            })
-          });
-          const data = await res.json().catch(() => ({}));
-          if (!res.ok || !data.ok || !data.items?.[0]) {
-            throw new Error(data?.error?.message || data?.message || "Gagal mengambil gambar dari galeri.");
-          }
-          manualAssetId = data.asset_id;
-          const first = data.items[0];
-          item.asset_id = data.asset_id;
-          item.manual_file = first.stored_file;
-          item.media_asset_id = first.media_asset_id || selectedIds[0];
-
-          setProgress(true, `Menyiapkan caption & rename untuk item #${item.index}...`, 0, 1);
-          await generateSingleItem(item);
-          if (typeof Swal !== "undefined") Swal.close();
-
-          if (item.status === "error" && item.error) {
-            showBulkError(`Item #${item.index}: ${item.error}`);
-            await swalAlert("error", "Gagal Memasang Gambar", item.error);
-          } else {
-            showToast(`Gambar galeri #${item.index} dipasang & direname (${item.filename}).`);
-          }
-          setProgress(true, `Gambar galeri item #${item.index} siap.`, 1, 1);
-        } catch (err) {
-          if (typeof Swal !== "undefined") Swal.close();
-          showBulkError(err.message);
-          setProgress(false, "", 0, 0);
-          await swalAlert("error", "Gagal Memilih Gambar Galeri", err.message);
-        } finally {
-          isBusy = false;
-          if (generateBtn) generateBtn.disabled = false;
-          renderBatchPreviewTable();
-        }
-        return;
-      }
-
-      // Bulk gallery mode
-      const targetResolution = await resolveTargetBulkQueue();
-      if (!targetResolution.queue || targetResolution.queue.length === 0) {
-        isBusy = false;
-        if (generateBtn) generateBtn.disabled = false;
-        if (targetResolution.queue && targetResolution.queue.length === 0) {
-          showBulkError("Tidak ada antrean yang dapat diisi gambar.");
-        }
-        return;
-      }
-      const queue = targetResolution.queue;
-
-      let progressModal = null;
-      const abortController = typeof AbortController === "function" ? new AbortController() : null;
-      let isCancelled = false;
-      let assignedSoFar = 0;
-
-      try {
-        setProgress(true, `Menyiapkan ${selectedIds.length} gambar dari galeri...`, 0, Math.max(1, queue.length));
-        progressModal = openBulkUploadSwal(false, selectedIds.length, queue.length, () => {
-          isCancelled = true;
-          abortController?.abort();
-        });
-        progressModal?.update(
-          `Mengambil ${selectedIds.length} gambar dari Galeri...`,
-          "Menyiapkan file lokal untuk pemasangan ke antrean...",
-          25,
-          1
-        );
-
-        const res = await fetch(window.__TEBAR_BULK_SELECT_GALLERY_URL__, {
-          method: "POST",
-          headers: { "Content-Type": "application/json", Accept: "application/json", "X-CSRF-TOKEN": csrfToken() },
-          signal: abortController?.signal,
-          body: JSON.stringify({
-            asset_id: manualAssetId || uploadedAssetInfo?.asset_id || null,
-            media_asset_ids: selectedIds
-          })
-        });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok || !data.ok) {
-          throw new Error(data?.error?.message || data?.message || "Gagal mengambil gambar dari galeri.");
-        }
-        manualAssetId = data.asset_id;
-        const selectedList = Array.isArray(data.items) ? data.items : [];
-        if (selectedList.length === 0) throw new Error("Tidak ada gambar galeri yang berhasil disiapkan.");
-
-        await assignImagePoolToQueue({
-          assetId: data.asset_id,
-          uploadedList: selectedList,
-          queue,
-          randomize: false,
-          isFromGallery: true,
-          progressModal,
-          abortController,
-          checkCancelled: () => isCancelled || Boolean(abortController?.signal?.aborted),
-          onProgressAssigned: (cnt) => {
-            assignedSoFar = cnt;
-          }
-        });
-      } catch (err) {
-        progressModal?.close();
-        if (isCancelled || err?.name === "AbortError" || abortController?.signal?.aborted) {
-          setProgress(false, "", 0, 0);
-          const msg = assignedSoFar > 0
-            ? `Pemilihan gambar galeri dibatalkan. ${assignedSoFar} item yang sudah selesai tetap tersimpan.`
-            : "Pemilihan gambar galeri dibatalkan.";
-          await swalAlert("info", "Proses Dibatalkan", msg);
-        } else {
-          showBulkError(err.message);
-          setProgress(false, "", 0, 0);
-          await swalAlert("error", "Gagal Memilih Gambar Galeri", err.message || "Terjadi kesalahan.");
-        }
-      } finally {
-        isBusy = false;
-        if (generateBtn) generateBtn.disabled = false;
-        renderBatchPreviewTable();
-      }
-    }
-
-    selectBulkGalleryBtn?.addEventListener("click", () => openBulkGalleryModal("bulk"));
-    galleryCloseBtn?.addEventListener("click", closeBulkGalleryModal);
-    galleryCancelBtn?.addEventListener("click", closeBulkGalleryModal);
-    galleryModal?.addEventListener("click", (e) => {
-      if (e.target === galleryModal) closeBulkGalleryModal();
-    });
-    gallerySearchInput?.addEventListener("input", () => {
-      clearTimeout(galleryPickerState.searchTimer);
-      galleryPickerState.searchTimer = setTimeout(loadGalleryPickerItems, 240);
-    });
-    galleryUsageFilter?.addEventListener("change", loadGalleryPickerItems);
-    galleryScopeFilter?.addEventListener("change", loadGalleryPickerItems);
-    galleryPickAutoBtn?.addEventListener("click", () => {
-      const targetCount = Math.max(1, getPendingQueueItemsCount());
-      galleryPickerState.selectedIds = galleryPickerState.items.slice(0, targetCount).map((g) => g.id);
-      renderGalleryGrid();
-    });
-    galleryPickAllBtn?.addEventListener("click", () => {
-      galleryPickerState.selectedIds = galleryPickerState.items.map((g) => g.id);
-      renderGalleryGrid();
-    });
-    galleryPickClearBtn?.addEventListener("click", () => {
-      galleryPickerState.selectedIds = [];
-      renderGalleryGrid();
-    });
-    galleryConfirmBtn?.addEventListener("click", applySelectedGalleryImages);
 
     prepareBtn?.addEventListener("click", () => {
       if (isBusy) return;
@@ -7852,39 +5771,95 @@
       }
     });
 
+    function promptPastScheduleReschedule(pastItems, singleItem = null) {
+      return new Promise((resolve) => {
+        const modal = document.getElementById("bulk-past-schedule-modal");
+        const msgEl = document.getElementById("bulk-past-sched-message");
+        const previewEl = document.getElementById("bulk-past-sched-preview");
+        const closeBtn = document.getElementById("btn-close-past-sched");
+        const cancelBtn = document.getElementById("btn-past-sched-cancel");
+        const adjustBtn = document.getElementById("btn-past-sched-adjust-only");
+        const startNowBtn = document.getElementById("btn-past-sched-start-now");
+
+        const suggestedStartIso = formatWibDatetimeLocal(Date.now() + 2 * 60000);
+        if (!modal) {
+          resolve({ action: "start_now", startIso: suggestedStartIso });
+          return;
+        }
+
+        const nowWibStr = formatWibDatetimeLocal(Date.now()).replace("T", " ");
+        const earliestPast = pastItems
+          .map((it) => it.scheduled_at)
+          .filter(Boolean)
+          .sort()[0] || "";
+        const { minVal, maxVal, unit } = getIntervalRangeConfig();
+        const unitLabel = unit === "minutes" ? "menit" : "jam";
+        const intervalDesc = maxVal > minVal
+          ? `interval acak antara ${minVal}–${maxVal} ${unitLabel}`
+          : `interval tetap ${minVal} ${unitLabel}`;
+
+        if (msgEl) {
+          msgEl.innerHTML = singleItem
+            ? `Jadwal untuk item <strong>#${singleItem.index}</strong> (<code>${escapeHtml((singleItem.scheduled_at || "").replace("T", " "))} WIB</code>) sudah melewati waktu sekarang (<code>${escapeHtml(nowWibStr)} WIB</code>).`
+            : `Ditemukan <strong>${pastItems.length} jadwal</strong> yang sudah terlewat (mulai <code>${escapeHtml(earliestPast.replace("T", " "))} WIB</code>, sedangkan sekarang <code>${escapeHtml(nowWibStr)} WIB</code>).`;
+        }
+        if (previewEl) {
+          previewEl.innerHTML = singleItem
+            ? `Apakah Anda ingin mulai menjadwalkan item ini dari sekarang (<strong>${escapeHtml(suggestedStartIso.replace("T", " "))} WIB</strong>)?`
+            : `Apakah Anda ingin menghitung ulang jadwal agar dimulai dari sekarang (<strong>${escapeHtml(suggestedStartIso.replace("T", " "))} WIB</strong>) dengan ${escapeHtml(intervalDesc)}?`;
+        }
+
+        const finish = (action) => {
+          modal.classList.remove("open");
+          closeBtn?.removeEventListener("click", onCancel);
+          cancelBtn?.removeEventListener("click", onCancel);
+          adjustBtn?.removeEventListener("click", onAdjust);
+          startNowBtn?.removeEventListener("click", onStartNow);
+          modal.removeEventListener("click", onBackdrop);
+          resolve({ action, startIso: suggestedStartIso });
+        };
+
+        const onCancel = () => finish("cancel");
+        const onAdjust = () => finish("adjust_only");
+        const onStartNow = () => finish("start_now");
+        const onBackdrop = (e) => { if (e.target === modal) finish("cancel"); };
+
+        closeBtn?.addEventListener("click", onCancel);
+        cancelBtn?.addEventListener("click", onCancel);
+        adjustBtn?.addEventListener("click", onAdjust);
+        startNowBtn?.addEventListener("click", onStartNow);
+        modal.addEventListener("click", onBackdrop);
+        modal.classList.add("open");
+      });
+    }
+
     publishAllBtn?.addEventListener("click", async () => {
       if (isBusy) return;
       showBulkError("");
       const readyItems = batchItems.filter((it) => it.status === "ready");
       if (readyItems.length === 0) {
         showBulkError("Belum ada item berstatus Siap untuk dijadwalkan.");
-        await swalAlert("warning", "Belum Ada Item Siap", "Generate atau siapkan minimal 1 item berstatus Siap terlebih dahulu.");
         return;
       }
 
-      const overdueCount = readyItems.filter(isScheduleOverdue).length;
-      const confirmMsg = overdueCount > 0
-        ? `Seluruh ${readyItems.length} item siap akan diunggah dan dijadwalkan ke Tebar.\n(${overdueCount} item yang jadwalnya terlewat otomatis digeser ke akhir antrean mengikuti interval Langkah 4.)`
-        : "Seluruh item berstatus Siap akan diunggah dan dijadwalkan ke Tebar secara berurutan.";
-
-      const confirmed = await swalConfirm({
-        title: `Jadwalkan ${readyItems.length} Post?`,
-        text: confirmMsg,
-        icon: "question",
-        confirmButtonText: "Ya, Jadwalkan Semua"
-      });
-      if (!confirmed) return;
+      const pastItems = readyItems.filter((it) => isPastSchedule(it.scheduled_at));
+      if (pastItems.length > 0) {
+        const choice = await promptPastScheduleReschedule(pastItems, null);
+        if (choice.action === "cancel") return;
+        rescheduleBatchItemsFrom(choice.startIso);
+        if (choice.action === "adjust_only") {
+          showToast(`Semua jadwal diperbarui mulai dari ${choice.startIso.replace("T", " ")} WIB.`);
+          return;
+        }
+      }
 
       isBusy = true;
       publishAllBtn.disabled = true;
       if (generateBtn) generateBtn.disabled = true;
 
       let successCount = 0;
-      let rescheduledCount = 0;
       for (let i = 0; i < readyItems.length; i++) {
         const item = readyItems[i];
-        const wasRescheduled = rescheduleIfOverdue(item);
-        if (wasRescheduled) rescheduledCount++;
         const itemAccs = Array.isArray(item.accounts) && item.accounts.length > 0 ? item.accounts : [item.account];
         const targetLabel = itemAccs.length > 1 ? `${itemAccs.length} platform` : itemAccs[0].platform_label;
         setProgress(true, `Mengunggah & menjadwalkan ${i + 1} dari ${readyItems.length} (${targetLabel})...`, i, readyItems.length);
@@ -7893,21 +5868,10 @@
       }
 
       setProgress(true, `Selesai: ${successCount}/${readyItems.length} post berhasil dijadwalkan.`, readyItems.length, readyItems.length);
+      showToast(`${successCount} post berhasil dijadwalkan ke Tebar.`);
       isBusy = false;
       if (generateBtn) generateBtn.disabled = false;
       renderBatchPreviewTable();
-      const draftSyncState = successCount > 0 ? await syncOrCleanupActiveBulkDraft() : "none";
-      const baseBulkSummary = rescheduledCount > 0
-        ? `${successCount} dari ${readyItems.length} post berhasil dijadwalkan ke Tebar (${rescheduledCount} item terlewat otomatis dijadwalkan di akhir antrean).`
-        : `${successCount} dari ${readyItems.length} post berhasil dijadwalkan ke Tebar.`;
-      const draftRemovedNote = draftSyncState === "deleted"
-        ? "\nSemua item sudah terjadwal sehingga draft ini otomatis dihapus dari daftar."
-        : "";
-      await swalAlert(
-        successCount > 0 ? "success" : "error",
-        "Proses Bulk Publish Selesai",
-        baseBulkSummary + draftRemovedNote
-      );
     });
 
     root.querySelectorAll("[data-bulk-step-btn]").forEach((btn) => {
@@ -8003,12 +5967,11 @@
       setVal("bulk-banner-pos", p.banner_position ?? "bottom");
       if (startAtEl && p.start_at) startAtEl.value = String(p.start_at);
       if (intervalValEl && p.interval_val) intervalValEl.value = String(p.interval_val);
-      if (intervalMaxEl && p.interval_max) intervalMaxEl.value = String(p.interval_max);
-      if (intervalRandomEl) intervalRandomEl.checked = Boolean(p.interval_random);
-      syncRandomIntervalUi();
+      if (intervalMaxEl) {
+        intervalMaxEl.value = String(p.interval_max || p.interval_val || intervalValEl?.value || "1");
+      }
       if (intervalUnitEl && p.interval_unit) intervalUnitEl.value = String(p.interval_unit);
       if (scheduleScopeEl && p.schedule_scope) scheduleScopeEl.value = String(p.schedule_scope);
-      if (bulkAutoDeleteEl && p.auto_delete_policy) bulkAutoDeleteEl.value = String(p.auto_delete_policy);
 
       uploadedAssetInfo = p.uploaded_asset_info || null;
       manualAssetId = p.manual_asset_id || null;
@@ -8044,19 +6007,15 @@
       onSelectDraft: applyBulkDraft
     });
 
-    async function saveBulkDraft(options = {}) {
-      if (isBusy) return false;
-      const isSilent = Boolean(options && options.silent === true);
-      if (!isSilent) showBulkError("");
+    async function saveBulkDraft() {
+      if (isBusy) return;
+      showBulkError("");
 
       const toggleBtns = (disabled) => {
         if (saveBulkDraftBtn) saveBulkDraftBtn.disabled = disabled;
         if (saveBulkDraftStep5Btn) saveBulkDraftStep5Btn.disabled = disabled;
       };
       toggleBtns(true);
-      if (!isSilent) {
-        swalLoading("Menyimpan Draft Bulk...", "Menyimpan konfigurasi dan item bulk ke database lokal...");
-      }
 
       try {
         // Persist local reference image into bulk_assets if chosen in browser and not uploaded yet
@@ -8103,11 +6062,9 @@
           manual_asset_id: manualAssetId,
           start_at: startAtEl?.value || "",
           interval_val: intervalValEl?.value || "1",
-          interval_max: intervalMaxEl?.value || intervalValEl?.value || "3",
-          interval_random: Boolean(intervalRandomEl?.checked),
+          interval_max: intervalMaxEl?.value || intervalValEl?.value || "1",
           interval_unit: intervalUnitEl?.value || "hours",
           schedule_scope: scheduleScopeEl?.value || "per_platform",
-          auto_delete_policy: bulkAutoDeleteEl?.value || "never",
           batch_items: itemsToSave
         };
 
@@ -8127,100 +6084,21 @@
         });
         const data = await res.json();
         if (!res.ok || !data.ok) {
-          const msg = data?.message || "Gagal menyimpan draft bulk lokal.";
-          if (!isSilent) {
-            showBulkError(msg);
-            await swalAlert("error", "Gagal Menyimpan Draft", msg);
-          }
-          return false;
+          showBulkError(data?.message || "Gagal menyimpan draft bulk lokal.");
+          return;
         }
         setActiveBulkDraftId(data.draft?.id || null);
         await bulkDraftsModal.refreshCount();
-        if (!isSilent) {
-          await swalAlert("success", "Draft Bulk Tersimpan", "Draft bulk post berhasil disimpan di aplikasi.");
-        }
-        return true;
+        showToast("Draft bulk post tersimpan di aplikasi.");
       } catch (err) {
-        if (!isSilent) {
-          showBulkError(`Gagal menyimpan draft bulk: ${err.message}`);
-          await swalAlert("error", "Gagal Menyimpan Draft", err.message);
-        }
-        return false;
+        showBulkError(`Gagal menyimpan draft bulk: ${err.message}`);
       } finally {
         toggleBtns(false);
       }
     }
 
-    async function syncOrCleanupActiveBulkDraft() {
-      if (!currentBulkDraftId) return "none";
-
-      const allPublished = batchItems.length > 0 && batchItems.every((it) => it.status === "published");
-      if (allPublished) {
-        const draftIdToDelete = currentBulkDraftId;
-        try {
-          const res = await fetch(`${window.__TEBAR_DRAFTS_API__ || "/api/drafts"}/${encodeURIComponent(draftIdToDelete)}`, {
-            method: "DELETE",
-            headers: {
-              Accept: "application/json",
-              "X-CSRF-TOKEN": csrfToken()
-            }
-          });
-          if (res.ok) {
-            setActiveBulkDraftId(null);
-            if (window.history?.replaceState) {
-              const cleanUrl = new URL(window.location.href);
-              cleanUrl.searchParams.delete("draft");
-              window.history.replaceState({}, "", cleanUrl.toString());
-            }
-            await bulkDraftsModal.refreshCount();
-            return "deleted";
-          }
-        } catch {
-          // Fall through silently: posts were published even if draft cleanup hit a transient error
-        }
-        return "none";
-      }
-
-      const saved = await saveBulkDraft({ silent: true });
-      return saved ? "updated" : "none";
-    }
-
     saveBulkDraftBtn?.addEventListener("click", saveBulkDraft);
     saveBulkDraftStep5Btn?.addEventListener("click", saveBulkDraft);
-
-    const dismissBulkRowMenu = () => {
-      const m = document.getElementById("bulk-row-action-menu");
-      if (m && m.classList.contains("open")) {
-        m.classList.remove("open");
-        m.innerHTML = "";
-        previewTbody?.querySelectorAll('[data-bulk-action-trigger][aria-expanded="true"]').forEach((t) => t.setAttribute("aria-expanded", "false"));
-      }
-    };
-    document.addEventListener("click", (e) => {
-      const m = document.getElementById("bulk-row-action-menu");
-      if (m && m.classList.contains("open") && !m.contains(e.target)) {
-        dismissBulkRowMenu();
-      }
-    });
-    document.addEventListener("keydown", (e) => {
-      if (e.key === "Escape") dismissBulkRowMenu();
-    });
-    window.addEventListener("resize", dismissBulkRowMenu);
-    document.querySelector(".app-main")?.addEventListener("scroll", dismissBulkRowMenu, { passive: true });
-
-    document.querySelectorAll("th.sortable[data-bulk-sort]").forEach((th) => {
-      th.addEventListener("click", () => {
-        const key = th.getAttribute("data-bulk-sort");
-        if (!key) return;
-        if (bulkTableSort.key === key) {
-          bulkTableSort.dir = bulkTableSort.dir === "asc" ? "desc" : "asc";
-        } else {
-          bulkTableSort.key = key;
-          bulkTableSort.dir = "asc";
-        }
-        renderBatchPreviewTable();
-      });
-    });
 
     renderDynamicDataTable();
     renderTemplateTabsBar();
@@ -8233,917 +6111,6 @@
     }
   }
 
-  function initGalleryPage() {
-    const uploadModal = document.getElementById("gallery-upload-modal");
-    const uploadForm = document.getElementById("gallery-upload-form");
-    const uploadFilesInput = document.getElementById("gallery-upload-files");
-    const uploadFileListEl = document.getElementById("gallery-upload-file-list");
-    const closeUploadModal = () => uploadModal?.classList.remove("open");
-
-    document.querySelectorAll("[data-open-gallery-upload]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        uploadForm?.reset();
-        if (uploadFileListEl) uploadFileListEl.textContent = "Belum ada file dipilih.";
-        uploadModal?.classList.add("open");
-      });
-    });
-    document.getElementById("btn-close-gallery-upload")?.addEventListener("click", closeUploadModal);
-    document.getElementById("btn-cancel-gallery-upload")?.addEventListener("click", closeUploadModal);
-    uploadModal?.addEventListener("click", (e) => {
-      if (e.target === uploadModal) closeUploadModal();
-    });
-
-    uploadFilesInput?.addEventListener("change", () => {
-      const files = Array.from(uploadFilesInput.files || []);
-      if (!uploadFileListEl) return;
-      if (files.length === 0) {
-        uploadFileListEl.textContent = "Belum ada file dipilih.";
-        return;
-      }
-      const names = files.slice(0, 4).map((f) => f.name).join(", ");
-      uploadFileListEl.textContent = `${files.length} file dipilih: ${names}${files.length > 4 ? ` (+${files.length - 4} lainnya)` : ""}`;
-    });
-
-    uploadForm?.addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const files = uploadFilesInput?.files;
-      if (!files || files.length === 0) {
-        await swalAlert("warning", "Pilih Gambar", "Pilih minimal satu file gambar untuk diunggah.");
-        return;
-      }
-      swalLoading("Mengunggah Gambar...", `Menyimpan ${files.length} gambar ke galeri workspace...`);
-      try {
-        const res = await fetch(uploadForm.getAttribute("action") || "/gallery/upload", {
-          method: "POST",
-          headers: { Accept: "application/json", "X-CSRF-TOKEN": csrfToken() },
-          body: new FormData(uploadForm)
-        });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok || !data.ok) {
-          const firstErr = data?.errors ? Object.values(data.errors).flat()[0] : null;
-          await swalAlert("error", "Upload Gagal", firstErr || data?.message || `HTTP ${res.status}`);
-          return;
-        }
-        closeUploadModal();
-        await swalAlert("success", "Berhasil Diunggah", data.message || "Gambar tersimpan ke galeri.");
-        window.location.reload();
-      } catch (err) {
-        await swalAlert("error", "Upload Gagal", err.message);
-      }
-    });
-
-    const root = document.getElementById("gallery-browser-root");
-    const gridView = document.getElementById("gallery-grid-view");
-    const listView = document.getElementById("gallery-list-view");
-    const emptyEl = document.getElementById("gallery-filter-empty");
-    const searchInput = document.getElementById("search-gallery");
-    const resetEmptyBtn = document.getElementById("btn-clear-gallery-filter");
-    const viewButtons = document.querySelectorAll("[data-gallery-view]");
-    const viewStorageKey = "tebar_gallery_view";
-
-    const GALLERY_SOURCES = [
-      { key: "ai_generated", label: "AI Generated" },
-      { key: "manual_bulk", label: "Upload Bulk" },
-      { key: "manual_single", label: "Upload Satuan" },
-      { key: "reference", label: "Gambar Acuan" },
-      { key: "composer_upload", label: "Upload Post" }
-    ];
-    const GALLERY_USAGE_STATUSES = [
-      { key: "used", label: "Sudah Digunakan" },
-      { key: "unused", label: "Belum Dipublish" }
-    ];
-    const GALLERY_STORAGES = [
-      { key: "telegram", label: "Telegram Storage" },
-      { key: "local", label: "Disk Lokal Server" }
-    ];
-
-    const galleryState = {
-      search: "",
-      sources: [],
-      usageStatuses: [],
-      storages: [],
-      platforms: []
-    };
-
-    const galleryItems = [];
-    if (root) {
-      root.querySelectorAll(".drive-file-card[data-gallery-detail]").forEach((card) => {
-        try {
-          const d = JSON.parse(card.getAttribute("data-gallery-detail") || "{}");
-          const usages = Array.isArray(d.usages) ? d.usages : [];
-          const usagePieces = usages.map((u) => [
-            u.platform_label || "",
-            u.platform || "",
-            u.account_name || "",
-            u.account_id || "",
-            u.keyword || "",
-            u.scheduled_at || ""
-          ].join(" "));
-          galleryItems.push({
-            id: String(d.id),
-            source_type: String(d.source_type || ""),
-            usage_status: String(d.usage_status || (usages.length > 0 ? "used" : "unused")),
-            storage: String(d.storage || (d.telegram ? "telegram" : "local")),
-            platforms: Array.isArray(d.platforms) ? d.platforms : [],
-            publications_count: Number(d.publications_count ?? usages.length ?? 0),
-            search_text: [
-              d.name || "",
-              d.original_name || "",
-              d.source || "",
-              usagePieces.join(" ")
-            ].join(" ").toLowerCase(),
-            detail: d
-          });
-        } catch {}
-      });
-    }
-
-    let currentView = "grid";
-    try {
-      const saved = localStorage.getItem(viewStorageKey);
-      if (saved === "list" || saved === "grid") currentView = saved;
-    } catch {}
-
-    function syncHeaderCounts(visibleCount) {
-      const total = galleryItems.length;
-      const usedTotal = galleryItems.filter((it) => it.usage_status === "used").length;
-      const pubsTotal = galleryItems.reduce((acc, it) => acc + (it.publications_count || 0), 0);
-
-      const pill = document.getElementById("gallery-count-pill");
-      const summary = document.getElementById("gallery-summary");
-      const ratio = document.getElementById("gallery-ratio-text");
-      const mobileCount = document.getElementById("mobile-gallery-count");
-
-      if (pill) pill.textContent = `${total} gambar`;
-      if (summary) summary.textContent = `Menampilkan ${visibleCount} dari ${total} gambar · ${pubsTotal} publikasi tercatat`;
-      if (ratio) ratio.textContent = `${usedTotal}/${total} dipakai`;
-      if (mobileCount) mobileCount.textContent = `${total} gambar`;
-    }
-
-    function applyGalleryFilters() {
-      if (!root) return;
-      const q = galleryState.search.trim().toLowerCase();
-
-      const matchedIds = new Set();
-      galleryItems.forEach((it) => {
-        if (galleryState.sources.length > 0 && !galleryState.sources.includes(it.source_type)) return;
-        if (galleryState.usageStatuses.length > 0 && !galleryState.usageStatuses.includes(it.usage_status)) return;
-        if (galleryState.storages.length > 0 && !galleryState.storages.includes(it.storage)) return;
-        if (galleryState.platforms.length > 0 && !it.platforms.some((p) => galleryState.platforms.includes(p))) return;
-        if (q && !it.search_text.includes(q)) return;
-        matchedIds.add(it.id);
-      });
-
-      root.querySelectorAll("[data-gallery-item]").forEach((el) => {
-        const id = String(el.getAttribute("data-gallery-item") || "");
-        el.hidden = !matchedIds.has(id);
-      });
-
-      const visibleCount = matchedIds.size;
-      if (gridView) gridView.hidden = visibleCount === 0 || currentView !== "grid";
-      if (listView) listView.hidden = visibleCount === 0 || currentView !== "list";
-      if (emptyEl) emptyEl.hidden = visibleCount > 0;
-      syncHeaderCounts(visibleCount);
-    }
-
-    function applyView(mode) {
-      currentView = mode === "list" ? "list" : "grid";
-      if (root) root.setAttribute("data-view", currentView);
-      viewButtons.forEach((btn) => {
-        const active = btn.getAttribute("data-gallery-view") === currentView;
-        btn.classList.toggle("is-active", active);
-        btn.setAttribute("aria-pressed", active ? "true" : "false");
-      });
-      try {
-        localStorage.setItem(viewStorageKey, currentView);
-      } catch {}
-      applyGalleryFilters();
-    }
-
-    const filterCtrl = document.getElementById("search-gallery")
-      ? createMultiselectFilter({
-          state: galleryState,
-          getItems: () => galleryItems,
-          groups: [
-            { title: "Sumber Gambar", stateKey: "sources", itemField: "source_type", options: GALLERY_SOURCES },
-            { title: "Status Pemakaian", stateKey: "usageStatuses", itemField: "usage_status", options: GALLERY_USAGE_STATUSES },
-            { title: "Penyimpanan", stateKey: "storages", itemField: "storage", options: GALLERY_STORAGES },
-            { title: "Platform Digunakan", stateKey: "platforms", itemField: "platforms", options: ALL_PLATFORMS }
-          ],
-          onChange: applyGalleryFilters
-        })
-      : { syncIndicators: () => {} };
-
-    searchInput?.addEventListener("input", () => {
-      galleryState.search = searchInput.value;
-      applyGalleryFilters();
-    });
-
-    resetEmptyBtn?.addEventListener("click", () => {
-      galleryState.search = "";
-      galleryState.sources = [];
-      galleryState.usageStatuses = [];
-      galleryState.storages = [];
-      galleryState.platforms = [];
-      if (searchInput) searchInput.value = "";
-      filterCtrl.syncIndicators();
-      applyGalleryFilters();
-    });
-
-    viewButtons.forEach((btn) => {
-      btn.addEventListener("click", () => applyView(btn.getAttribute("data-gallery-view")));
-    });
-
-    applyView(currentView);
-    if (!root) return;
-
-    function openDetailModal(itemId) {
-      const card = root.querySelector(`.drive-file-card[data-gallery-item="${itemId}"]`);
-      const raw = card?.getAttribute("data-gallery-detail");
-      if (!raw || typeof Swal === "undefined") return;
-
-      let d = null;
-      try {
-        d = JSON.parse(raw);
-      } catch {
-        return;
-      }
-
-      const usages = Array.isArray(d.usages) ? d.usages : [];
-      const usagesHtml = usages.length === 0
-        ? `<p style="margin:0;font-size:12px;color:var(--muted-text);">Belum ada publikasi tercatat (belum digunakan di akun/platform mana pun).</p>`
-        : `<ul class="drive-detail-usage-list">${usages.map((u) => {
-            const pLabel = escapeHtml(u.platform_label || u.platform || "Platform");
-            const acc = escapeHtml(u.account_name || u.account_id || "-");
-            const kw = u.keyword ? `<span>${escapeHtml(u.keyword)}</span>` : "";
-            const sched = u.scheduled_at ? `<span> &middot; ${escapeHtml(String(u.scheduled_at).replace("T", " "))} WIB</span>` : "";
-            const pid = u.tebar_post_id ? `<span> &middot; #${escapeHtml(String(u.tebar_post_id).slice(0, 10))}</span>` : "";
-            return `<li class="drive-detail-usage-item"><strong>${pLabel}</strong> &middot; ${acc}<div style="font-size:11px;color:var(--muted-text);margin-top:2px;">${kw}${sched}${pid}</div></li>`;
-          }).join("")}</ul>`;
-
-      const html = `
-        <div class="drive-detail-modal">
-          <div class="drive-detail-preview">
-            <img src="${escapeHtml(d.preview_url)}" alt="${escapeHtml(d.name)}" />
-          </div>
-          <div class="drive-detail-meta-grid">
-            <div><span class="drive-detail-meta-label">Sumber</span><span class="drive-detail-meta-val">${escapeHtml(d.source || "-")}</span></div>
-            <div><span class="drive-detail-meta-label">Ukuran</span><span class="drive-detail-meta-val">${escapeHtml(String(d.size_kb || 0))} KB${d.dimensions ? ` &middot; ${escapeHtml(d.dimensions)}` : ""}</span></div>
-            <div><span class="drive-detail-meta-label">Penyimpanan</span><span class="drive-detail-meta-val">${d.telegram ? "Telegram Storage + Cache" : "Disk Lokal Server"}</span></div>
-            <div><span class="drive-detail-meta-label">Diunggah</span><span class="drive-detail-meta-val">${escapeHtml(d.created_at || "-")}</span></div>
-            ${d.original_name && d.original_name !== d.name ? `<div style="grid-column:1 / -1;"><span class="drive-detail-meta-label">Nama File Asli</span><span class="drive-detail-meta-val">${escapeHtml(d.original_name)}</span></div>` : ""}
-          </div>
-          <div>
-            <div style="font-size:11px;font-weight:700;text-transform:uppercase;color:var(--muted-text);margin-bottom:6px;">Digunakan di (${usages.length})</div>
-            ${usagesHtml}
-          </div>
-        </div>
-      `;
-
-      Swal.fire({
-        title: d.name || "Detail Gambar",
-        html,
-        width: 560,
-        confirmButtonText: "Tutup",
-        buttonsStyling: false,
-        customClass: TEBAR_SWAL_CUSTOM_CLASS
-      });
-    }
-
-    root.addEventListener("click", async (e) => {
-      const btn = e.target.closest("[data-gallery-delete]");
-      if (!btn) {
-        const previewBtn = e.target.closest("[data-gallery-preview]");
-        const itemEl = e.target.closest("[data-gallery-item]");
-        const targetId = previewBtn?.getAttribute("data-gallery-preview") || itemEl?.getAttribute("data-gallery-item");
-        if (targetId) {
-          openDetailModal(targetId);
-        }
-        return;
-      }
-      const url = btn.getAttribute("data-gallery-delete");
-      const itemId = btn.getAttribute("data-gallery-id") || btn.closest("[data-gallery-item]")?.getAttribute("data-gallery-item");
-      const filename = btn.getAttribute("data-gallery-name") || "gambar ini";
-
-      const confirmed = await swalConfirm({
-        title: "Hapus Gambar dari Galeri?",
-        text: `Hapus "${filename}" dari penyimpanan aplikasi?`,
-        icon: "warning",
-        confirmButtonText: "Ya, Hapus Gambar",
-        danger: true
-      });
-      if (!confirmed) return;
-
-      btn.disabled = true;
-      swalLoading("Menghapus Gambar...", `Menghapus "${filename}"...`);
-      try {
-        const res = await fetch(url, {
-          method: "DELETE",
-          headers: { Accept: "application/json", "X-CSRF-TOKEN": csrfToken() }
-        });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok || !data.ok) {
-          await swalAlert("error", "Gagal Menghapus Gambar", data?.message || `HTTP ${res.status}`);
-          btn.disabled = false;
-          return;
-        }
-
-        const itemEls = itemId ? root.querySelectorAll(`[data-gallery-item="${itemId}"]`) : [];
-        itemEls.forEach((el) => el.remove());
-
-        const idx = galleryItems.findIndex((it) => it.id === String(itemId));
-        if (idx !== -1) galleryItems.splice(idx, 1);
-        filterCtrl.syncIndicators();
-        applyGalleryFilters();
-
-        await swalAlert("success", "Gambar Dihapus", data.message || "Gambar berhasil dihapus dari galeri.");
-        if (galleryItems.length === 0) {
-          window.location.reload();
-        }
-      } catch (err) {
-        await swalAlert("error", "Gagal Menghapus Gambar", err.message);
-        btn.disabled = false;
-      }
-    });
-  }
-
-  function initLogoutAction() {
-    const logoutForm = document.getElementById("logout-form");
-    logoutForm?.addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const confirmed = await swalConfirm({
-        title: "Keluar dari TEBAR?",
-        text: "Sesi login Anda akan diakhiri.",
-        icon: "question",
-        confirmButtonText: "Ya, Keluar",
-        danger: true
-      });
-      if (!confirmed) return;
-
-      swalLoading("Mengakhiri Sesi...", "Mohon tunggu...");
-      try {
-        const res = await fetch(logoutForm.getAttribute("action"), {
-          method: "POST",
-          headers: { Accept: "application/json", "X-CSRF-TOKEN": csrfToken() }
-        });
-        const data = await res.json().catch(() => ({}));
-        window.location.href = data.redirect || "/login";
-      } catch {
-        logoutForm.submit();
-      }
-    });
-  }
-
-  function initUsersAdminPage() {
-    const table = document.getElementById("users-table");
-    const tbody = document.getElementById("users-tbody");
-    if (!table || !tbody) return;
-
-    const users = Array.isArray(window.__TEBAR_USERS_LIST__) ? window.__TEBAR_USERS_LIST__ : [];
-    const baseUrl = window.__TEBAR_USERS_BASE__ || "/admin/users";
-    const currentUid = Number(window.__TEBAR_CURRENT_USER_ID__ || 0);
-    const searchInput = document.getElementById("search-users");
-
-    const usersState = {
-      search: "",
-      roles: [],
-      statuses: []
-    };
-
-    function renderUsersRows() {
-      const q = usersState.search.trim().toLowerCase();
-      const filtered = users.filter((u) => {
-        const st = u.is_active ? "active" : "inactive";
-        if (usersState.roles.length > 0 && !usersState.roles.includes(u.role)) return false;
-        if (usersState.statuses.length > 0 && !usersState.statuses.includes(st)) return false;
-        if (q && !`${u.name} ${u.email}`.toLowerCase().includes(q)) return false;
-        return true;
-      });
-
-      const summary = document.getElementById("users-summary");
-      if (summary) summary.textContent = `Menampilkan ${filtered.length} dari ${users.length} user · Khusus Admin`;
-
-      if (filtered.length === 0) {
-        tbody.innerHTML = `<tr><td colspan="6" style="text-align:center;padding:28px;color:var(--muted-text);">Tidak ada user yang cocok.</td></tr>`;
-        return;
-      }
-
-      tbody.innerHTML = filtered.map((u) => {
-        const roleHtml = u.role === "admin"
-          ? `<span class="role-pill is-admin">Admin</span>`
-          : `<span class="role-pill is-user">User</span>`;
-        const statusHtml = u.is_active
-          ? `<span class="badge-status connected"><span class="dot"></span><span>Aktif</span></span>`
-          : `<span class="badge-status disconnected"><span class="dot"></span><span>Nonaktif</span></span>`;
-        const delHtml = Number(u.id) !== currentUid
-          ? `<button type="button" class="btn-secondary" style="height:30px;padding:0 10px;font-size:12px;" data-merge-user="${escapeHtml(String(u.id))}">Merge</button>
-             <button type="button" class="btn-secondary" style="height:30px;padding:0 10px;font-size:12px;color:#b91c1c;border-color:#fecaca;" data-delete-user="${escapeHtml(String(u.id))}" data-delete-user-name="${escapeHtml(u.name)}">Hapus</button>`
-          : "";
-        return `
-          <tr>
-            <td>
-              <div class="akun-cell">
-                <div class="ws-row-initial" style="width:32px;height:32px;font-size:12px;">${escapeHtml(String(u.name || "U").slice(0, 1).toUpperCase())}</div>
-                <div class="akun-info">
-                  <span class="akun-name">${escapeHtml(u.name)}</span>
-                  <span class="akun-username">${escapeHtml(u.email)}</span>
-                </div>
-              </div>
-            </td>
-            <td>${roleHtml}</td>
-            <td><span style="font-size:12.5px;color:var(--body);">${u.owned_workspaces_count || 0} Pemilik &middot; ${u.member_workspaces_count || 0} Karyawan</span></td>
-            <td>${statusHtml}</td>
-            <td><span style="font-size:12.5px;color:var(--muted-text);">${escapeHtml(u.created_at_formatted || "-")}</span></td>
-            <td style="text-align:right;">
-              <div style="display:inline-flex;align-items:center;gap:6px;">
-                <button type="button" class="btn-secondary" style="height:30px;padding:0 10px;font-size:12px;" data-edit-user="${escapeHtml(JSON.stringify(u))}">Edit</button>
-                ${delHtml}
-              </div>
-            </td>
-          </tr>
-        `;
-      }).join("");
-    }
-
-    const mappedForCounts = users.map((u) => ({ ...u, status_key: u.is_active ? "active" : "inactive" }));
-    createMultiselectFilter({
-      state: usersState,
-      getItems: () => mappedForCounts,
-      groups: [
-        { title: "Role", stateKey: "roles", itemField: "role", options: [{ key: "admin", label: "Admin" }, { key: "user", label: "User" }] },
-        { title: "Status Akun", stateKey: "statuses", itemField: "status_key", options: [{ key: "active", label: "Aktif" }, { key: "inactive", label: "Nonaktif" }] }
-      ],
-      onChange: renderUsersRows
-    });
-
-    searchInput?.addEventListener("input", () => {
-      usersState.search = searchInput.value;
-      renderUsersRows();
-    });
-
-    const userModal = document.getElementById("user-form-modal");
-    const userForm = document.getElementById("admin-user-form");
-    const modalTitle = document.getElementById("user-modal-title");
-    const idInput = document.getElementById("user-form-id");
-    const nameInput = document.getElementById("user-form-name");
-    const emailInput = document.getElementById("user-form-email");
-    const roleInput = document.getElementById("user-form-role");
-    const passInput = document.getElementById("user-form-password");
-    const passHint = document.getElementById("user-password-hint");
-    const activeInput = document.getElementById("user-form-active");
-
-    const closeUserModal = () => userModal?.classList.remove("open");
-    document.getElementById("btn-close-user-modal")?.addEventListener("click", closeUserModal);
-    document.getElementById("btn-cancel-user-modal")?.addEventListener("click", closeUserModal);
-    userModal?.addEventListener("click", (e) => {
-      if (e.target === userModal) closeUserModal();
-    });
-
-    function openUserModal(u = null) {
-      if (!userModal) return;
-      if (u) {
-        if (modalTitle) modalTitle.textContent = `Edit User — ${u.name}`;
-        if (idInput) idInput.value = String(u.id);
-        if (nameInput) nameInput.value = u.name || "";
-        if (emailInput) emailInput.value = u.email || "";
-        if (roleInput) roleInput.value = u.role || "user";
-        if (passInput) {
-          passInput.value = "";
-          passInput.required = false;
-        }
-        if (passHint) passHint.textContent = "(kosongkan jika tidak diubah)";
-        if (activeInput) activeInput.checked = Boolean(u.is_active);
-      } else {
-        if (modalTitle) modalTitle.textContent = "Tambah User Baru";
-        if (idInput) idInput.value = "";
-        if (nameInput) nameInput.value = "";
-        if (emailInput) emailInput.value = "";
-        if (roleInput) roleInput.value = "user";
-        if (passInput) {
-          passInput.value = "";
-          passInput.required = true;
-        }
-        if (passHint) passHint.textContent = "(minimal 6 karakter)";
-        if (activeInput) activeInput.checked = true;
-      }
-      userModal.classList.add("open");
-      nameInput?.focus();
-    }
-
-    document.querySelectorAll("[data-open-create-user]").forEach((btn) => {
-      btn.addEventListener("click", () => openUserModal(null));
-    });
-
-    tbody.addEventListener("click", async (e) => {
-      const editBtn = e.target.closest("[data-edit-user]");
-      if (editBtn) {
-        try {
-          openUserModal(JSON.parse(editBtn.getAttribute("data-edit-user") || "{}"));
-        } catch {}
-        return;
-      }
-
-      const mergeBtn = e.target.closest("[data-merge-user]");
-      if (mergeBtn) {
-        openMergeModal(mergeBtn.getAttribute("data-merge-user") || "");
-        return;
-      }
-
-      const delBtn = e.target.closest("[data-delete-user]");
-      if (!delBtn) return;
-      const uid = delBtn.getAttribute("data-delete-user");
-      const uname = delBtn.getAttribute("data-delete-user-name") || "user ini";
-      const confirmed = await swalConfirm({
-        title: "Hapus User?",
-        text: `Hapus akun "${uname}"? Semua pengaturan dan draft pribadinya akan ikut terhapus.`,
-        icon: "warning",
-        confirmButtonText: "Ya, Hapus User",
-        danger: true
-      });
-      if (!confirmed) return;
-
-      swalLoading("Menghapus User...", `Menghapus "${uname}"...`);
-      try {
-        const res = await fetch(`${baseUrl}/${encodeURIComponent(uid)}`, {
-          method: "DELETE",
-          headers: { Accept: "application/json", "X-CSRF-TOKEN": csrfToken() }
-        });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok || !data.ok) {
-          await swalAlert("error", "Gagal Menghapus User", data?.message || `HTTP ${res.status}`);
-          return;
-        }
-        await swalAlert("success", "User Dihapus", data.message || "User berhasil dihapus.");
-        window.location.reload();
-      } catch (err) {
-        await swalAlert("error", "Gagal Menghapus User", err.message);
-      }
-    });
-
-    userForm?.addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const uid = idInput?.value || "";
-      const isEdit = uid !== "";
-      const payloadBody = {
-        name: nameInput?.value.trim() || "",
-        email: emailInput?.value.trim() || "",
-        role: roleInput?.value || "user",
-        is_active: Boolean(activeInput?.checked)
-      };
-      if (passInput?.value) {
-        payloadBody.password = passInput.value;
-      }
-
-      swalLoading(isEdit ? "Menyimpan Perubahan..." : "Menambahkan User...", "Memperbarui data user...");
-      try {
-        const res = await fetch(isEdit ? `${baseUrl}/${encodeURIComponent(uid)}` : baseUrl, {
-          method: isEdit ? "PATCH" : "POST",
-          headers: { "Content-Type": "application/json", Accept: "application/json", "X-CSRF-TOKEN": csrfToken() },
-          body: JSON.stringify(payloadBody)
-        });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok || !data.ok) {
-          const firstErr = data?.errors ? Object.values(data.errors).flat()[0] : null;
-          await swalAlert("error", "Gagal Menyimpan User", firstErr || data?.message || `HTTP ${res.status}`);
-          return;
-        }
-        closeUserModal();
-        await swalAlert("success", isEdit ? "User Diperbarui" : "User Ditambahkan", data.message || "Data user tersimpan.");
-        window.location.reload();
-      } catch (err) {
-        await swalAlert("error", "Gagal Menyimpan User", err.message);
-      }
-    });
-
-    // Merge User Modal & AJAX Handler
-    const mergeModal = document.getElementById("user-merge-modal");
-    const mergeForm = document.getElementById("admin-user-merge-form");
-    const mergeSourceSel = document.getElementById("merge-source-user");
-    const mergeTargetSel = document.getElementById("merge-target-user");
-    const closeMergeModal = () => mergeModal?.classList.remove("open");
-
-    document.getElementById("btn-close-merge-modal")?.addEventListener("click", closeMergeModal);
-    document.getElementById("btn-cancel-merge-modal")?.addEventListener("click", closeMergeModal);
-    mergeModal?.addEventListener("click", (e) => {
-      if (e.target === mergeModal) closeMergeModal();
-    });
-
-    function syncMergeTargetOptions() {
-      if (!mergeSourceSel || !mergeTargetSel) return;
-      const srcId = String(mergeSourceSel.value || "");
-      const prevTarget = String(mergeTargetSel.value || "");
-      const targetCandidates = users.filter((u) => String(u.id) !== srcId);
-      mergeTargetSel.innerHTML = targetCandidates.map((u) =>
-        `<option value="${escapeHtml(String(u.id))}">${escapeHtml(u.name)} (${escapeHtml(u.email)}) — ${u.role === "admin" ? "Admin" : "User"}</option>`
-      ).join("");
-      if (targetCandidates.some((u) => String(u.id) === prevTarget)) {
-        mergeTargetSel.value = prevTarget;
-      }
-    }
-
-    function openMergeModal(preferredSourceId = "") {
-      if (!mergeModal || !mergeSourceSel || !mergeTargetSel) return;
-      const sourceCandidates = users.filter((u) => Number(u.id) !== currentUid);
-      if (sourceCandidates.length === 0 || users.length < 2) {
-        swalAlert("info", "Minimal 2 User", "Dibutuhkan minimal 2 akun user untuk melakukan merge.");
-        return;
-      }
-      mergeSourceSel.innerHTML = sourceCandidates.map((u) =>
-        `<option value="${escapeHtml(String(u.id))}">${escapeHtml(u.name)} (${escapeHtml(u.email)}) — ${u.role === "admin" ? "Admin" : "User"}</option>`
-      ).join("");
-      if (preferredSourceId && sourceCandidates.some((u) => String(u.id) === String(preferredSourceId))) {
-        mergeSourceSel.value = String(preferredSourceId);
-      }
-      syncMergeTargetOptions();
-      mergeModal.classList.add("open");
-    }
-
-    mergeSourceSel?.addEventListener("change", syncMergeTargetOptions);
-    document.querySelectorAll("[data-open-merge-user]").forEach((btn) => {
-      btn.addEventListener("click", () => openMergeModal(""));
-    });
-
-    mergeForm?.addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const srcId = mergeSourceSel?.value || "";
-      const tgtId = mergeTargetSel?.value || "";
-      if (!srcId || !tgtId || srcId === tgtId) {
-        await swalAlert("warning", "Pilihan Tidak Valid", "Akun sumber dan tujuan harus berbeda.");
-        return;
-      }
-      const srcUser = users.find((u) => String(u.id) === String(srcId));
-      const tgtUser = users.find((u) => String(u.id) === String(tgtId));
-      const confirmed = await swalConfirm({
-        title: "Gabungkan Akun User?",
-        text: `Akun "${srcUser?.name || srcId}" (${srcUser?.email || ""}) akan digabung ke "${tgtUser?.name || tgtId}" (${tgtUser?.email || ""}) dan akun sumber dihapus permanen.`,
-        icon: "warning",
-        confirmButtonText: "Ya, Gabungkan User",
-        danger: true
-      });
-      if (!confirmed) return;
-
-      swalLoading("Menggabungkan User...", "Memindahkan workspace, media, draft, dan pengaturan...");
-      try {
-        const res = await fetch(`${baseUrl}/merge`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json", Accept: "application/json", "X-CSRF-TOKEN": csrfToken() },
-          body: JSON.stringify({
-            source_user_id: Number(srcId),
-            target_user_id: Number(tgtId)
-          })
-        });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok || !data.ok) {
-          const firstErr = data?.errors ? Object.values(data.errors).flat()[0] : null;
-          await swalAlert("error", "Merge User Gagal", firstErr || data?.message || `HTTP ${res.status}`);
-          return;
-        }
-        closeMergeModal();
-        await swalAlert("success", "Merge User Berhasil", data.message || "Akun berhasil digabungkan.");
-        window.location.reload();
-      } catch (err) {
-        await swalAlert("error", "Merge User Gagal", err.message);
-      }
-    });
-
-    // Import / Buat User dari app.damaijaya.my.id
-    const erpModal = document.getElementById("erp-user-import-modal");
-    const erpKeyBox = document.getElementById("erp-api-key-box");
-    const erpKeyInput = document.getElementById("erp-import-api-key");
-    const erpSearchInput = document.getElementById("erp-user-search");
-    const erpFetchBtn = document.getElementById("btn-fetch-erp-users");
-    const erpToggleKeyBtn = document.getElementById("btn-toggle-erp-key");
-    const erpStatusEl = document.getElementById("erp-user-status");
-    const erpTbody = document.getElementById("erp-users-tbody");
-    const erpSelectAll = document.getElementById("erp-select-all");
-    const erpCountEl = document.getElementById("erp-selected-count");
-    const erpImportBtn = document.getElementById("btn-submit-erp-import");
-    const erpCfg = window.__TEBAR_ERP_USER_CFG__ || {};
-    let loadedErpUsers = [];
-
-    const closeErpModal = () => erpModal?.classList.remove("open");
-    document.getElementById("btn-close-erp-modal")?.addEventListener("click", closeErpModal);
-    document.getElementById("btn-cancel-erp-modal")?.addEventListener("click", closeErpModal);
-    erpModal?.addEventListener("click", (e) => {
-      if (e.target === erpModal) closeErpModal();
-    });
-
-    erpToggleKeyBtn?.addEventListener("click", () => {
-      if (!erpKeyBox) return;
-      erpKeyBox.hidden = !erpKeyBox.hidden;
-      if (!erpKeyBox.hidden) erpKeyInput?.focus();
-    });
-
-    function updateErpSelectionCount() {
-      const checked = erpTbody ? erpTbody.querySelectorAll("input[data-erp-check]:checked").length : 0;
-      if (erpCountEl) erpCountEl.textContent = `${checked} user dipilih`;
-      if (erpImportBtn) erpImportBtn.disabled = checked === 0;
-    }
-
-    function renderErpUsersTable(list) {
-      if (!erpTbody) return;
-      if (!Array.isArray(list) || list.length === 0) {
-        erpTbody.innerHTML = `<tr><td colspan="4" style="text-align:center;padding:24px;color:var(--muted-text);">Tidak ada user yang cocok di ${escapeHtml(erpCfg.host || "app.damaijaya.my.id")}.</td></tr>`;
-        updateErpSelectionCount();
-        return;
-      }
-
-      erpTbody.innerHTML = list.map((u, idx) => {
-        const existsBadge = u.already_exists
-          ? `<span class="badge-status connected"><span class="dot"></span><span>Sudah di TEBAR</span></span>`
-          : `<span class="badge-status" style="background:rgba(37,99,235,0.08);color:var(--primary);"><span>Belum Ada</span></span>`;
-        const sug = u.suggested_role === "admin" ? "admin" : "user";
-        return `
-          <tr>
-            <td>
-              <input type="checkbox" data-erp-check="${idx}" ${u.already_exists ? "" : ""} />
-            </td>
-            <td>
-              <div style="font-weight:600;color:var(--heading);">${escapeHtml(u.name)}</div>
-              <div style="font-size:11.5px;color:var(--muted-text);">${escapeHtml(u.email)} &middot; <span style="color:var(--body);">${escapeHtml(u.role_name)}</span></div>
-            </td>
-            <td>
-              <select class="field-control" data-erp-role="${idx}" style="height:30px;font-size:12px;min-width:110px;" ${u.already_exists ? "disabled" : ""}>
-                <option value="user" ${sug === "user" ? "selected" : ""}>User</option>
-                <option value="admin" ${sug === "admin" ? "selected" : ""}>Admin</option>
-              </select>
-            </td>
-            <td>${existsBadge}</td>
-          </tr>
-        `;
-      }).join("");
-
-      if (erpSelectAll) erpSelectAll.checked = false;
-      updateErpSelectionCount();
-    }
-
-    erpTbody?.addEventListener("change", (e) => {
-      if (e.target.matches("input[data-erp-check]")) {
-        updateErpSelectionCount();
-      }
-    });
-
-    erpSelectAll?.addEventListener("change", () => {
-      if (!erpTbody) return;
-      const want = Boolean(erpSelectAll.checked);
-      erpTbody.querySelectorAll("input[data-erp-check]").forEach((cb) => {
-        const idx = Number(cb.getAttribute("data-erp-check"));
-        const row = loadedErpUsers[idx];
-        cb.checked = want ? Boolean(row && !row.already_exists) : false;
-      });
-      updateErpSelectionCount();
-    });
-
-    async function loadErpUsers({ silent = false } = {}) {
-      if (!erpFetchBtn) return;
-      erpFetchBtn.disabled = true;
-      if (erpStatusEl) {
-        erpStatusEl.style.color = "var(--muted-text)";
-        erpStatusEl.textContent = `Mengambil daftar user dari ${erpCfg.host || "app.damaijaya.my.id"}...`;
-      }
-      if (!silent) {
-        swalLoading("Memuat User ERP...", `Menghubungi ${erpCfg.host || "app.damaijaya.my.id"}...`);
-      }
-      try {
-        const res = await fetch(`${baseUrl}/erp`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json", Accept: "application/json", "X-CSRF-TOKEN": csrfToken() },
-          body: JSON.stringify({
-            search: erpSearchInput?.value?.trim() || "",
-            erp_api_key: erpKeyInput?.value?.trim() || "",
-            save_api_key: true
-          })
-        });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok || !data.ok) {
-          if (data.needs_api_key && erpKeyBox) {
-            erpKeyBox.hidden = false;
-            erpKeyInput?.focus();
-          }
-          const msg = data?.message || `HTTP ${res.status}`;
-          if (erpStatusEl) {
-            erpStatusEl.style.color = "#b91c1c";
-            erpStatusEl.textContent = msg;
-          }
-          if (!silent) await swalAlert("error", "Gagal Memuat User ERP", msg);
-          return;
-        }
-        if (window.Swal && !silent && Swal.isVisible()) Swal.close();
-        if (erpKeyBox && data.has_saved_key) {
-          erpKeyBox.hidden = true;
-          erpCfg.has_api_key = true;
-        }
-        loadedErpUsers = Array.isArray(data.users) ? data.users : [];
-        const newCount = loadedErpUsers.filter((u) => !u.already_exists).length;
-        if (erpStatusEl) {
-          erpStatusEl.style.color = "#047857";
-          erpStatusEl.textContent = `Ditemukan ${loadedErpUsers.length} user aktif di ${erpCfg.host || "app.damaijaya.my.id"} (${newCount} belum terdaftar di TEBAR).`;
-        }
-        renderErpUsersTable(loadedErpUsers);
-      } catch (err) {
-        if (erpStatusEl) {
-          erpStatusEl.style.color = "#b91c1c";
-          erpStatusEl.textContent = err.message;
-        }
-        if (!silent) await swalAlert("error", "Error Jaringan", err.message);
-      } finally {
-        erpFetchBtn.disabled = false;
-      }
-    }
-
-    document.querySelectorAll("[data-open-erp-users]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        if (!erpModal) return;
-        erpModal.classList.add("open");
-        if (erpCfg.has_api_key) {
-          loadErpUsers({ silent: true });
-        } else if (erpKeyBox) {
-          erpKeyBox.hidden = false;
-          erpKeyInput?.focus();
-        }
-      });
-    });
-
-    erpFetchBtn?.addEventListener("click", () => loadErpUsers({ silent: false }));
-    erpSearchInput?.addEventListener("keydown", (e) => {
-      if (e.key === "Enter") {
-        e.preventDefault();
-        loadErpUsers({ silent: false });
-      }
-    });
-
-    erpImportBtn?.addEventListener("click", async () => {
-      if (!erpTbody) return;
-      const selected = [];
-      erpTbody.querySelectorAll("input[data-erp-check]:checked").forEach((cb) => {
-        const idx = Number(cb.getAttribute("data-erp-check"));
-        const item = loadedErpUsers[idx];
-        const roleSel = erpTbody.querySelector(`select[data-erp-role="${idx}"]`);
-        if (item) {
-          selected.push({
-            erp_id: String(item.erp_id || ""),
-            name: item.name,
-            email: item.email,
-            role: roleSel?.value || item.suggested_role || "user"
-          });
-        }
-      });
-
-      if (selected.length === 0) {
-        await swalAlert("warning", "Belum Ada User Dipilih", "Centang minimal satu user untuk dibuat atau ditautkan.");
-        return;
-      }
-
-      swalLoading("Membuat Akun User...", `Memproses ${selected.length} user dari ${erpCfg.host || "app.damaijaya.my.id"}...`);
-      try {
-        const res = await fetch(`${baseUrl}/import-erp`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json", Accept: "application/json", "X-CSRF-TOKEN": csrfToken() },
-          body: JSON.stringify({ users: selected })
-        });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok || !data.ok) {
-          const firstErr = data?.errors ? Object.values(data.errors).flat()[0] : null;
-          await swalAlert("error", "Import User Gagal", firstErr || data?.message || `HTTP ${res.status}`);
-          return;
-        }
-        closeErpModal();
-        await swalAlert("success", "Berhasil Import User", data.message || "User berhasil dibuat.");
-        window.location.reload();
-      } catch (err) {
-        await swalAlert("error", "Import User Gagal", err.message);
-      }
-    });
-  }
-
-  function initUserDropdownMenu() {
-    const btn = document.getElementById("btn-user-menu");
-    const popover = document.getElementById("user-menu-popover");
-    if (!btn || !popover) return;
-
-    const closeMenu = () => {
-      popover.classList.remove("open");
-      btn.setAttribute("aria-expanded", "false");
-    };
-
-    btn.addEventListener("click", (e) => {
-      e.stopPropagation();
-      const willOpen = !popover.classList.contains("open");
-      popover.classList.toggle("open", willOpen);
-      btn.setAttribute("aria-expanded", willOpen ? "true" : "false");
-    });
-
-    document.addEventListener("click", (e) => {
-      if (!popover.contains(e.target) && !btn.contains(e.target)) {
-        closeMenu();
-      }
-    });
-
-    document.addEventListener("keydown", (e) => {
-      if (e.key === "Escape") closeMenu();
-    });
-  }
-
   function initSidebarToggle() {
     const toggleBtn = document.getElementById("btn-toggle-sidebar");
     const shell = document.getElementById("app-shell");
@@ -9154,20 +6121,17 @@
     }
   }
 
-  window.TebarApp = { showToast, swalAlert, swalConfirm, swalLoading };
+  window.TebarApp = { showToast };
 
   document.addEventListener("DOMContentLoaded", () => {
+    galleryPickerController = initGalleryPickerModal();
     initSidebarToggle();
-    initUserDropdownMenu();
-    initLogoutAction();
     initWorkspaceUI();
     initConfigModal();
     initAkunPage();
     initPostsPage();
     initPostComposerPage();
     initBulkPostPage();
-    initGalleryPage();
-    initUsersAdminPage();
-    if (window.__TEBAR_FLASH__) showToast(window.__TEBAR_FLASH__, "success");
+    if (window.__TEBAR_FLASH__) showToast(window.__TEBAR_FLASH__);
   });
 })();

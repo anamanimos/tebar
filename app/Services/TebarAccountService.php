@@ -3,7 +3,6 @@
 namespace App\Services;
 
 use Illuminate\Support\Facades\Cache;
-use Throwable;
 
 class TebarAccountService
 {
@@ -11,7 +10,6 @@ class TebarAccountService
 
     public function __construct(
         private readonly TebarApiClient $client,
-        private readonly GowaService $gowaService,
     ) {}
 
     /**
@@ -34,22 +32,8 @@ class TebarAccountService
         $apiKey = $creds['api_key'];
         $profileId = $creds['profile_id'];
         $fetchedAt = $creds['fetched_at'];
-        $effectiveWs = $profileId !== '' ? $profileId : app(WorkspaceContextResolver::class)->activeWorkspaceId();
-        $waAccounts = $this->safeListWhatsappAccounts($effectiveWs);
 
         if ($apiKey === '') {
-            if ($waAccounts !== []) {
-                return [
-                    'accounts' => $waAccounts,
-                    'source' => 'whatsapp',
-                    'endpoint' => 'GOWA WhatsApp',
-                    'error' => null,
-                    'fetched_at' => $fetchedAt,
-                    'has_api_key' => false,
-                    'profile_id' => $profileId !== '' ? $profileId : null,
-                ];
-            }
-
             return [
                 'accounts' => [],
                 'source' => 'unconfigured',
@@ -74,7 +58,7 @@ class TebarAccountService
             Cache::forget($cacheKey);
 
             return [
-                'accounts' => $waAccounts,
+                'accounts' => [],
                 'source' => 'live_error',
                 'endpoint' => $endpoint,
                 'error' => $result['error'],
@@ -85,11 +69,9 @@ class TebarAccountService
         }
 
         $raw = $result['body']['data'] ?? [];
-        $merged = array_merge($waAccounts, $this->normalizeList(is_array($raw) ? $raw : []));
-        usort($merged, fn (array $a, array $b) => ($b['connected_ts'] ?? 0) <=> ($a['connected_ts'] ?? 0));
 
         return [
-            'accounts' => $merged,
+            'accounts' => $this->normalizeList(is_array($raw) ? $raw : []),
             'source' => 'live',
             'endpoint' => $endpoint,
             'error' => null,
@@ -97,18 +79,6 @@ class TebarAccountService
             'has_api_key' => true,
             'profile_id' => $profileId !== '' ? $profileId : null,
         ];
-    }
-
-    /**
-     * @return array<int, array<string, mixed>>
-     */
-    private function safeListWhatsappAccounts(?string $workspaceId): array
-    {
-        try {
-            return $this->gowaService->listNormalizedAccounts($workspaceId);
-        } catch (Throwable) {
-            return [];
-        }
     }
 
     /**

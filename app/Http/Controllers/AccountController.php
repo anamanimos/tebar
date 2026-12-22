@@ -38,19 +38,11 @@ class AccountController extends Controller
     {
         $forceRefresh = $request->boolean('refresh');
         $payload = $this->fetchAccounts($request, $forceRefresh);
-        $user = $request->user();
-        $workspacesList = ($user && \Illuminate\Support\Facades\Schema::hasTable('workspaces'))
-            ? $user->accessibleWorkspacesQuery()->orderBy('name')->get(['workspaces.id', 'workspaces.name'])
-                ->map(fn ($w) => ['id' => (string) $w->id, 'name' => (string) $w->name])
-                ->values()
-                ->all()
-            : [];
 
         return view('akun', [
             'payload' => $payload,
             'activeNav' => 'akun',
             'initialStatus' => (string) $request->query('status', 'all'),
-            'workspacesList' => $workspacesList,
         ]);
     }
 
@@ -70,18 +62,13 @@ class AccountController extends Controller
      */
     public function saveConfig(Request $request): RedirectResponse|JsonResponse
     {
-        $uid = $request->user() ? (int) $request->user()->id : null;
-
         if ($request->boolean('clear')) {
-            Setting::setMany(['tebar.api_key' => ''], $uid);
+            Setting::setMany(['tebar.api_key' => '']);
             $request->session()->forget(['tebar_api_key', 'tebar_profile_id']);
             Cache::flush();
 
             if ($request->expectsJson()) {
-                return response()->json([
-                    'cleared' => true,
-                    'message' => 'Konfigurasi API Tebar dihapus dari pengaturan.',
-                ]);
+                return response()->json(['cleared' => true]);
             }
 
             return redirect()->back(fallback: route('akun.index'))->with('toast', 'Konfigurasi API Tebar dihapus dari pengaturan.');
@@ -100,15 +87,12 @@ class AccountController extends Controller
             $pairs['tebar.profile_id'] = trim((string) ($validated['profile_id'] ?? ''));
         }
 
-        Setting::setMany($pairs, $uid);
+        Setting::setMany($pairs);
         $request->session()->forget(['tebar_api_key', 'tebar_profile_id']);
         Cache::flush();
 
         if ($request->expectsJson()) {
-            return response()->json([
-                'saved' => true,
-                'message' => 'API Key Tebar tersimpan di pengaturan.',
-            ]);
+            return response()->json(['saved' => true]);
         }
 
         $referer = (string) $request->headers->get('referer', '');

@@ -5,7 +5,6 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="csrf-token" content="{{ csrf_token() }}" />
   <title>@yield('title', 'TEBAR — Manajemen Akun')</title>
-  <link rel="icon" type="image/png" href="{{ asset('assets/images/tebar-icon.png') }}?v={{ filemtime(public_path('assets/images/tebar-icon.png')) }}" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Schibsted+Grotesk:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
@@ -23,13 +22,6 @@
     $wsActiveId = $workspaceContext['active_id'] ?? '';
     $wsActiveName = $workspaceContext['active_name'] ?? 'Workspace Utama';
     $wsActiveInitial = $workspaceContext['active_initial'] ?? 'TB';
-    $wsActiveAccessRole = $workspaceContext['active_access_role'] ?? 'owner';
-    $currentUser = $workspaceContext['current_user'] ?? null;
-    $userName = $currentUser['name'] ?? (auth()->user()?->name ?? 'User Tebar');
-    $userEmail = $currentUser['email'] ?? (auth()->user()?->email ?? '');
-    $userRole = $currentUser['role'] ?? (auth()->user()?->role ?? 'user');
-    $isAdminUser = ($currentUser['is_admin'] ?? false) || (auth()->user()?->isAdmin() ?? false);
-    $userInitial = mb_strtoupper(mb_substr(trim((string) $userName), 0, 1) ?: 'U');
   @endphp
 
   <div class="app-shell" id="app-shell">
@@ -95,52 +87,29 @@
             </a>
           </div>
         </div>
-
-        <div>
-          <div class="sidebar-group-label">Interaksi</div>
-          <div class="sidebar-group-items">
-            <a href="{{ route('inbox.index') }}" class="sidebar-link {{ $activeNav === 'inbox' ? 'active' : '' }}">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"></path>
-                <polyline points="22,6 12,13 2,6"></polyline>
-              </svg>
-              <span>Inbox</span>
-              @if ($activeNav === 'inbox')
-                <span class="sidebar-link-arrow">&rarr;</span>
-              @endif
-            </a>
-          </div>
-        </div>
-
-        @if ($isAdminUser)
-          <div id="sidebar-admin-nav" style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border-subtle);">
-            <div class="sidebar-group-label" style="color:#6d28d9;">Administrator</div>
-            <div class="sidebar-group-items">
-              <a href="{{ route('admin.users.index') }}" class="sidebar-link {{ in_array($activeNav, ['admin.users', 'users'], true) ? 'active' : '' }}">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
-                <span>Manajemen User</span>
-                @if (in_array($activeNav, ['admin.users', 'users'], true))
-                  <span class="sidebar-link-arrow">&rarr;</span>
-                @endif
-              </a>
-              <a href="{{ route('admin.sso.index') }}" class="sidebar-link {{ $activeNav === 'admin.sso' ? 'active' : '' }}">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2 4 5v6.09c0 5.05 3.41 9.76 8 10.91 4.59-1.15 8-5.86 8-10.91V5l-8-3z"/><path d="m9 12 2 2 4-4"/></svg>
-                <span>SSO Damai Jaya</span>
-                @if ($activeNav === 'admin.sso')
-                  <span class="sidebar-link-arrow">&rarr;</span>
-                @endif
-              </a>
-              <a href="{{ route('admin.whatsapp.index') }}" class="sidebar-link {{ $activeNav === 'admin.whatsapp' ? 'active' : '' }}">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>
-                <span>WhatsApp (GOWA)</span>
-                @if ($activeNav === 'admin.whatsapp')
-                  <span class="sidebar-link-arrow">&rarr;</span>
-                @endif
-              </a>
-            </div>
-          </div>
-        @endif
       </nav>
+
+      <button type="button" class="sidebar-ai-card" data-open-api-modal>
+        <div class="sidebar-ai-icon">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z"/></svg>
+        </div>
+        <div style="flex:1;min-width:0;">
+          <div class="sidebar-ai-title">Tebar API Key</div>
+          <div class="sidebar-ai-sub">{{ ($payload['has_api_key'] ?? false) ? 'Terhubung ke v1' : 'Belum dikonfigurasi' }}</div>
+        </div>
+        <span style="color:var(--subtle-text);font-size:13px;">&#8599;</span>
+      </button>
+
+      <div class="sidebar-footer">
+        <div class="sidebar-user-avatar">A</div>
+        <div class="sidebar-user-meta">
+          <div class="sidebar-user-name">Admin Tebar</div>
+          <div class="sidebar-user-role">Laravel {{ app()->version() }}</div>
+        </div>
+        <a href="{{ $activeNav === 'akun' ? route('home') : route('akun.index').'/' }}" class="btn-icon" style="width:28px;height:28px;border:none;" title="Pindah halaman">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+        </a>
+      </div>
     </aside>
 
     <!-- Workspace Switcher Popover (Exact match to attached screenshot) -->
@@ -155,9 +124,6 @@
             <button type="submit" class="workspace-popover-item {{ $wsActiveId === $ws['id'] ? 'active' : '' }}" role="menuitem">
               <span class="workspace-popover-initial">{{ $ws['initial'] }}</span>
               <span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">{{ $ws['name'] }}</span>
-              @if (($ws['access_role'] ?? 'owner') === 'employee')
-                <span class="ws-role-chip is-employee" style="font-size:10px;">Karyawan</span>
-              @endif
               @if ($wsActiveId === $ws['id'])
                 <span class="workspace-popover-active-tag">Aktif</span>
               @endif
@@ -201,71 +167,13 @@
             <span class="dot" style="{{ $sourceMode === 'live_error' ? 'background:#ef4444;' : ($sourceMode === 'unconfigured' ? 'background:#f59e0b;' : '') }}"></span>
             <span id="topbar-live-text">{{ $liveLabel }}</span>
           </span>
-
-          <div class="topbar-user-wrap" id="topbar-user-menu">
-            <button
-              type="button"
-              class="topbar-user-btn"
-              id="btn-user-menu"
-              aria-haspopup="menu"
-              aria-expanded="false"
-            >
-              <span class="topbar-user-avatar">{{ $userInitial }}</span>
-              <span class="topbar-user-meta">
-                <span class="topbar-user-name">{{ $userName }}</span>
-                <span class="role-pill {{ $isAdminUser ? 'is-admin' : 'is-user' }}" style="height:16px;padding:0 6px;font-size:10px;">{{ $isAdminUser ? 'Admin' : 'User' }}</span>
-              </span>
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="color:var(--muted-text);flex-shrink:0;"><path d="m6 9 6 6 6-6"/></svg>
-            </button>
-
-            <div class="topbar-user-popover" id="user-menu-popover" role="menu" aria-label="Menu Akun">
-              <div class="topbar-user-header">
-                <div class="topbar-user-avatar" style="width:34px;height:34px;font-size:13px;">{{ $userInitial }}</div>
-                <div style="min-width:0;flex:1;">
-                  <div style="font-size:13px;font-weight:700;color:var(--heading);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">{{ $userName }}</div>
-                  @if ($userEmail !== '')
-                    <div style="font-size:11.5px;color:var(--muted-text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">{{ $userEmail }}</div>
-                  @endif
-                </div>
-              </div>
-
-              <div class="topbar-user-divider"></div>
-
-              <a href="{{ route('settings.index') }}" class="topbar-user-item" role="menuitem">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
-                <span>Pengaturan</span>
-              </a>
-              <a href="{{ route('workspace.index') }}/" class="topbar-user-item" role="menuitem">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18"/><path d="M9 10v10"/></svg>
-                <span>Kelola Workspace</span>
-              </a>
-
-              @if ($isAdminUser)
-                <div class="topbar-user-divider"></div>
-                <a href="{{ route('admin.users.index') }}" class="topbar-user-item" role="menuitem">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/></svg>
-                  <span>Manajemen User</span>
-                </a>
-                <a href="{{ route('admin.sso.index') }}" class="topbar-user-item" role="menuitem">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2 4 5v6.09c0 5.05 3.41 9.76 8 10.91 4.59-1.15 8-5.86 8-10.91V5l-8-3z"/></svg>
-                  <span>SSO Damai Jaya</span>
-                </a>
-                <a href="{{ route('admin.whatsapp.index') }}" class="topbar-user-item" role="menuitem">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>
-                  <span>WhatsApp (GOWA)</span>
-                </a>
-              @endif
-
-              <div class="topbar-user-divider"></div>
-              <form method="POST" action="{{ route('logout') }}" id="logout-form" style="margin:0;">
-                @csrf
-                <button type="submit" id="btn-logout" class="topbar-user-item is-danger" role="menuitem">
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
-                  <span>Keluar</span>
-                </button>
-              </form>
-            </div>
-          </div>
+          <a href="{{ route('workspace.index') }}/" class="btn-icon" title="Kelola Workspace">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18"/><path d="M9 10v10"/></svg>
+          </a>
+          <button type="button" class="topbar-ai-btn" data-open-api-modal>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z"/></svg>
+            <span>{{ ($payload['has_api_key'] ?? false) ? 'API Terkonfigurasi' : 'Set API Key' }}</span>
+          </button>
         </div>
       </header>
 
@@ -304,6 +212,10 @@
       </nav>
     </div>
 
+    <button type="button" class="fab-ai" aria-label="Konfigurasi API Tebar" data-open-api-modal>
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z"/></svg>
+    </button>
+
     <!-- Modal Buat Workspace Baru -->
     <div class="modal-backdrop" id="create-workspace-modal" role="dialog" aria-modal="true" aria-labelledby="ws-modal-title">
       <div class="modal-card">
@@ -313,7 +225,7 @@
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
           </button>
         </div>
-        <form method="POST" id="create-workspace-form" action="{{ route('workspace.store') }}">
+        <form method="POST" action="{{ route('workspace.store') }}">
           @csrf
           <div class="modal-body">
             <div class="field-group">
@@ -342,7 +254,7 @@
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
           </button>
         </div>
-        <form method="POST" id="api-config-form" action="{{ route('api.tebar-config') }}">
+        <form method="POST" action="{{ route('api.tebar-config') }}">
           @csrf
           <div class="modal-body">
             <p style="margin:0;font-size:12.5px;color:var(--muted-text);line-height:1.45;">
@@ -368,16 +280,18 @@
       </div>
     </div>
 
+    @include('partials.gallery-picker-modal')
+
     <div class="toast" id="app-toast" role="status" aria-live="polite"></div>
   </div>
 
   <script>
     window.__TEBAR_DATA__ = @json($payload);
     window.__TEBAR_API_PROXY__ = @json(route('api.accounts'));
+    window.__TEBAR_GALLERY_API_URL__ = @json(route('api.gallery.index'));
     window.__TEBAR_INITIAL_STATUS__ = @json($initialStatus ?? 'all');
     window.__TEBAR_FLASH__ = @json(session('toast'));
   </script>
-  <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
   <script src="{{ asset('assets/js/app.js') }}?v={{ filemtime(public_path('assets/js/app.js')) }}"></script>
 </body>
 </html>

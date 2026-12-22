@@ -128,6 +128,14 @@
             <span class="bulk-hud-label">Rentang Jadwal</span>
             <strong class="bulk-hud-value" id="hud-schedule-window">Per 1 Jam</strong>
           </div>
+          <div class="bulk-hud-chip" style="background:#f5f3ff;border-color:#ddd6fe;">
+            <span class="bulk-hud-label" style="color:#5b21b6;">Generate Gambar (Opsional)</span>
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-top:2px;">
+              <strong class="bulk-hud-value" style="color:#4c1d95;margin-top:0;"><span id="bulk-hud-gemini-count">0</span> gambar</strong>
+              <a href="https://share.gemini.google/tRpSL2MK0UQl" target="_blank" rel="noopener noreferrer" style="font-size:11px;font-weight:700;color:#6d28d9;text-decoration:underline;white-space:nowrap;">Gemini Canvas &nearr;</a>
+            </div>
+            <span style="display:block;font-size:10.5px;color:#5b21b6;margin-top:3px;line-height:1.35;">Download <code>.ZIP</code> di link ini lalu upload via <strong>Upload Gambar Bulk</strong>.</span>
+          </div>
         </div>
       </div>
     </aside>
@@ -271,7 +279,7 @@
             <label class="composer-custom-toggle" title="Rapikan & kembangkan variasi dengan AI menyesuaikan platform">
               <span>AI Polish</span>
               <span class="switch-control">
-                <input type="checkbox" id="bulk-use-ai-text" />
+                <input type="checkbox" id="bulk-use-ai-text" checked />
                 <span class="switch-slider"></span>
               </span>
             </label>
@@ -429,12 +437,17 @@
       <div class="api-notice" style="margin-top:12px;">
         <div class="api-notice-left">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
-          <span><strong>Info:</strong> Gambar akan digenerate sejumlah artikel/konten yang dibuat, atau buat manual via <strong>Gemini Kanvas</strong> lalu upload di Langkah 5.</span>
+          <span><strong>Info:</strong> Gambar akan digenerate sejumlah artikel/konten yang dibuat dan memerlukan waktu pemrosesan AI per item.</span>
         </div>
-        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-          <a href="https://share.gemini.google/tRpSL2MK0UQl" target="_blank" rel="noopener noreferrer" class="btn-secondary" id="btn-bulk-gemini-step3" style="height:28px;padding:0 10px;font-size:11.5px;white-space:nowrap;">Buka Gemini Kanvas &#8599;</a>
-          <span class="badge-type" id="bulk-image-count-hint">Menyesuaikan total konten</span>
+        <span class="badge-type" id="bulk-image-count-hint">Menyesuaikan total konten</span>
+      </div>
+
+      <div class="api-notice" style="margin-top:10px;background:#f8fafc;border-color:#cbd5e1;" id="bulk-gemini-canvas-notice">
+        <div class="api-notice-left">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 4.7L18.6 9.6l-4.7 1.9L12 16.2l-1.9-4.7L5.4 9.6l4.7-1.9L12 3z"/><path d="M5 17l.9 2.1L8 20l-2.1.9L5 23l-.9-2.1L2 20l2.1-.9L5 17z"/></svg>
+          <span><strong>Generate Gambar Gratis via Gemini Canvas:</strong> Anda juga bisa membuat variasi gambar promosi (<strong id="bulk-gemini-needed-count">0</strong> gambar sesuai jumlah konten) di <a href="https://share.gemini.google/tRpSL2MK0UQl" target="_blank" rel="noopener noreferrer" style="font-weight:600;text-decoration:underline;">https://share.gemini.google/tRpSL2MK0UQl</a>, lalu klik <strong>Download Semua (.ZIP)</strong> (bisa upload 1 atau beberapa file <code>.ZIP</code> sekaligus atau bertahap) di Langkah 5 untuk langsung diterapkan merata ke item yang masih kosong.</span>
         </div>
+        <a href="https://share.gemini.google/tRpSL2MK0UQl" target="_blank" rel="noopener noreferrer" class="btn-secondary" style="height:30px;font-size:12px;white-space:nowrap;">Buka Gemini Canvas &nearr;</a>
       </div>
 
       <div id="bulk-option-b-fields" hidden class="bulk-option-b-box">
@@ -473,9 +486,9 @@
           <p class="section-sub">Atur jam mulai dan jeda waktu antar postingan (mis. 1 jam 1 konten)</p>
         </div>
         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-          <span class="badge-status {{ ($aiUiConfig['has_active_key'] ?? $aiUiConfig['has_openai_key'] || $aiUiConfig['has_cloudflare_token']) ? 'connected' : '' }}">
+          <span class="badge-status {{ ($aiUiConfig['has_openai_key'] || $aiUiConfig['has_cloudflare_token']) ? 'connected' : '' }}">
             <span class="dot"></span>
-            <span>AI: {{ $aiUiConfig['provider_label'] ?? \App\Services\BulkAiService::providerLabel((string) ($aiUiConfig['provider'] ?? 'openai')) }}</span>
+            <span>AI: {{ $aiUiConfig['provider'] === 'cloudflare' ? 'Cloudflare' : 'OpenAI Standard' }}</span>
           </span>
           <a href="{{ route('settings.index') }}" class="btn-secondary" style="height:28px;padding:0 10px;font-size:11.5px;">Pengaturan API &amp; AI &rarr;</a>
         </div>
@@ -487,38 +500,32 @@
           <input type="datetime-local" id="bulk-start-at" class="field-control" />
         </div>
 
-        <div style="display:flex;flex-direction:column;gap:8px;">
-          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:10px;">
-            <div class="field-group">
-              <label for="bulk-interval-val" id="bulk-interval-min-label">Interval Antar Konten</label>
-              <input type="number" id="bulk-interval-val" class="field-control" min="1" max="10080" value="1" />
-            </div>
-            <div class="field-group" id="bulk-interval-max-wrap" hidden>
-              <label for="bulk-interval-max">Interval Maksimal</label>
-              <input type="number" id="bulk-interval-max" class="field-control" min="1" max="10080" value="3" />
-            </div>
-            <div class="field-group">
-              <label for="bulk-interval-unit">Satuan Interval</label>
-              <select id="bulk-interval-unit" class="field-control">
-                <option value="hours" selected>Jam (mis. 1 jam 1 konten)</option>
-                <option value="minutes">Menit</option>
-              </select>
-            </div>
+        <div class="field-group">
+          <label for="bulk-interval-val">Interval Antar Konten (Antara)</label>
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <input type="number" id="bulk-interval-val" class="field-control" style="width:82px;flex:1;min-width:68px;" min="1" max="10080" value="1" aria-label="Interval minimum" />
+            <span style="font-size:12px;color:var(--muted-text);font-weight:600;">s/d</span>
+            <input type="number" id="bulk-interval-max" class="field-control" style="width:82px;flex:1;min-width:68px;" min="1" max="10080" value="1" aria-label="Interval maksimum" />
+            <select id="bulk-interval-unit" class="field-control" style="flex:1.2;min-width:110px;">
+              <option value="hours" selected>Jam</option>
+              <option value="minutes">Menit</option>
+            </select>
           </div>
-
-          <label class="option-check-row" style="font-size:12px;">
-            <input type="checkbox" id="bulk-interval-random" />
-            <span>Gunakan <strong>interval acak di antara</strong> Minimal &ndash; Maksimal agar jadwal terlihat lebih natural</span>
-          </label>
+          <span style="font-size:11px;color:var(--muted-text);">Isi berbeda (mis. <code>20</code> s/d <code>45</code> menit) agar jeda tiap posting acak alami; samakan jika ingin tetap.</span>
         </div>
       </div>
 
-      <div class="field-group" style="margin-top:10px;">
-        <label for="bulk-schedule-scope">Pola Penjadwalan Interval</label>
-        <select id="bulk-schedule-scope" class="field-control">
-          <option value="per_platform" selected>Per Platform (tiap platform 1 konten tiap interval sejajar)</option>
-          <option value="sequential">Berurutan Global (setiap target berjarak 1 interval)</option>
-        </select>
+      <div style="display:flex;align-items:flex-end;gap:12px;flex-wrap:wrap;margin-top:10px;">
+        <div class="field-group" style="flex:1;min-width:240px;">
+          <label for="bulk-schedule-scope">Pola Penjadwalan Interval</label>
+          <select id="bulk-schedule-scope" class="field-control">
+            <option value="per_platform" selected>Per Platform (tiap platform 1 konten tiap interval sejajar)</option>
+            <option value="sequential">Berurutan Global (setiap target berjarak 1 interval)</option>
+          </select>
+        </div>
+        <button type="button" class="btn-secondary" id="btn-bulk-recalc-schedule" style="height:38px;white-space:nowrap;" title="Hitung ulang jam terbit semua item yang belum terjadwal berdasarkan aturan di atas">
+          Terapkan Ulang ke Antrean
+        </button>
       </div>
     </section>
 
@@ -531,7 +538,7 @@
           </div>
           <div>
             <h2 class="section-title" style="font-size:15px;">5. Preview Batch &amp; Eksekusi Jadwal</h2>
-            <p class="section-sub" id="bulk-preview-sub">Pilih <strong>Generate</strong> / <strong>Upload</strong> / <strong>Galeri</strong> satuan per baris, atau <strong>Upload Gambar Bulk</strong> / <strong>Pilih dari Galeri</strong> sekaligus</p>
+            <p class="section-sub" id="bulk-preview-sub">Pilih <strong>Generate</strong> / <strong>Upload</strong> satuan per baris, atau klik <strong>Upload Gambar Bulk</strong> (multi-foto atau <code>.ZIP</code> dari Gemini Canvas) untuk disebar merata</p>
           </div>
         </div>
 
@@ -542,13 +549,10 @@
           <button type="button" class="btn-secondary" id="btn-bulk-prepare" title="Muat atau perbarui daftar antrean dari Langkah 1-4">
             <span>Muat Daftar</span>
           </button>
-          <a href="https://share.gemini.google/tRpSL2MK0UQl" target="_blank" rel="noopener noreferrer" class="btn-secondary" id="btn-bulk-gemini-canvas" title="Generate gambar di Gemini Kanvas lalu upload hasilnya di sini">
-            <span>Gemini Kanvas &#8599;</span>
-          </a>
-          <button type="button" class="btn-secondary" id="btn-bulk-upload-images" title="Upload banyak gambar atau file .zip sekaligus (tanpa duplikasi jika kurang)">
-            <span>Upload Gambar Bulk / ZIP</span>
+          <button type="button" class="btn-secondary" id="btn-bulk-upload-images" title="Upload banyak gambar atau 1/beberapa file .ZIP hasil Gemini Canvas untuk mengisi item kosong secara otomatis">
+            <span>Upload Gambar Bulk (.ZIP / Foto)</span>
           </button>
-          <button type="button" class="btn-secondary" id="btn-bulk-select-gallery" title="Pilih banyak gambar sekaligus dari Galeri workspace aktif">
+          <button type="button" class="btn-secondary" id="btn-bulk-pick-gallery" title="Pilih banyak gambar dari Galeri lokal untuk mengisi item yang masih kosong">
             <span>Pilih dari Galeri</span>
           </button>
           <button type="button" class="btn-secondary" id="btn-bulk-generate">
@@ -561,18 +565,6 @@
             <span>Jadwalkan Semua ke Tebar</span>
           </button>
         </div>
-      </div>
-
-      <div style="padding:10px 20px;border-bottom:1px solid var(--border-subtle);background:var(--surface-subtle, #f8fafc);display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
-        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-          <label for="bulk-auto-delete-policy" style="font-size:12px;font-weight:600;color:var(--body);margin:0;">Hapus gambar setelah terupload ke Tebar:</label>
-          <select id="bulk-auto-delete-policy" class="field-control" style="width:auto;min-width:210px;height:32px;font-size:12px;">
-            @foreach (($autoDeleteOptions ?? []) as $policyKey => $policyLabel)
-              <option value="{{ $policyKey }}" @selected(($autoDeletePolicy ?? 'never') === $policyKey)>{{ $policyLabel }}</option>
-            @endforeach
-          </select>
-        </div>
-        <span style="font-size:11.5px;color:var(--muted-text);">Default mengikuti <a href="{{ route('settings.index') }}" style="color:var(--primary);text-decoration:underline;">Pengaturan</a>. Gambar langsung dihapus atau dijadwalkan hapus setelah terkirim ke Tebar.</span>
       </div>
 
       <div id="bulk-progress-wrap" hidden class="bulk-progress-bar-wrap">
@@ -591,54 +583,31 @@
         <table class="hidro-table bulk-preview-table">
           <thead>
             <tr>
-              <th style="width:32px;padding-right:0;" aria-label="Detail"></th>
-              <th class="sortable" data-bulk-sort="index" style="width:52px;">
-                <span class="th-inner">
-                  <span>#</span>
-                  <span class="sort-indicator" data-bulk-sort-icon="index">&#8593;</span>
-                </span>
-              </th>
-              <th class="sortable" data-bulk-sort="account">
-                <span class="th-inner">
-                  <span>Akun &amp; Platform</span>
-                  <span class="sort-indicator" data-bulk-sort-icon="account">&#8597;</span>
-                </span>
-              </th>
-              <th class="sortable" data-bulk-sort="scheduled_at">
-                <span class="th-inner">
-                  <span>Jadwal (WIB)</span>
-                  <span class="sort-indicator" data-bulk-sort-icon="scheduled_at">&#8597;</span>
-                </span>
-              </th>
-              <th class="sortable" data-bulk-sort="filename">
-                <span class="th-inner">
-                  <span>Media &amp; Nama File</span>
-                  <span class="sort-indicator" data-bulk-sort-icon="filename">&#8597;</span>
-                </span>
-              </th>
-              <th class="sortable" data-bulk-sort="caption">
-                <span class="th-inner">
-                  <span>Ringkasan Caption</span>
-                  <span class="sort-indicator" data-bulk-sort-icon="caption">&#8597;</span>
-                </span>
-              </th>
-              <th class="sortable" data-bulk-sort="status">
-                <span class="th-inner">
-                  <span>Status</span>
-                  <span class="sort-indicator" data-bulk-sort-icon="status">&#8597;</span>
-                </span>
-              </th>
-              <th class="col-actions" aria-label="Aksi"></th>
+              <th style="width:48px;">#</th>
+              <th>Akun &amp; Platform</th>
+              <th>Jadwal (WIB)</th>
+              <th>Media &amp; Nama File</th>
+              <th>Ringkasan Caption</th>
+              <th>Status</th>
+              <th style="width:92px;text-align:right;">Aksi</th>
             </tr>
           </thead>
           <tbody id="bulk-preview-tbody">
             <tr>
-              <td colspan="8" style="text-align:center;padding:34px 16px;color:var(--muted-text);font-size:13px;">
+              <td colspan="7" style="text-align:center;padding:34px 16px;color:var(--muted-text);font-size:13px;">
                 Siapkan akun dan data kata kunci, lalu klik <strong>Muat Daftar</strong> untuk generate/upload satuan, <strong>Upload Gambar Bulk</strong>, atau <strong>Generate Semua</strong>.
               </td>
             </tr>
           </tbody>
         </table>
+      </div>
+
+      <div id="bulk-step5-gemini-notice" style="padding:12px 20px;border-top:1px solid var(--border-subtle);background:#f8fafc;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;font-size:12px;color:#334155;">
+        <div style="display:flex;align-items:center;gap:8px;min-width:0;flex:1;">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#6d28d9" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;"><path d="M12 3l1.9 4.7L18.6 9.6l-4.7 1.9L12 16.2l-1.9-4.7L5.4 9.6l4.7-1.9L12 3z"/><path d="M5 17l.9 2.1L8 20l-2.1.9L5 23l-.9-2.1L2 20l2.1-.9L5 17z"/></svg>
+          <span><strong>Info Gemini Canvas:</strong> Generate gambar (<strong id="bulk-step5-gemini-count">0</strong> gambar) dapat dilakukan di <a href="https://share.gemini.google/tRpSL2MK0UQl" target="_blank" rel="noopener noreferrer" style="font-weight:600;color:var(--primary);text-decoration:underline;">https://share.gemini.google/tRpSL2MK0UQl</a>, lalu <strong>Download Semua (.ZIP)</strong> dan upload lewat <strong>Upload Gambar Bulk (.ZIP / Foto)</strong> agar langsung diterapkan merata.</span>
+        </div>
+        <a href="https://share.gemini.google/tRpSL2MK0UQl" target="_blank" rel="noopener noreferrer" class="btn-secondary" style="height:30px;font-size:12px;white-space:nowrap;">Buka Gemini Canvas &nearr;</a>
       </div>
     </section>
 
@@ -674,71 +643,48 @@
     </div>
   </div>
 
-  <!-- Modal Pilih Gambar dari Galeri (Satuan / Bulk) -->
-  <div class="modal-backdrop" id="bulk-gallery-modal" role="dialog" aria-modal="true" aria-labelledby="bulk-gallery-modal-title">
-    <div class="modal-card" style="max-width:860px;">
+  <!-- Modal Konfirmasi Jadwal Terlewat -->
+  <div class="modal-backdrop" id="bulk-past-schedule-modal" role="dialog" aria-modal="true" aria-labelledby="bulk-past-sched-title">
+    <div class="modal-card" style="max-width:520px;">
       <div class="modal-head">
-        <div>
-          <h3 id="bulk-gallery-modal-title">Pilih Gambar dari Galeri</h3>
-          <p id="bulk-gallery-modal-sub" style="margin:2px 0 0;font-size:12px;color:var(--muted-text);"></p>
-        </div>
-        <button type="button" class="btn-icon" style="width:30px;height:30px;" id="btn-close-bulk-gallery" aria-label="Tutup">
+        <h3 id="bulk-past-sched-title">Jadwal Sudah Terlewat</h3>
+        <button type="button" class="btn-icon" style="width:30px;height:30px;" id="btn-close-past-sched" aria-label="Tutup">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
         </button>
       </div>
-      <div class="modal-body" style="gap:12px;">
-        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
-          <input type="text" id="bulk-gallery-search" class="field-control" style="flex:1;min-width:190px;height:36px;" placeholder="Cari nama file di galeri..." />
-          <select id="bulk-gallery-usage-filter" class="field-control" style="width:auto;min-width:145px;height:36px;">
-            <option value="all">Semua Status</option>
-            <option value="unused">Belum Dipakai</option>
-            <option value="used">Sudah Dipakai</option>
-          </select>
-          <select id="bulk-gallery-scope-filter" class="field-control" style="width:auto;min-width:165px;height:36px;">
-            <option value="workspace">Workspace Aktif</option>
-            <option value="all">Semua Workspace</option>
-          </select>
-        </div>
-
-        <div id="bulk-gallery-bulk-bar" style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:8px 10px;border-radius:10px;background:var(--surface-subtle, #f8fafc);border:1px solid var(--border);" hidden>
-          <span id="bulk-gallery-picked-count" style="font-size:12.5px;font-weight:600;color:var(--heading);">Dipilih: 0 gambar</span>
-          <div style="display:flex;gap:6px;flex-wrap:wrap;">
-            <button type="button" class="btn-secondary" id="btn-bulk-gallery-pick-auto" style="height:30px;padding:0 10px;font-size:12px;">Pilih Otomatis Sesuai Antrean</button>
-            <button type="button" class="btn-secondary" id="btn-bulk-gallery-pick-all" style="height:30px;padding:0 10px;font-size:12px;">Pilih Semua</button>
-            <button type="button" class="btn-secondary" id="btn-bulk-gallery-pick-clear" style="height:30px;padding:0 10px;font-size:12px;">Kosongkan</button>
+      <div class="modal-body" style="gap:10px;">
+        <div class="api-notice" style="background:#fffbeb;border-color:#fde68a;color:#92400e;">
+          <div class="api-notice-left">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+            <span id="bulk-past-sched-message">Sebagian jadwal sudah melewati waktu sekarang.</span>
           </div>
         </div>
-
-        <div id="bulk-gallery-grid" style="max-height:420px;overflow-y:auto;display:grid;grid-template-columns:repeat(auto-fill, minmax(138px, 1fr));gap:10px;padding:2px;">
-          <div style="grid-column:1 / -1;padding:24px;text-align:center;font-size:12.5px;color:var(--muted-text);">Memuat gambar galeri...</div>
-        </div>
+        <p id="bulk-past-sched-preview" style="margin:0;font-size:12.5px;color:var(--body);line-height:1.5;"></p>
       </div>
-      <div class="modal-foot" style="justify-content:space-between;">
-        <span id="bulk-gallery-foot-hint" style="font-size:12px;color:var(--muted-text);"></span>
-        <div style="display:flex;gap:8px;align-items:center;">
-          <button type="button" class="btn-secondary" id="btn-cancel-bulk-gallery">Batal</button>
-          <button type="button" class="btn-primary" id="btn-confirm-bulk-gallery" disabled>Gunakan Gambar</button>
+      <div class="modal-foot" style="justify-content:space-between;flex-wrap:wrap;gap:8px;">
+        <button type="button" class="btn-secondary" id="btn-past-sched-cancel">Batal</button>
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          <button type="button" class="btn-secondary" id="btn-past-sched-adjust-only">Sesuaikan Jadwal Saja</button>
+          <button type="button" class="btn-primary" id="btn-past-sched-start-now">Mulai dari Sekarang &amp; Jadwalkan</button>
         </div>
       </div>
     </div>
   </div>
 
-  <!-- Floating Bulk Row Action Dropdown Menu -->
-  <div class="action-dropdown-menu" id="bulk-row-action-menu" role="menu"></div>
+  <!-- Floating Row Action Dropdown Menu (Step 5) -->
+  <div id="bulk-row-action-menu" class="bulk-action-menu" role="menu" hidden></div>
 
   <script>
     window.__TEBAR_BULK_AI_CONFIG_URL__ = @json(route('api.bulk.ai-config'));
     window.__TEBAR_BULK_PARSE_EXCEL_URL__ = @json(route('api.bulk.parse-excel'));
     window.__TEBAR_BULK_UPLOAD_ASSETS_URL__ = @json(route('api.bulk.upload-assets'));
     window.__TEBAR_BULK_UPLOAD_MANUAL_URL__ = @json(route('api.bulk.upload-manual-images'));
-    window.__TEBAR_BULK_SELECT_GALLERY_URL__ = @json(route('api.bulk.select-gallery'));
-    window.__TEBAR_GALLERY_ITEMS_URL__ = @json(route('api.gallery.items'));
+    window.__TEBAR_BULK_USE_GALLERY_URL__ = @json(route('api.bulk.use-gallery-images'));
     window.__TEBAR_BULK_GENERATE_ITEM_URL__ = @json(route('api.bulk.generate-item'));
     window.__TEBAR_BULK_PUBLISH_ITEM_URL__ = @json(route('api.bulk.publish-item'));
     window.__TEBAR_POSTS_INDEX_URL__ = @json(route('posts.index'));
     window.__TEBAR_BULK_INITIAL_AI__ = @json($aiUiConfig);
     window.__TEBAR_DRAFTS_API__ = @json(route('api.drafts.index'));
     window.__TEBAR_INITIAL_DRAFT__ = @json($initialDraft ?? null);
-    window.__TEBAR_AUTO_DELETE_POLICY__ = @json($autoDeletePolicy ?? 'never');
   </script>
 @endsection

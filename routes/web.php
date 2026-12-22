@@ -1,144 +1,56 @@
 <?php
 
 use App\Http\Controllers\AccountController;
-use App\Http\Controllers\AdminUserController;
-use App\Http\Controllers\AuthController;
 use App\Http\Controllers\BulkPostController;
 use App\Http\Controllers\DraftController;
 use App\Http\Controllers\GalleryController;
-use App\Http\Controllers\InboxController;
 use App\Http\Controllers\PostController;
 use App\Http\Controllers\SettingsController;
-use App\Http\Controllers\SsoController;
-use App\Http\Controllers\WhatsappController;
 use App\Http\Controllers\WorkspaceController;
 use Illuminate\Support\Facades\Route;
 
-// Damai Jaya ERP SSO Routes (accessible cleanly from ERP launcher & login page)
-Route::get('/auth/sso/redirect', [SsoController::class, 'redirect'])->name('sso.redirect');
-Route::get('/auth/sso', [SsoController::class, 'callback'])->name('sso.callback');
-Route::get('/auth/sso/callback', [SsoController::class, 'callback'])->name('sso.oidc.callback');
+Route::get('/', [AccountController::class, 'home'])->name('home');
+Route::get('/akun', [AccountController::class, 'index'])->name('akun.index');
+Route::get('/akun/export', [AccountController::class, 'exportCsv'])->name('akun.export');
+Route::get('/api/accounts', [AccountController::class, 'apiIndex'])->name('api.accounts');
+Route::post('/api/tebar-config', [AccountController::class, 'saveConfig'])->name('api.tebar-config');
 
-// Public Remote Device Connect Link (accessible on another HP/PC without login)
-Route::get('/connect/{token}', [WhatsappController::class, 'showPublicInvite'])->name('connect.invite.show');
-Route::post('/connect/{token}/start', [WhatsappController::class, 'startInviteConnect'])->name('connect.invite.start');
-Route::get('/connect/{token}/status', [WhatsappController::class, 'checkInviteStatus'])->name('connect.invite.status');
-Route::post('/connect/{token}/pair', [WhatsappController::class, 'requestInvitePairingCode'])->name('connect.invite.pair');
+Route::get('/posts', [PostController::class, 'index'])->name('posts.index');
+Route::get('/posts/create', [PostController::class, 'create'])->name('posts.create');
+Route::get('/posts/bulk', [BulkPostController::class, 'index'])->name('posts.bulk');
+Route::get('/posts/export', [PostController::class, 'exportCsv'])->name('posts.export');
+Route::get('/api/posts', [PostController::class, 'apiIndex'])->name('api.posts');
+Route::post('/api/posts', [PostController::class, 'store'])->name('api.posts.store');
+Route::post('/api/bulk-posts/ai-config', [BulkPostController::class, 'saveAiConfig'])->name('api.bulk.ai-config');
+Route::post('/api/bulk-posts/parse-excel', [BulkPostController::class, 'parseExcel'])->name('api.bulk.parse-excel');
+Route::post('/api/bulk-posts/upload-assets', [BulkPostController::class, 'uploadAssets'])->name('api.bulk.upload-assets');
+Route::post('/api/bulk-posts/upload-manual-images', [BulkPostController::class, 'uploadManualImages'])->name('api.bulk.upload-manual-images');
+Route::post('/api/bulk-posts/use-gallery-images', [BulkPostController::class, 'useGalleryImages'])->name('api.bulk.use-gallery-images');
+Route::post('/api/bulk-posts/generate-item', [BulkPostController::class, 'generateItem'])->name('api.bulk.generate-item');
+Route::get('/api/bulk-posts/preview/{assetId}/{file}', [BulkPostController::class, 'previewImage'])->name('api.bulk.preview');
+Route::post('/api/bulk-posts/publish-item', [BulkPostController::class, 'publishItem'])->name('api.bulk.publish-item');
+Route::get('/api/accounts/{accountId}/pinterest-boards', [PostController::class, 'pinterestBoards'])->name('api.accounts.pinterest-boards');
+Route::post('/api/media/upload', [PostController::class, 'uploadMedia'])->name('api.media.upload');
+Route::post('/api/media/upload-from-gallery', [PostController::class, 'uploadFromGallery'])->name('api.media.upload-from-gallery');
+Route::patch('/api/posts/{id}', [PostController::class, 'update'])->name('api.posts.update');
+Route::post('/api/posts/duplicate', [PostController::class, 'duplicate'])->name('api.posts.duplicate');
 
-// Public GOWA Webhook Receiver
-Route::post('/webhooks/gowa', [InboxController::class, 'gowaWebhook'])->name('webhooks.gowa');
+Route::get('/api/drafts', [DraftController::class, 'index'])->name('api.drafts.index');
+Route::post('/api/drafts', [DraftController::class, 'store'])->name('api.drafts.store');
+Route::get('/api/drafts/{draft}', [DraftController::class, 'show'])->name('api.drafts.show');
+Route::delete('/api/drafts/{draft}', [DraftController::class, 'destroy'])->name('api.drafts.destroy');
 
-// Public Guest Auth Routes
-Route::middleware('guest')->group(function () {
-    Route::get('/login', [AuthController::class, 'showLogin'])->name('login');
-    Route::post('/login', [AuthController::class, 'login'])->name('login.attempt');
-    Route::get('/register', [AuthController::class, 'showRegister'])->name('register');
-    Route::post('/register', [AuthController::class, 'register'])->name('register.store');
-});
+Route::get('/workspace', [WorkspaceController::class, 'index'])->name('workspace.index');
+Route::post('/workspace', [WorkspaceController::class, 'store'])->name('workspace.store');
+Route::post('/workspace/switch', [WorkspaceController::class, 'switchWorkspace'])->name('workspace.switch');
+Route::patch('/workspace/{id}', [WorkspaceController::class, 'update'])->name('workspace.update');
+Route::delete('/workspace/{id}', [WorkspaceController::class, 'destroy'])->name('workspace.destroy');
+Route::post('/workspace/move-account/{accountId}', [WorkspaceController::class, 'moveAccount'])->name('workspace.move-account');
 
-Route::post('/logout', [AuthController::class, 'logout'])
-    ->middleware('auth')
-    ->name('logout');
+Route::get('/settings', [SettingsController::class, 'index'])->name('settings.index');
+Route::post('/settings', [SettingsController::class, 'update'])->name('settings.update');
 
-// Authenticated Application Routes
-Route::middleware(['auth', 'active.user'])->group(function () {
-    Route::get('/', [AccountController::class, 'home'])->name('home');
-    Route::get('/akun', [AccountController::class, 'index'])->name('akun.index');
-    Route::get('/akun/export', [AccountController::class, 'exportCsv'])->name('akun.export');
-    Route::get('/api/accounts', [AccountController::class, 'apiIndex'])->name('api.accounts');
-    Route::post('/api/tebar-config', [AccountController::class, 'saveConfig'])->name('api.tebar-config');
-
-    Route::post('/api/whatsapp/connect', [WhatsappController::class, 'startConnect'])->name('api.whatsapp.connect');
-    Route::get('/api/whatsapp/gowa-devices', [WhatsappController::class, 'listGowaDevices'])->name('api.whatsapp.gowa-devices');
-    Route::post('/api/whatsapp/attach-existing', [WhatsappController::class, 'attachExistingDevice'])->name('api.whatsapp.attach-existing');
-    Route::post('/api/whatsapp/{connection}/qr', [WhatsappController::class, 'refreshQr'])->name('api.whatsapp.qr');
-    Route::post('/api/whatsapp/{connection}/pair', [WhatsappController::class, 'requestPairingCode'])->name('api.whatsapp.pair');
-    Route::get('/api/whatsapp/{connection}/status', [WhatsappController::class, 'checkStatus'])->name('api.whatsapp.status');
-    Route::delete('/whatsapp/connections/{connection}', [WhatsappController::class, 'destroy'])->name('whatsapp.destroy');
-    Route::get('/api/whatsapp/newsletters/available', [WhatsappController::class, 'availableNewsletters'])->name('api.whatsapp.newsletters.available');
-    Route::post('/api/whatsapp/newsletters', [WhatsappController::class, 'storeNewsletter'])->name('api.whatsapp.newsletters.store');
-    Route::delete('/api/whatsapp/newsletters/{newsletter}', [WhatsappController::class, 'destroyNewsletter'])->name('api.whatsapp.newsletters.destroy');
-    Route::post('/api/connect-invites', [WhatsappController::class, 'createInvite'])->name('api.connect-invites.store');
-
-    Route::get('/inbox', [InboxController::class, 'index'])->name('inbox.index');
-    Route::get('/api/inbox/conversations', [InboxController::class, 'conversations'])->name('api.inbox.conversations');
-    Route::get('/api/inbox/conversations/{conversation}', [InboxController::class, 'show'])->name('api.inbox.show');
-    Route::post('/api/inbox/conversations/{conversation}/reply', [InboxController::class, 'reply'])->name('api.inbox.reply');
-    Route::patch('/api/inbox/conversations/{conversation}/status', [InboxController::class, 'updateStatus'])->name('api.inbox.status');
-
-    Route::get('/posts', [PostController::class, 'index'])->name('posts.index');
-    Route::get('/posts/create', [PostController::class, 'create'])->name('posts.create');
-    Route::get('/posts/bulk', [BulkPostController::class, 'index'])->name('posts.bulk');
-    Route::get('/posts/export', [PostController::class, 'exportCsv'])->name('posts.export');
-    Route::get('/api/posts', [PostController::class, 'apiIndex'])->name('api.posts');
-    Route::post('/api/posts', [PostController::class, 'store'])->name('api.posts.store');
-    Route::post('/api/bulk-posts/ai-config', [BulkPostController::class, 'saveAiConfig'])->name('api.bulk.ai-config');
-    Route::post('/api/bulk-posts/parse-excel', [BulkPostController::class, 'parseExcel'])->name('api.bulk.parse-excel');
-    Route::post('/api/bulk-posts/upload-assets', [BulkPostController::class, 'uploadAssets'])->name('api.bulk.upload-assets');
-    Route::post('/api/bulk-posts/upload-manual-images', [BulkPostController::class, 'uploadManualImages'])->name('api.bulk.upload-manual-images');
-    Route::post('/api/bulk-posts/select-gallery', [BulkPostController::class, 'selectFromGallery'])->name('api.bulk.select-gallery');
-    Route::post('/api/bulk-posts/generate-item', [BulkPostController::class, 'generateItem'])->name('api.bulk.generate-item');
-    Route::get('/api/bulk-posts/preview/{assetId}/{file}', [BulkPostController::class, 'previewImage'])->name('api.bulk.preview');
-    Route::post('/api/bulk-posts/publish-item', [BulkPostController::class, 'publishItem'])->name('api.bulk.publish-item');
-    Route::get('/api/accounts/{accountId}/pinterest-boards', [PostController::class, 'pinterestBoards'])->name('api.accounts.pinterest-boards');
-    Route::post('/api/media/upload', [PostController::class, 'uploadMedia'])->name('api.media.upload');
-    Route::patch('/api/posts/{id}', [PostController::class, 'update'])->name('api.posts.update');
-    Route::post('/api/posts/bulk-schedule', [PostController::class, 'bulkSchedule'])->name('api.posts.bulk-schedule');
-    Route::post('/api/posts/duplicate', [PostController::class, 'duplicate'])->name('api.posts.duplicate');
-
-    Route::get('/api/drafts', [DraftController::class, 'index'])->name('api.drafts.index');
-    Route::post('/api/drafts', [DraftController::class, 'store'])->name('api.drafts.store');
-    Route::get('/api/drafts/{draft}', [DraftController::class, 'show'])->name('api.drafts.show');
-    Route::delete('/api/drafts/{draft}', [DraftController::class, 'destroy'])->name('api.drafts.destroy');
-
-    Route::get('/workspace', [WorkspaceController::class, 'index'])->name('workspace.index');
-    Route::post('/workspace', [WorkspaceController::class, 'store'])->name('workspace.store');
-    Route::post('/workspace/sync', [WorkspaceController::class, 'sync'])->name('workspace.sync');
-    Route::post('/workspace/switch', [WorkspaceController::class, 'switchWorkspace'])->name('workspace.switch');
-    Route::patch('/workspace/{id}', [WorkspaceController::class, 'update'])->name('workspace.update');
-    Route::delete('/workspace/{id}', [WorkspaceController::class, 'destroy'])->name('workspace.destroy');
-    Route::get('/workspace/{id}/members', [WorkspaceController::class, 'members'])->name('workspace.members');
-    Route::post('/workspace/{id}/members', [WorkspaceController::class, 'addMember'])->name('workspace.members.add');
-    Route::delete('/workspace/{id}/members/{user}', [WorkspaceController::class, 'removeMember'])->name('workspace.members.remove');
-    Route::post('/workspace/move-account/{accountId}', [WorkspaceController::class, 'moveAccount'])->name('workspace.move-account');
-
-    Route::get('/settings', [SettingsController::class, 'index'])->name('settings.index');
-    Route::post('/settings', [SettingsController::class, 'update'])->name('settings.update');
-    Route::post('/settings/ai-models', [SettingsController::class, 'fetchAiModels'])->name('settings.ai.models');
-    Route::post('/settings/ai-custom-provider', [SettingsController::class, 'storeCustomProvider'])->name('settings.ai.custom.store');
-    Route::delete('/settings/ai-custom-provider/{id}', [SettingsController::class, 'destroyCustomProvider'])->name('settings.ai.custom.destroy');
-    Route::post('/settings/ai-test-text', [SettingsController::class, 'testAiText'])->name('settings.ai.test-text');
-    Route::post('/settings/ai-test-image', [SettingsController::class, 'testAiImage'])->name('settings.ai.test-image');
-    Route::post('/settings/telegram-test', [SettingsController::class, 'testTelegramStorage'])->name('settings.telegram.test');
-    Route::post('/settings/telegram-sync', [SettingsController::class, 'syncTelegramStorage'])->name('settings.telegram.sync');
-    Route::post('/settings/media-prune', [SettingsController::class, 'pruneExpiredMedia'])->name('settings.media.prune');
-
-    Route::get('/gallery', [GalleryController::class, 'index'])->name('gallery.index');
-    Route::get('/api/gallery/items', [GalleryController::class, 'items'])->name('api.gallery.items');
-    Route::post('/gallery/upload', [GalleryController::class, 'upload'])->name('gallery.upload');
-    Route::get('/api/gallery/{mediaAsset}/preview', [GalleryController::class, 'preview'])->name('gallery.preview');
-    Route::delete('/gallery/{mediaAsset}', [GalleryController::class, 'destroy'])->name('gallery.destroy');
-
-    // Dedicated Admin Panel (/admin/...)
-    Route::middleware('admin')->prefix('admin')->name('admin.')->group(function () {
-        Route::get('/', fn () => redirect()->route('admin.users.index'))->name('index');
-        Route::get('/users', [AdminUserController::class, 'index'])->name('users.index');
-        Route::post('/users', [AdminUserController::class, 'store'])->name('users.store');
-        Route::match(['get', 'post'], '/users/erp', [AdminUserController::class, 'fetchErpUsers'])->name('users.erp');
-        Route::post('/users/import-erp', [AdminUserController::class, 'importFromErp'])->name('users.import-erp');
-        Route::post('/users/merge', [AdminUserController::class, 'merge'])->name('users.merge');
-        Route::patch('/users/{user}', [AdminUserController::class, 'update'])->name('users.update');
-        Route::delete('/users/{user}', [AdminUserController::class, 'destroy'])->name('users.destroy');
-
-        Route::get('/sso', [SettingsController::class, 'adminSsoIndex'])->name('sso.index');
-        Route::post('/sso', [SettingsController::class, 'adminSsoUpdate'])->name('sso.update');
-        Route::post('/sso/test', [SettingsController::class, 'testSsoConnection'])->name('sso.test');
-
-        Route::get('/whatsapp', [SettingsController::class, 'adminWhatsappIndex'])->name('whatsapp.index');
-        Route::post('/whatsapp', [SettingsController::class, 'adminWhatsappUpdate'])->name('whatsapp.update');
-        Route::post('/whatsapp/test', [SettingsController::class, 'testWhatsappServer'])->name('whatsapp.test');
-    });
-
-    // Legacy /users path redirect (admin only)
-    Route::middleware('admin')->get('/users', fn () => redirect()->route('admin.users.index'))->name('users.index');
-});
+Route::get('/gallery', [GalleryController::class, 'index'])->name('gallery.index');
+Route::get('/api/gallery', [GalleryController::class, 'apiIndex'])->name('api.gallery.index');
+Route::get('/api/gallery/{mediaAsset}/preview', [GalleryController::class, 'preview'])->name('gallery.preview');
+Route::delete('/gallery/{mediaAsset}', [GalleryController::class, 'destroy'])->name('gallery.destroy');
