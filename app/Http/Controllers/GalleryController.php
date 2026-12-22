@@ -14,12 +14,14 @@ use Illuminate\View\View;
 
 class GalleryController extends Controller
 {
+    private const DEFAULT_PER_PAGE = 24;
+
     public function __construct(
         private readonly TebarAccountService $accountService,
     ) {}
 
     /**
-     * Render /gallery showing all uploaded/generated images and where each image was used.
+     * Render /gallery showing initial paginated uploaded/generated images and where each image was used.
      */
     public function index(Request $request): View
     {
@@ -34,30 +36,41 @@ class GalleryController extends Controller
         $search = trim((string) $request->query('q', ''));
         $source = trim((string) $request->query('source', 'all'));
         $usageFilter = trim((string) $request->query('usage', 'all'));
+        $perPage = max(1, min(100, (int) $request->query('per_page', self::DEFAULT_PER_PAGE)));
 
         $result = $this->queryFilteredAssets($search, $source, $usageFilter, [], false);
+        $filteredTotal = $result['assets']->count();
+        $firstPageAssets = $result['assets']->slice(0, $perPage)->values();
 
         return view('gallery', [
             'payload' => $payload,
             'activeNav' => 'gallery',
-            'assets' => $result['assets'],
+            'assets' => $firstPageAssets,
             'filters' => [
                 'q' => $search,
                 'source' => $source,
                 'usage' => $usageFilter,
             ],
             'stats' => $result['stats'],
+            'pagination' => [
+                'page' => 1,
+                'per_page' => $perPage,
+                'filtered_total' => $filteredTotal,
+                'has_more' => $filteredTotal > $firstPageAssets->count(),
+                'next_page' => $filteredTotal > $firstPageAssets->count() ? 2 : null,
+            ],
         ]);
     }
 
     /**
-     * JSON API for the Gallery Picker modal (with search, source, and used/unused filter).
+     * JSON API for Gallery infinite scroll & Gallery Picker modal (with search, source, and used/unused filter).
      */
     public function apiIndex(Request $request): JsonResponse
     {
         $search = trim((string) $request->query('q', ''));
         $source = trim((string) $request->query('source', 'all'));
         $usageFilter = trim((string) $request->query('usage', 'all'));
+        $requireExistingFile = $request->has('require_file') ? $request->boolean('require_file') : true;
 
         $rawInUse = (string) $request->query('in_use_ids', '');
         $inUseIds = array_values(array_unique(array_filter(
@@ -65,8 +78,46 @@ class GalleryController extends Controller
             fn (int $id) => $id > 0
         )));
 
-        $result = $this->queryFilteredAssets($search, $source, $usageFilter, $inUseIds, true);
+        $result = $this->queryFilteredAssets($search, $source, $usageFilter, $inUseIds, $requireExistingFile);
+        $filtered = $result['assets'];
+        $filteredTotal = $filtered->count();
 
+        $isPaginated = $request->has('page') || $request->has('per_page');
+        $page = max(1, (int) $request->query('page', 1));
+        $perPage = max(1, min(100, (int) $request->query('per_page', self::DEFAULT_PER_PAGE)));
+
+        if ($isPaginated) {
+            $slice = $filtered->slice(($page - 1) * $perPage, $perPage)->values();
+            $hasMore = ($page * $perPage) < $filteredTotal;
+        } else {
+            $slice = $filtered;
+            $hasMore = false;
+        }
+
+        $items = $slice->map(fn (MediaAsset $asset) => $this->serializeAsset($asset, $inUseIds))->values();
+
+        return response()->json([
+            'ok' => true,
+            'stats' => $result['stats'],
+            'items' => $items,
+            'pagination' => [
+                'page' => $page,
+                'per_page' => $isPaginated ? $perPage : $filteredTotal,
+                'filtered_total' => $filteredTotal,
+                'has_more' => $hasMore,
+                'next_page' => $hasMore ? $page + 1 : null,
+            ],
+        ]);
+    }
+
+    /**
+     * Normalize a MediaAsset record into a consistent JSON payload for infinite scroll and gallery picker.
+     *
+     * @param  array<int, int>  $inUseIds
+     * @return array<string, mixed>
+     */
+    private function serializeAsset(MediaAsset $asset, array $inUseIds): array
+    {
         $sourceLabels = [
             'ai_generated' => 'AI Generated',
             'manual_bulk' => 'Upload Bulk',
@@ -75,47 +126,44 @@ class GalleryController extends Controller
             'composer_upload' => 'Upload Post',
         ];
 
-        $items = $result['assets']->map(function (MediaAsset $asset) use ($inUseIds, $sourceLabels): array {
-            $usages = is_array($asset->usages) ? $asset->usages : [];
-            $dbUsedCount = count($usages);
-            $inCurrentBatch = in_array($asset->id, $inUseIds, true);
-            $isUsed = $dbUsedCount > 0 || $inCurrentBatch;
-            $latestUsage = $dbUsedCount > 0 ? $usages[$dbUsedCount - 1] : null;
-            $usageSummary = null;
-            if ($latestUsage) {
-                $plat = $latestUsage['platform_label'] ?? ucfirst((string) ($latestUsage['platform'] ?? 'Platform'));
-                $acc = $latestUsage['account_name'] ?? ($latestUsage['account_id'] ?? '');
-                $usageSummary = trim($plat.($acc !== '' ? ' · '.$acc : ''));
-            } elseif ($inCurrentBatch) {
-                $usageSummary = 'Sedang dipakai di antrean Bulk Post';
-            }
+        $usages = is_array($asset->usages) ? array_values($asset->usages) : [];
+        $dbUsedCount = count($usages);
+        $inCurrentBatch = in_array($asset->id, $inUseIds, true);
+        $isUsed = $dbUsedCount > 0 || $inCurrentBatch;
+        $latestUsage = $dbUsedCount > 0 ? $usages[$dbUsedCount - 1] : null;
+        $usageSummary = null;
+        if ($latestUsage) {
+            $plat = $latestUsage['platform_label'] ?? ucfirst((string) ($latestUsage['platform'] ?? 'Platform'));
+            $acc = $latestUsage['account_name'] ?? ($latestUsage['account_id'] ?? '');
+            $usageSummary = trim($plat.($acc !== '' ? ' · '.$acc : ''));
+        } elseif ($inCurrentBatch) {
+            $usageSummary = 'Sedang dipakai di antrean Bulk Post';
+        }
 
-            return [
-                'id' => $asset->id,
-                'asset_id' => $asset->asset_id,
-                'stored_file' => $asset->stored_file,
-                'original_name' => $asset->original_name,
-                'renamed_name' => $asset->renamed_name,
-                'display_name' => $asset->renamed_name ?: ($asset->original_name ?: $asset->stored_file),
-                'source_type' => $asset->source_type,
-                'source_label' => $sourceLabels[$asset->source_type] ?? ucfirst((string) $asset->source_type),
-                'file_size' => (int) ($asset->file_size ?: 0),
-                'width' => $asset->width,
-                'height' => $asset->height,
-                'usage_count' => $dbUsedCount,
-                'in_current_batch' => $inCurrentBatch,
-                'is_used' => $isUsed,
-                'usage_summary' => $usageSummary,
-                'preview_url' => route('gallery.preview', $asset),
-                'created_at' => optional($asset->created_at)->format('d M H:i'),
-            ];
-        })->values();
+        $displayName = $asset->renamed_name ?: ($asset->original_name ?: $asset->stored_file);
 
-        return response()->json([
-            'ok' => true,
-            'stats' => $result['stats'],
-            'items' => $items,
-        ]);
+        return [
+            'id' => $asset->id,
+            'asset_id' => $asset->asset_id,
+            'stored_file' => $asset->stored_file,
+            'original_name' => $asset->original_name,
+            'renamed_name' => $asset->renamed_name,
+            'display_name' => $displayName,
+            'source_type' => $asset->source_type,
+            'source_label' => $sourceLabels[$asset->source_type] ?? ucfirst((string) $asset->source_type),
+            'file_size' => (int) ($asset->file_size ?: 0),
+            'size_kb' => max(1, (int) round(($asset->file_size ?: 0) / 1024)),
+            'width' => $asset->width,
+            'height' => $asset->height,
+            'usage_count' => $dbUsedCount,
+            'usages' => $usages,
+            'in_current_batch' => $inCurrentBatch,
+            'is_used' => $isUsed,
+            'usage_summary' => $usageSummary,
+            'preview_url' => route('gallery.preview', $asset),
+            'delete_url' => route('gallery.destroy', $asset),
+            'created_at' => optional($asset->created_at)->format('d M H:i'),
+        ];
     }
 
     /**
@@ -207,13 +255,70 @@ class GalleryController extends Controller
     /**
      * Delete a gallery asset record and its local stored file.
      */
-    public function destroy(MediaAsset $mediaAsset): RedirectResponse
+    public function destroy(Request $request, MediaAsset $mediaAsset): RedirectResponse|JsonResponse
     {
-        if (Storage::disk('local')->exists($mediaAsset->disk_path)) {
+        $deletedId = $mediaAsset->id;
+        $this->deleteAssetFileAndRecord($mediaAsset);
+
+        if ($request->expectsJson()) {
+            $fresh = $this->queryFilteredAssets('', 'all', 'all', [], false);
+
+            return response()->json([
+                'ok' => true,
+                'deleted_ids' => [$deletedId],
+                'deleted_count' => 1,
+                'stats' => $fresh['stats'],
+                'message' => 'Gambar berhasil dihapus dari galeri.',
+            ]);
+        }
+
+        return redirect()->route('gallery.index')->with('status', 'Gambar berhasil dihapus dari galeri.');
+    }
+
+    /**
+     * Delete multiple selected gallery asset records and their local stored files in one request.
+     */
+    public function bulkDestroy(Request $request): RedirectResponse|JsonResponse
+    {
+        $validated = $request->validate([
+            'ids' => ['required', 'array', 'min:1'],
+            'ids.*' => ['integer', 'min:1'],
+        ]);
+
+        $ids = array_values(array_unique(array_map('intval', $validated['ids'])));
+        $assets = MediaAsset::query()->whereIn('id', $ids)->get();
+        $deletedIds = [];
+
+        foreach ($assets as $asset) {
+            $deletedIds[] = $asset->id;
+            $this->deleteAssetFileAndRecord($asset);
+        }
+
+        $deletedCount = count($deletedIds);
+        $message = $deletedCount > 0
+            ? "{$deletedCount} gambar berhasil dihapus dari galeri."
+            : 'Tidak ada gambar yang dihapus.';
+
+        if ($request->expectsJson()) {
+            $fresh = $this->queryFilteredAssets('', 'all', 'all', [], false);
+
+            return response()->json([
+                'ok' => true,
+                'deleted_ids' => $deletedIds,
+                'deleted_count' => $deletedCount,
+                'stats' => $fresh['stats'],
+                'message' => $message,
+            ]);
+        }
+
+        return redirect()->route('gallery.index')->with('status', $message);
+    }
+
+    private function deleteAssetFileAndRecord(MediaAsset $mediaAsset): void
+    {
+        if (is_string($mediaAsset->disk_path) && $mediaAsset->disk_path !== '' && Storage::disk('local')->exists($mediaAsset->disk_path)) {
             Storage::disk('local')->delete($mediaAsset->disk_path);
         }
         $mediaAsset->delete();
-
-        return redirect()->route('gallery.index')->with('status', 'Gambar berhasil dihapus dari galeri.');
     }
 }

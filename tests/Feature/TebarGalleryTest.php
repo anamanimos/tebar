@@ -217,4 +217,62 @@ class TebarGalleryTest extends TestCase
             ->assertJsonPath('items.0.media_asset_id', $ids[0])
             ->assertJsonPath('items.1.media_asset_id', $ids[1]);
     }
+
+    public function test_gallery_infinite_scroll_list_view_toggle_and_bulk_delete_work(): void
+    {
+        config(['services.tebar.api_key' => null]);
+
+        $createdIds = [];
+        for ($i = 1; $i <= 30; $i++) {
+            $path = "gallery-test/item-{$i}.png";
+            Storage::disk('local')->put($path, 'png-bytes-'.$i);
+            $asset = MediaAsset::query()->create([
+                'asset_id' => 'bulk-uuid-'.$i,
+                'stored_file' => "item-{$i}.png",
+                'disk_path' => $path,
+                'original_name' => "produk-{$i}.png",
+                'mime_type' => 'image/png',
+                'file_size' => 1024 * $i,
+                'source_type' => 'manual_bulk',
+                'usages' => [],
+            ]);
+            $createdIds[] = $asset->id;
+        }
+
+        // Page 1 renders first 24 newest items (item-30 down to item-7), plus view switcher & bulk controls
+        $this->get('/gallery')
+            ->assertOk()
+            ->assertSee('data-gallery-view="grid"', false)
+            ->assertSee('data-gallery-view="list"', false)
+            ->assertSee('id="btn-gallery-bulk-delete"', false)
+            ->assertSee('id="gallery-scroll-sentinel"', false)
+            ->assertSee('produk-30.png')
+            ->assertSee('produk-7.png')
+            ->assertDontSee('produk-1.png');
+
+        // Page 2 via /api/gallery returns the remaining 6 items (item-6 down to item-1)
+        $this->getJson('/api/gallery?page=2&per_page=24&require_file=0')
+            ->assertOk()
+            ->assertJsonPath('ok', true)
+            ->assertJsonCount(6, 'items')
+            ->assertJsonPath('items.0.display_name', 'produk-6.png')
+            ->assertJsonPath('items.5.display_name', 'produk-1.png')
+            ->assertJsonPath('pagination.has_more', false)
+            ->assertJsonPath('pagination.filtered_total', 30);
+
+        // Bulk delete 3 selected items removes both DB records and local files
+        $deleteTargetIds = array_slice($createdIds, 0, 3);
+        $this->deleteJson(route('gallery.bulk-destroy'), [
+            'ids' => $deleteTargetIds,
+        ])->assertOk()
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('deleted_count', 3)
+            ->assertJsonPath('stats.total', 27);
+
+        foreach ($deleteTargetIds as $idx => $id) {
+            $this->assertDatabaseMissing('media_assets', ['id' => $id]);
+            $itemNum = $idx + 1;
+            $this->assertFalse(Storage::disk('local')->exists("gallery-test/item-{$itemNum}.png"));
+        }
+    }
 }

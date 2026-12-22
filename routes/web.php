@@ -64,6 +64,7 @@ Route::post('/settings/telegram-test', [SettingsController::class, 'testTelegram
 Route::get('/gallery', [GalleryController::class, 'index'])->name('gallery.index');
 Route::get('/api/gallery', [GalleryController::class, 'apiIndex'])->name('api.gallery.index');
 Route::get('/api/gallery/{mediaAsset}/preview', [GalleryController::class, 'preview'])->name('gallery.preview');
+Route::delete('/gallery/bulk', [GalleryController::class, 'bulkDestroy'])->name('gallery.bulk-destroy');
 Route::delete('/gallery/{mediaAsset}', [GalleryController::class, 'destroy'])->name('gallery.destroy');
 
 // Public Remote Device Connect Link & GOWA Webhook
