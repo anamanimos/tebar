@@ -219,7 +219,12 @@
         <span class="font-mono" id="posts-updated-label" style="color:var(--subtle-text);">Diperbarui {{ $payload['fetched_at'] }}</span>
       </div>
 
-      <div id="posts-pagination-controls" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;" @if($total === 0 && empty($payload['next_cursor'])) hidden @endif>
+      @php
+        $currentPage = (int) ($payload['page'] ?? 1);
+        $knownPages = max(1, (int) ($payload['known_pages'] ?? 1));
+        $hasMorePages = ! empty($payload['has_more_pages']);
+      @endphp
+      <div id="posts-pagination-controls" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;" @if($total === 0 && $knownPages <= 1 && !$hasMorePages) hidden @endif>
         <label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--muted-text);">
           <span>Per halaman</span>
           <select id="posts-per-page" class="field-control" style="width:74px;height:30px;padding:0 8px;font-size:12px;">
@@ -229,10 +234,13 @@
           </select>
         </label>
 
-        <div style="display:inline-flex;align-items:center;gap:6px;">
-          <button type="button" id="btn-posts-prev" class="btn-secondary" style="height:30px;padding:0 10px;font-size:12px;" @if(empty($payload['cursor'])) disabled @endif>&larr; Sebelumnya</button>
-          <span class="badge-type" id="posts-page-label" style="font-size:11.5px;">Halaman 1</span>
-          <button type="button" id="btn-posts-next" class="btn-secondary" style="height:30px;padding:0 10px;font-size:12px;" @if(empty($payload['next_cursor'])) disabled @endif>Berikutnya &rarr;</button>
+        <div class="posts-page-numbers" id="posts-page-numbers" role="navigation" aria-label="Halaman post">
+          @for ($p = 1; $p <= min($knownPages, 5); $p++)
+            <button type="button" class="posts-page-btn {{ $p === $currentPage ? 'is-active' : '' }}" data-posts-page="{{ $p }}">{{ $p }}</button>
+          @endfor
+          @if ($knownPages > 5 || $hasMorePages)
+            <button type="button" class="posts-page-btn" data-posts-page="{{ min($knownPages, 5) + 1 }}" title="Halaman berikutnya">...</button>
+          @endif
         </div>
       </div>
     </div>

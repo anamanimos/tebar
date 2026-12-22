@@ -939,39 +939,76 @@
     window.addEventListener("resize", closeActionDropdown);
     document.querySelector(".app-main")?.addEventListener("scroll", closeActionDropdown, { passive: true });
 
-    const cursorHistory = [payload.cursor || null];
-    let pageIndex = 0;
+    let currentPage = Number(payload.page || 1);
     let currentLimit = Number(payload.limit || 50);
     let isLoadingPage = false;
 
+    function buildPageItems(page, knownPages, hasMore) {
+      const items = [];
+      const total = Math.max(1, knownPages);
+      const addPage = (n) => {
+        if (!items.some((x) => x.type === "page" && x.page === n)) {
+          items.push({ type: "page", page: n });
+        }
+      };
+
+      addPage(1);
+      const winStart = Math.max(2, page - 2);
+      const winEnd = Math.min(total, Math.max(5, page + 2));
+
+      if (winStart > 2) {
+        items.push({ type: "gap", page: Math.max(2, winStart - 1) });
+      }
+      for (let p = winStart; p <= winEnd; p++) {
+        addPage(p);
+      }
+      if (winEnd < total) {
+        if (winEnd + 1 < total) {
+          items.push({ type: "gap", page: winEnd + 1 });
+        }
+        addPage(total);
+      }
+      if (hasMore) {
+        items.push({ type: "more", page: total + 1 });
+      }
+      return items;
+    }
+
     function renderPostsPagination() {
       const bar = document.getElementById("posts-pagination-controls");
-      const prevBtn = document.getElementById("btn-posts-prev");
-      const nextBtn = document.getElementById("btn-posts-next");
-      const pageLabel = document.getElementById("posts-page-label");
+      const numbersEl = document.getElementById("posts-page-numbers");
       const perPageSelect = document.getElementById("posts-per-page");
+      const knownPages = Math.max(currentPage, Number(payload.known_pages || 1));
+      const hasMore = Boolean(payload.has_more_pages);
 
-      if (bar) bar.hidden = posts.length === 0 && !payload.next_cursor && pageIndex === 0;
-      if (prevBtn) prevBtn.disabled = isLoadingPage || pageIndex <= 0;
-      if (nextBtn) nextBtn.disabled = isLoadingPage || !payload.next_cursor;
-      if (pageLabel) {
-        pageLabel.textContent = `Halaman ${pageIndex + 1}` + (payload.next_cursor ? "+" : "");
-      }
+      if (bar) bar.hidden = posts.length === 0 && knownPages <= 1 && !hasMore;
       if (perPageSelect && Number(perPageSelect.value) !== currentLimit) {
         perPageSelect.value = String(currentLimit);
       }
+
+      if (!numbersEl) return;
+      const items = buildPageItems(currentPage, knownPages, hasMore);
+      numbersEl.innerHTML = items.map((it) => {
+        if (it.type === "page") {
+          const activeClass = it.page === currentPage ? " is-active" : "";
+          const disabledAttr = isLoadingPage && it.page !== currentPage ? " disabled" : "";
+          return `<button type="button" class="posts-page-btn${activeClass}" data-posts-page="${it.page}"${disabledAttr}>${it.page}</button>`;
+        }
+        const disabledAttr = isLoadingPage ? " disabled" : "";
+        return `<button type="button" class="posts-page-btn" data-posts-page="${it.page}" title="Halaman ${it.page}"${disabledAttr}>...</button>`;
+      }).join("");
     }
 
-    async function loadPostsPage(targetCursor, nextIndex, options = {}) {
+    async function loadPostsPage(targetPage, options = {}) {
       if (isLoadingPage) return;
       isLoadingPage = true;
       renderPostsPagination();
 
       const apiUrl = window.__TEBAR_POSTS_API__ || "/api/posts";
       const params = new URLSearchParams({
+        page: String(Math.max(1, targetPage)),
         limit: String(currentLimit),
       });
-      if (targetCursor) params.set("cursor", targetCursor);
       if (options.refresh) params.set("refresh", "1");
 
       try {
@@ -979,18 +1016,15 @@
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         payload = await res.json();
         posts = Array.isArray(payload.posts) ? payload.posts : [];
-        pageIndex = nextIndex;
-        if (options.pushCursor) {
-          cursorHistory[pageIndex] = targetCursor || null;
-          cursorHistory.length = pageIndex + 1;
-        } else if (options.resetHistory) {
-          cursorHistory.length = 0;
-          cursorHistory.push(null);
-          pageIndex = 0;
-        }
+        currentPage = Number(payload.page || targetPage || 1);
 
         updatePostsCounts();
         renderPostsTable();
+        const summaryEl = document.getElementById("posts-summary");
+        if (summaryEl) {
+          const moreNote = payload.has_more_pages ? " · Masih ada halaman berikutnya" : "";
+          summaryEl.textContent = `Menampilkan ${getFilteredSortedPosts().length} post (Halaman ${currentPage})${moreNote} · Sumber: ${payload.endpoint || "https://api.tebar.app/v1/posts"}`;
+        }
         const updatedEl = document.getElementById("posts-updated-label");
         if (updatedEl && payload.fetched_at) updatedEl.textContent = `Diperbarui ${payload.fetched_at}`;
         if (payload.error) showToast(`Gagal memuat API (${payload.error.code}): ${payload.error.message}`);
@@ -1007,28 +1041,26 @@
       }
     }
 
-    document.getElementById("btn-posts-next")?.addEventListener("click", () => {
-      if (!payload.next_cursor) return;
-      loadPostsPage(payload.next_cursor, pageIndex + 1, { pushCursor: true });
-    });
-
-    document.getElementById("btn-posts-prev")?.addEventListener("click", () => {
-      if (pageIndex <= 0) return;
-      const prevIdx = pageIndex - 1;
-      loadPostsPage(cursorHistory[prevIdx] || null, prevIdx, {});
+    document.getElementById("posts-page-numbers")?.addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-posts-page]");
+      if (!btn) return;
+      const target = Number(btn.getAttribute("data-posts-page") || 1);
+      if (target >= 1 && target !== currentPage) {
+        loadPostsPage(target, {});
+      }
     });
 
     document.getElementById("posts-per-page")?.addEventListener("change", (e) => {
       const val = Number(e.target.value || 50);
       currentLimit = [25, 50, 100].includes(val) ? val : 50;
-      loadPostsPage(null, 0, { resetHistory: true });
+      loadPostsPage(1, {});
     });
 
     renderPostsPagination();
 
     const reload = async () => {
       showToast("Memuat ulang daftar post dari /v1/posts...");
-      await loadPostsPage(cursorHistory[pageIndex] || null, pageIndex, { refresh: true, announce: true });
+      await loadPostsPage(currentPage, { refresh: true, announce: true });
     };
 
     const syncDesktop = document.getElementById("btn-sync-posts");

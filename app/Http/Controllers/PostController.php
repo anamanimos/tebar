@@ -358,13 +358,15 @@ class PostController extends Controller
         [$sessionKey, $sessionProfile] = $this->sessionCredentials($request);
         $limit = max(10, min(100, (int) $request->query('limit', 50)));
         $cursor = trim((string) $request->query('cursor', ''));
+        $page = max(1, (int) $request->query('page', 1));
 
         return $this->postService->listPosts(
             $sessionKey,
             $sessionProfile,
             $forceRefresh,
             $limit,
-            $cursor !== '' ? $cursor : null
+            $cursor !== '' ? $cursor : null,
+            $page
         );
     }
 

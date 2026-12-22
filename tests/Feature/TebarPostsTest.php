@@ -352,18 +352,23 @@ class TebarPostsTest extends TestCase
         $this->get('/posts?limit=25')
             ->assertOk()
             ->assertSee('Postingan halaman pertama')
-            ->assertSee('id="btn-posts-prev"', false)
-            ->assertSee('id="btn-posts-next"', false)
+            ->assertSee('data-posts-page="1"', false)
+            ->assertSee('data-posts-page="2"', false)
+            ->assertDontSee('btn-posts-prev')
+            ->assertDontSee('btn-posts-next')
             ->assertSee('id="posts-per-page"', false);
 
         $this->getJson('/api/posts?limit=25')
             ->assertOk()
             ->assertJsonPath('limit', 25)
+            ->assertJsonPath('page', 1)
+            ->assertJsonPath('known_pages', 2)
             ->assertJsonPath('next_cursor', 'cur_page_2')
             ->assertJsonPath('posts.0.content', 'Postingan halaman pertama');
 
-        $this->getJson('/api/posts?limit=25&cursor=cur_page_2')
+        $this->getJson('/api/posts?limit=25&page=2')
             ->assertOk()
+            ->assertJsonPath('page', 2)
             ->assertJsonPath('cursor', 'cur_page_2')
             ->assertJsonPath('next_cursor', null)
             ->assertJsonPath('posts.0.content', 'Postingan halaman kedua');

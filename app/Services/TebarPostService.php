@@ -29,9 +29,10 @@ class TebarPostService
      *   profile_id: string|null
      * }
      */
-    public function listPosts(?string $overrideKey = null, ?string $overrideProfile = null, bool $forceRefresh = false, int $limit = 50, ?string $cursor = null): array
+    public function listPosts(?string $overrideKey = null, ?string $overrideProfile = null, bool $forceRefresh = false, int $limit = 50, ?string $cursor = null, int $page = 1): array
     {
         $limit = max(1, min(100, $limit));
+        $targetPage = max(1, $page);
         $cleanCursor = $cursor !== null && trim($cursor) !== '' ? trim($cursor) : null;
         $endpoint = $this->client->baseUrl().'/posts';
         $creds = $this->client->resolveEffectiveCredentials($overrideKey, $overrideProfile, $forceRefresh);
@@ -45,7 +46,10 @@ class TebarPostService
                 return [
                     'posts' => [],
                     'accounts' => [],
-                    'cursor' => $cleanCursor,
+                    'page' => 1,
+                    'known_pages' => 1,
+                    'has_more_pages' => false,
+                    'cursor' => null,
                     'next_cursor' => null,
                     'limit' => $limit,
                     'source' => 'unconfigured',
@@ -62,7 +66,10 @@ class TebarPostService
             return [
                 'posts' => [],
                 'accounts' => [],
-                'cursor' => $cleanCursor,
+                'page' => 1,
+                'known_pages' => 1,
+                'has_more_pages' => false,
+                'cursor' => null,
                 'next_cursor' => null,
                 'limit' => $limit,
                 'source' => 'unconfigured',
@@ -74,35 +81,114 @@ class TebarPostService
             ];
         }
 
-        $cacheKey = 'tebar_posts_'.sha1($endpoint.'|'.$apiKey.'|'.$profileId.'|'.$limit.'|'.($cleanCursor ?? ''));
+        $streamKey = sha1($endpoint.'|'.$apiKey.'|'.$profileId.'|'.$limit);
+        $mapCacheKey = 'tebar_posts_map_'.$streamKey;
         if ($forceRefresh) {
-            Cache::forget($cacheKey);
+            Cache::forget($mapCacheKey);
         }
 
-        $query = [
-            'limit' => $limit,
-            'sort' => 'newest',
-        ];
+        $state = Cache::get($mapCacheKey, ['cursors' => [1 => null], 'has_more' => true]);
+        if (! is_array($state) || ! is_array($state['cursors'] ?? null)) {
+            $state = ['cursors' => [1 => null], 'has_more' => true];
+        }
+
         if ($cleanCursor !== null) {
-            $query['cursor'] = $cleanCursor;
+            $matchedPage = array_search($cleanCursor, $state['cursors'], true);
+            if ($matchedPage !== false) {
+                $targetPage = (int) $matchedPage;
+            } else {
+                $state['cursors'][$targetPage] = $cleanCursor;
+            }
         }
 
-        $result = Cache::remember($cacheKey, now()->addSeconds(20), function () use ($apiKey, $profileId, $query) {
-            return $this->client->request('GET', '/posts', $apiKey, $profileId, $query);
-        });
+        // Discover cursors up to targetPage + lookahead window (max 5 total pages initially, +3 ahead as user advances)
+        $lookaheadEnd = max(5, $targetPage + 3);
+        $cursorErr = null;
+        $targetResult = null;
 
-        if (! $result['ok']) {
-            Cache::forget($cacheKey);
+        for ($p = 1; $p <= $lookaheadEnd; $p++) {
+            if (! array_key_exists($p, $state['cursors'])) {
+                break;
+            }
+            $cur = $state['cursors'][$p];
+            $pageCacheKey = 'tebar_posts_page_'.$streamKey.'_'.md5((string) ($cur ?? ''));
+            if ($forceRefresh && $p === $targetPage) {
+                Cache::forget($pageCacheKey);
+            }
 
+            $pageRes = Cache::remember($pageCacheKey, now()->addSeconds(45), function () use ($apiKey, $profileId, $limit, $cur) {
+                $query = ['limit' => $limit, 'sort' => 'newest'];
+                if ($cur !== null && $cur !== '') {
+                    $query['cursor'] = $cur;
+                }
+
+                return $this->client->request('GET', '/posts', $apiKey, $profileId, $query);
+            });
+
+            if (! $pageRes['ok']) {
+                Cache::forget($pageCacheKey);
+                if ($p === $targetPage) {
+                    $cursorErr = $pageRes['error'];
+                }
+                break;
+            }
+
+            if ($p === $targetPage) {
+                $targetResult = $pageRes;
+            }
+
+            $next = $pageRes['body']['next_cursor'] ?? null;
+            if (is_string($next) && $next !== '' && ! in_array($next, $state['cursors'], true)) {
+                $state['cursors'][$p + 1] = $next;
+                $state['has_more'] = true;
+            } else {
+                $state['has_more'] = false;
+                break;
+            }
+        }
+
+        // Fallback if explicit cursor beyond lookahead was requested directly
+        if ($targetResult === null && $cursorErr === null && $cleanCursor !== null) {
+            $directCacheKey = 'tebar_posts_page_'.$streamKey.'_'.md5($cleanCursor);
+            if ($forceRefresh) {
+                Cache::forget($directCacheKey);
+            }
+            $targetResult = Cache::remember($directCacheKey, now()->addSeconds(45), function () use ($apiKey, $profileId, $limit, $cleanCursor) {
+                return $this->client->request('GET', '/posts', $apiKey, $profileId, [
+                    'limit' => $limit,
+                    'sort' => 'newest',
+                    'cursor' => $cleanCursor,
+                ]);
+            });
+            if (! $targetResult['ok']) {
+                Cache::forget($directCacheKey);
+                $cursorErr = $targetResult['error'];
+            }
+        }
+
+        // Clamp targetPage back to last available discovered page if requested page > available
+        if ($targetResult === null && $cursorErr === null) {
+            $lastPage = (int) max(array_keys($state['cursors']));
+            $targetPage = $lastPage;
+            $lastCur = $state['cursors'][$lastPage];
+            $targetResult = Cache::get('tebar_posts_page_'.$streamKey.'_'.md5((string) ($lastCur ?? '')));
+        }
+
+        Cache::put($mapCacheKey, $state, now()->addSeconds(45));
+
+        if ($cursorErr !== null || ! is_array($targetResult) || ! ($targetResult['ok'] ?? false)) {
             return [
                 'posts' => [],
                 'accounts' => [],
-                'cursor' => $cleanCursor,
+                'page' => $targetPage,
+                'known_pages' => count($state['cursors']),
+                'has_more_pages' => (bool) $state['has_more'],
+                'cursor' => $state['cursors'][$targetPage] ?? $cleanCursor,
                 'next_cursor' => null,
                 'limit' => $limit,
                 'source' => 'live_error',
                 'endpoint' => $endpoint,
-                'error' => $result['error'],
+                'error' => $cursorErr ?? ($targetResult['error'] ?? ['code' => 'unknown', 'message' => 'Gagal memuat post.']),
                 'fetched_at' => $fetchedAt,
                 'has_api_key' => true,
                 'profile_id' => $profileId !== '' ? $profileId : null,
@@ -118,13 +204,16 @@ class TebarPostService
             }
         }
 
-        $raw = $result['body']['data'] ?? [];
-        $nextCursor = $result['body']['next_cursor'] ?? null;
+        $raw = $targetResult['body']['data'] ?? [];
+        $nextCursor = $targetResult['body']['next_cursor'] ?? null;
 
         return [
             'posts' => $this->normalizeList(is_array($raw) ? $raw : [], $accountMap),
             'accounts' => $accountsPayload['accounts'],
-            'cursor' => $cleanCursor,
+            'page' => $targetPage,
+            'known_pages' => count($state['cursors']),
+            'has_more_pages' => (bool) $state['has_more'],
+            'cursor' => $state['cursors'][$targetPage] ?? $cleanCursor,
             'next_cursor' => is_string($nextCursor) && $nextCursor !== '' ? $nextCursor : null,
             'limit' => $limit,
             'source' => 'live',
