@@ -19,6 +19,7 @@ class TebarWorkspaceTest extends TestCase
     {
         parent::setUp();
         Cache::flush();
+        $this->actingAs(User::factory()->admin()->create());
     }
 
     public function test_local_workspace_crud_and_switching_work_without_api_key(): void

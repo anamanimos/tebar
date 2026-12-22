@@ -2,16 +2,21 @@
 
 namespace Tests\Feature;
 
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
 
 class TebarAccountsTest extends TestCase
 {
+    use RefreshDatabase;
+
     protected function setUp(): void
     {
         parent::setUp();
         Cache::flush();
+        $this->actingAs(User::factory()->create());
     }
 
     public function test_home_and_akun_pages_render_empty_state_without_dummy_data_when_unconfigured(): void

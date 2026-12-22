@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\MediaAsset;
+use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Http;
@@ -18,6 +19,7 @@ class TebarGalleryTest extends TestCase
     {
         parent::setUp();
         Storage::fake('local');
+        $this->actingAs(User::factory()->create());
     }
 
     public function test_gallery_page_renders_empty_state_cleanly(): void
