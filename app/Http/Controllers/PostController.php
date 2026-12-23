@@ -278,10 +278,20 @@ class PostController extends Controller
         }
 
         $filename = (string) ($asset->renamed_name ?: ($asset->original_name ?: $asset->stored_file));
-        $bytes = (string) Storage::disk('local')->get($asset->disk_path);
+        $absPath = Storage::disk('local')->path($asset->disk_path);
+        $stream = is_file($absPath) ? @fopen($absPath, 'rb') : false;
 
         [$sessionKey, $sessionProfile] = $this->sessionCredentials($request);
-        $result = $this->postService->uploadMedia($filename, $bytes, $sessionKey, $sessionProfile);
+        try {
+            $payload = is_resource($stream)
+                ? $stream
+                : (string) Storage::disk('local')->get($asset->disk_path);
+            $result = $this->postService->uploadMedia($filename, $payload, $sessionKey, $sessionProfile);
+        } finally {
+            if (is_resource($stream)) {
+                @fclose($stream);
+            }
+        }
         if (! $result['ok']) {
             return response()->json([
                 'ok' => false,
@@ -299,6 +309,7 @@ class PostController extends Controller
             'ok' => true,
             'media' => $media,
             'media_asset_id' => $asset->id,
+            'media_kind' => GalleryController::isVideoAsset($asset) ? 'video' : 'image',
             'name' => $filename,
             'preview_url' => route('gallery.preview', $asset),
         ], 201);

@@ -91,6 +91,7 @@ Route::middleware(['auth', 'active.user'])->group(function () {
 
     Route::get('/gallery', [GalleryController::class, 'index'])->name('gallery.index');
     Route::get('/api/gallery', [GalleryController::class, 'apiIndex'])->name('api.gallery.index');
+    Route::post('/gallery/upload', [GalleryController::class, 'upload'])->name('gallery.upload');
     Route::get('/api/gallery/{mediaAsset}/preview', [GalleryController::class, 'preview'])->name('gallery.preview');
     Route::delete('/gallery/bulk', [GalleryController::class, 'bulkDestroy'])->name('gallery.bulk-destroy');
     Route::delete('/gallery/{mediaAsset}', [GalleryController::class, 'destroy'])->name('gallery.destroy');

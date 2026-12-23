@@ -1305,13 +1305,19 @@
           badgeHtml = `<span class="gallery-picker-badge is-used">Sudah Digunakan (${Math.max(1, item.usage_count)}&times;)</span>`;
         }
 
-        const dims = item.width && item.height ? `${item.width}&times;${item.height}` : `${Math.max(1, Math.round((item.file_size || 0) / 1024))} KB`;
+        const isVideo = Boolean(item.is_video || item.media_kind === "video");
+        const dims = item.width && item.height
+          ? `${item.width}&times;${item.height}`
+          : (item.size_formatted || `${Math.max(1, Math.round((item.file_size || 0) / 1024))} KB`);
         const subText = item.usage_summary || `${item.source_label || "Galeri"} · ${dims}`;
+        const thumbMediaHtml = isVideo
+          ? `<video src="${escapeHtml(item.preview_url)}#t=0.3" preload="metadata" muted playsinline style="width:100%;height:100%;object-fit:cover;display:block;background:#0f172a;"></video>`
+          : `<img src="${escapeHtml(item.preview_url)}" alt="${escapeHtml(item.display_name)}" loading="lazy" />`;
 
         return `
           <div class="gallery-picker-card ${isSelected ? "is-selected" : ""}" data-gp-id="${item.id}" role="button" tabindex="0">
             <div class="gallery-picker-thumb">
-              <img src="${escapeHtml(item.preview_url)}" alt="${escapeHtml(item.display_name)}" loading="lazy" />
+              ${thumbMediaHtml}
               <span class="gallery-picker-check">${isSelected ? "&#10003;" : ""}</span>
               ${badgeHtml}
             </div>
@@ -2990,7 +2996,7 @@
                   id: data.media.id,
                   media_asset_id: data.media_asset_id || asset.id,
                   name: data.name || asset.display_name,
-                  kind: "image",
+                  kind: data.media_kind || (asset.is_video ? "video" : "image"),
                   previewUrl: data.preview_url || asset.preview_url
                 });
                 renderUploadedMedia();

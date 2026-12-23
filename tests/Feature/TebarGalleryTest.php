@@ -28,8 +28,10 @@ class TebarGalleryTest extends TestCase
 
         $this->get('/gallery')
             ->assertOk()
-            ->assertSee('Galeri Gambar &amp; Riwayat Pemakaian', false)
-            ->assertSee('Belum ada gambar tersimpan di galeri')
+            ->assertSee('Media')
+            ->assertSee('Penyimpanan')
+            ->assertSee('Belum ada media tersimpan di galeri')
+            ->assertSee('Unggah Media')
             ->assertSee('Buka Bulk Post Generator');
     }
 
@@ -276,5 +278,54 @@ class TebarGalleryTest extends TestCase
             $itemNum = $idx + 1;
             $this->assertFalse(Storage::disk('local')->exists("gallery-test/item-{$itemNum}.png"));
         }
+    }
+
+    public function test_gallery_supports_direct_video_upload_type_filters_and_video_playback(): void
+    {
+        config(['services.tebar.api_key' => null]);
+
+        $photo = UploadedFile::fake()->image('katalog.png', 100, 100);
+        $video = UploadedFile::fake()->create('demo-kemeja.mp4', 2048, 'video/mp4');
+
+        $this->postJson(route('gallery.upload'), ['file' => $photo])
+            ->assertCreated()
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('item.is_video', false)
+            ->assertJsonPath('item.media_kind', 'image');
+
+        $vidRes = $this->postJson(route('gallery.upload'), ['file' => $video])
+            ->assertCreated()
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('item.is_video', true)
+            ->assertJsonPath('item.media_kind', 'video')
+            ->assertJsonPath('stats.videos', 1)
+            ->assertJsonPath('stats.images', 1);
+
+        $videoId = (int) $vidRes->json('item.id');
+        $videoAsset = MediaAsset::query()->findOrFail($videoId);
+
+        // Video renders <video> element + player modal hooks on /gallery, and filters by type=video|image
+        $this->get('/gallery?type=video')
+            ->assertOk()
+            ->assertSee('<video src="', false)
+            ->assertSee('id="gallery-player-modal"', false)
+            ->assertSee('demo-kemeja.mp4')
+            ->assertDontSee('katalog.png');
+
+        $this->get('/gallery?type=image')
+            ->assertOk()
+            ->assertSee('katalog.png')
+            ->assertDontSee('demo-kemeja.mp4');
+
+        $this->getJson('/api/gallery?type=video')
+            ->assertOk()
+            ->assertJsonCount(1, 'items')
+            ->assertJsonPath('items.0.id', $videoId)
+            ->assertJsonPath('items.0.is_video', true);
+
+        // Video preview streams with video/mp4 Content-Type
+        $this->get(route('gallery.preview', $videoAsset))
+            ->assertOk()
+            ->assertHeader('Content-Type', 'video/mp4');
     }
 }
