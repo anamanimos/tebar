@@ -40,6 +40,7 @@ return [
         'api_key' => env('TEBAR_API_KEY'),
         'profile_id' => env('TEBAR_PROFILE_ID'),
         'timeout' => (int) env('TEBAR_API_TIMEOUT', 15),
+        'upload_timeout' => (int) env('TEBAR_API_UPLOAD_TIMEOUT', 180),
     ],
 
     'ai' => [

@@ -293,6 +293,52 @@ class TebarPostsTest extends TestCase
             && $req['media_ids'] === ['media-uuid-1']);
     }
 
+    public function test_video_media_upload_uses_extended_timeout_and_streams_preview(): void
+    {
+        config([
+            'services.tebar.base_url' => 'https://api.tebar.app/v1',
+            'services.tebar.api_key' => 'tb_live_write_key',
+            'services.tebar.profile_id' => 'prof-1',
+            'services.tebar.timeout' => 15,
+            'services.tebar.upload_timeout' => 180,
+        ]);
+
+        Http::fake([
+            'https://api.tebar.app/v1/media/upload*' => Http::response([
+                'id' => 'media-video-1',
+                'type' => 'video',
+            ], 201),
+        ]);
+
+        $client = app(\App\Services\TebarApiClient::class);
+        $uploadReq = $client->buildRequest('tb_live_write_key', 'prof-1', 180);
+        $this->assertSame(180, $uploadReq->getOptions()['timeout'] ?? null);
+        $defaultReq = $client->buildRequest('tb_live_write_key', 'prof-1');
+        $this->assertSame(15, $defaultReq->getOptions()['timeout'] ?? null);
+
+        $client->uploadBinary('/media/upload', 'tb_live_write_key', 'prof-1', 'fake-video-bytes', [
+            'name' => 'demo.mp4',
+        ]);
+
+        Http::assertSent(fn ($req) => $req->method() === 'POST'
+            && str_contains($req->url(), '/v1/media/upload?name=demo.mp4'));
+
+        $videoFile = UploadedFile::fake()->create('reel-promo.mp4', 2048, 'video/mp4');
+        $res = $this->postJson('/api/media/upload', ['file' => $videoFile])
+            ->assertCreated()
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('media.id', 'media-video-1');
+
+        $assetId = (int) $res->json('media_asset_id');
+        $this->assertGreaterThan(0, $assetId);
+        $asset = \App\Models\MediaAsset::query()->findOrFail($assetId);
+        $this->assertSame('video/mp4', $asset->mime_type);
+
+        $this->get(route('gallery.preview', $asset))
+            ->assertOk()
+            ->assertHeader('Content-Type', 'video/mp4');
+    }
+
     public function test_posts_csv_export_returns_csv(): void
     {
         config(['services.tebar.api_key' => null]);

@@ -11,6 +11,7 @@ use Illuminate\Http\Response as HttpResponse;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\View\View;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
 class GalleryController extends Controller
 {
@@ -238,16 +239,32 @@ class GalleryController extends Controller
     }
 
     /**
-     * Serve stored gallery image file directly from local storage disk.
+     * Serve stored gallery media file directly from local storage disk.
      */
-    public function preview(MediaAsset $mediaAsset): HttpResponse
+    public function preview(MediaAsset $mediaAsset): BinaryFileResponse|HttpResponse
     {
         if (! Storage::disk('local')->exists($mediaAsset->disk_path)) {
             abort(404);
         }
 
-        return response((string) Storage::disk('local')->get($mediaAsset->disk_path), 200, [
-            'Content-Type' => $mediaAsset->mime_type ?: 'image/png',
+        $ext = strtolower(pathinfo((string) $mediaAsset->disk_path, PATHINFO_EXTENSION));
+        $extMimeMap = [
+            'mp4' => 'video/mp4',
+            'mov' => 'video/quicktime',
+            'webm' => 'video/webm',
+            'm4v' => 'video/x-m4v',
+            'avi' => 'video/x-msvideo',
+            'jpg' => 'image/jpeg',
+            'jpeg' => 'image/jpeg',
+            'png' => 'image/png',
+            'gif' => 'image/gif',
+            'webp' => 'image/webp',
+        ];
+
+        $mime = trim((string) ($mediaAsset->mime_type ?: ($extMimeMap[$ext] ?? (Storage::disk('local')->mimeType($mediaAsset->disk_path) ?: 'application/octet-stream'))));
+
+        return response()->file(Storage::disk('local')->path($mediaAsset->disk_path), [
+            'Content-Type' => $mime,
             'Cache-Control' => 'private, max-age=3600',
         ]);
     }

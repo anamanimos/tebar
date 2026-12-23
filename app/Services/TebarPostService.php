@@ -594,11 +594,12 @@ class TebarPostService
     }
 
     /**
-     * Upload a local media file to POST /v1/media/upload so its id can be attached to media_ids.
+     * Upload a local media file (raw bytes or stream resource) to POST /v1/media/upload so its id can be attached to media_ids.
      *
+     * @param  string|resource  $bytesOrStream
      * @return array{ok: bool, status: int, body: array<string, mixed>, error: array{code: string, message: string}|null}
      */
-    public function uploadMedia(string $filename, string $bytes, ?string $overrideKey = null, ?string $overrideProfile = null): array
+    public function uploadMedia(string $filename, mixed $bytesOrStream, ?string $overrideKey = null, ?string $overrideProfile = null): array
     {
         $creds = $this->client->resolveEffectiveCredentials($overrideKey, $overrideProfile);
         if ($creds['api_key'] === '') {
@@ -612,7 +613,7 @@ class TebarPostService
 
         $safeName = basename($filename) ?: 'media';
 
-        return $this->client->uploadBinary('/media/upload', $creds['api_key'], $creds['profile_id'], $bytes, [
+        return $this->client->uploadBinary('/media/upload', $creds['api_key'], $creds['profile_id'], $bytesOrStream, [
             'name' => $safeName,
         ]);
     }

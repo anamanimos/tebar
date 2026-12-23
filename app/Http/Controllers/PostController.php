@@ -166,8 +166,12 @@ class PostController extends Controller
     public function uploadMedia(Request $request): JsonResponse
     {
         $request->validate([
-            'file' => ['required', 'file', 'max:51200'],
+            'file' => ['required', 'file', 'max:102400'],
         ]);
+
+        if (function_exists('set_time_limit')) {
+            @set_time_limit(300);
+        }
 
         $file = $request->file('file');
         $uploadPath = ($file->getRealPath() ?: $file->getPathname());
@@ -179,12 +183,27 @@ class PostController extends Controller
         }
 
         [$sessionKey, $sessionProfile] = $this->sessionCredentials($request);
-        $result = $this->postService->uploadMedia(
-            $file->getClientOriginalName(),
-            (string) file_get_contents($uploadPath),
-            $sessionKey,
-            $sessionProfile
-        );
+
+        $stream = @fopen($uploadPath, 'rb');
+        if ($stream === false) {
+            return response()->json([
+                'ok' => false,
+                'error' => ['message' => 'File sementara gagal dibuka untuk diunggah.'],
+            ], 422);
+        }
+
+        try {
+            $result = $this->postService->uploadMedia(
+                $file->getClientOriginalName(),
+                $stream,
+                $sessionKey,
+                $sessionProfile
+            );
+        } finally {
+            if (is_resource($stream)) {
+                @fclose($stream);
+            }
+        }
 
         if (! $result['ok']) {
             return response()->json([
@@ -195,20 +214,38 @@ class PostController extends Controller
 
         $media = $result['body']['data'] ?? $result['body'];
         $mediaId = is_array($media) ? (string) ($media['id'] ?? '') : '';
-        $bytes = (string) file_get_contents($uploadPath);
-        $ext = strtolower((string) ($file->getClientOriginalExtension() ?: 'png'));
+        $mimeType = trim((string) ($file->getMimeType() ?: $file->getClientMimeType()));
+        $ext = strtolower((string) ($file->getClientOriginalExtension()
+            ?: ($file->guessExtension() ?: (str_starts_with($mimeType, 'video/') ? 'mp4' : 'png'))));
         $storedName = 'composer_'.Str::lower(Str::random(10)).'.'.$ext;
-        $diskPath = 'gallery_uploads/'.$storedName;
-        Storage::disk('local')->put($diskPath, $bytes);
+        $diskPath = Storage::disk('local')->putFileAs('gallery_uploads', $file, $storedName) ?: ('gallery_uploads/'.$storedName);
+
+        $fileSize = (int) ($file->getSize() ?: (@filesize($uploadPath) ?: 0));
+        $width = null;
+        $height = null;
+        if (str_starts_with($mimeType, 'image/') && function_exists('getimagesize')) {
+            $info = @getimagesize($uploadPath);
+            if (is_array($info)) {
+                $width = $info[0] ?? null;
+                $height = $info[1] ?? null;
+                if (! empty($info['mime']) && $mimeType === '') {
+                    $mimeType = (string) $info['mime'];
+                }
+            }
+        }
 
         $assetRecord = MediaAsset::recordAsset([
             'stored_file' => $storedName,
             'disk_path' => $diskPath,
             'original_name' => $file->getClientOriginalName(),
             'renamed_name' => $file->getClientOriginalName(),
+            'mime_type' => $mimeType !== '' ? $mimeType : null,
+            'file_size' => $fileSize > 0 ? $fileSize : null,
+            'width' => $width,
+            'height' => $height,
             'source_type' => 'composer_upload',
             'tebar_media_id' => $mediaId !== '' ? $mediaId : null,
-        ], $bytes);
+        ]);
 
         return response()->json([
             'ok' => true,
@@ -223,6 +260,10 @@ class PostController extends Controller
      */
     public function uploadFromGallery(Request $request): JsonResponse
     {
+        if (function_exists('set_time_limit')) {
+            @set_time_limit(300);
+        }
+
         $validated = $request->validate([
             'media_asset_id' => ['required', 'integer', 'min:1'],
         ]);

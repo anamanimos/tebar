@@ -135,11 +135,13 @@ class TebarApiClient
         return '';
     }
 
-    public function buildRequest(string $apiKey, string $profileId = ''): PendingRequest
+    public function buildRequest(string $apiKey, string $profileId = '', ?int $timeoutSeconds = null): PendingRequest
     {
+        $timeout = max(1, $timeoutSeconds ?? (int) config('services.tebar.timeout', 15));
         $request = Http::withToken($apiKey)
             ->acceptJson()
-            ->timeout((int) config('services.tebar.timeout', 15));
+            ->connectTimeout(min(20, max(5, $timeout)))
+            ->timeout($timeout);
 
         if ($profileId !== '') {
             $request = $request->withHeaders(['Tebar-Profile' => $profileId]);
@@ -210,21 +212,24 @@ class TebarApiClient
     }
 
     /**
-     * Upload raw binary bytes to Tebar API (e.g. POST /v1/media/upload).
+     * Upload raw binary bytes or stream resource to Tebar API (e.g. POST /v1/media/upload).
      *
+     * @param  string|resource  $bytesOrStream
      * @param  array<string, string>  $query
      * @return array{ok: bool, status: int, body: array<string, mixed>, error: array{code: string, message: string}|null}
      */
-    public function uploadBinary(string $path, string $apiKey, string $profileId, string $bytes, array $query = []): array
+    public function uploadBinary(string $path, string $apiKey, string $profileId, mixed $bytesOrStream, array $query = []): array
     {
         $url = $this->baseUrl().'/'.ltrim($path, '/');
         if ($query !== []) {
             $url .= '?'.http_build_query($query);
         }
 
+        $uploadTimeout = max(120, (int) config('services.tebar.upload_timeout', 180));
+
         try {
-            $response = $this->buildRequest($apiKey, $profileId)
-                ->withBody($bytes, 'application/octet-stream')
+            $response = $this->buildRequest($apiKey, $profileId, $uploadTimeout)
+                ->withBody($bytesOrStream, 'application/octet-stream')
                 ->post($url);
 
             $json = $response->json();

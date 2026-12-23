@@ -2850,55 +2850,110 @@
       }
     });
 
+    const MAX_UPLOAD_BYTES = 100 * 1024 * 1024;
+
+    function uploadMediaWithProgress(url, formData, onProgress) {
+      return new Promise((resolve, reject) => {
+        const xhr = new XMLHttpRequest();
+        xhr.open("POST", url, true);
+        xhr.setRequestHeader("Accept", "application/json");
+        xhr.setRequestHeader("X-CSRF-TOKEN", csrfToken());
+
+        xhr.upload.addEventListener("progress", (evt) => {
+          if (evt.lengthComputable && typeof onProgress === "function") {
+            const pct = Math.min(100, Math.round((evt.loaded / evt.total) * 100));
+            onProgress(pct);
+          }
+        });
+
+        xhr.addEventListener("load", () => {
+          let data = null;
+          try {
+            data = xhr.responseText ? JSON.parse(xhr.responseText) : null;
+          } catch {
+            data = null;
+          }
+          resolve({
+            ok: xhr.status >= 200 && xhr.status < 300,
+            status: xhr.status,
+            data,
+            rawText: xhr.responseText || ""
+          });
+        });
+
+        xhr.addEventListener("error", () => {
+          reject(new Error("Koneksi jaringan terputus saat mengunggah."));
+        });
+        xhr.addEventListener("timeout", () => {
+          reject(new Error("Waktu unggah melebihi batas."));
+        });
+
+        xhr.send(formData);
+      });
+    }
+
     fileInput?.addEventListener("change", async () => {
       const files = Array.from(fileInput.files || []);
       if (files.length === 0) return;
 
       showError("");
-      if (uploadStatus) uploadStatus.textContent = "Mengunggah...";
+      if (submitBtn) submitBtn.disabled = true;
+      fileInput.disabled = true;
 
-      for (const file of files) {
-        const fd = new FormData();
-        fd.append("file", file);
-        const kind = file.type.startsWith("video/") ? "video" : "image";
-        const previewUrl = URL.createObjectURL(file);
-
-        try {
-          const res = await fetch(window.__TEBAR_MEDIA_UPLOAD_URL__, {
-            method: "POST",
-            headers: {
-              Accept: "application/json",
-              "X-CSRF-TOKEN": csrfToken()
-            },
-            body: fd
-          });
-          const data = await res.json();
-          if (!res.ok || !data.ok || !data.media?.id) {
-            URL.revokeObjectURL(previewUrl);
-            showError(data?.error?.message || data?.message || `Gagal mengunggah ${file.name}`);
-          } else {
-            uploadedMedia.push({
-              id: data.media.id,
-              media_asset_id: data.media_asset_id || null,
-              name: file.name,
-              kind,
-              previewUrl: data.preview_url || previewUrl
-            });
-            renderUploadedMedia();
-            renderTabsBar();
-            renderToolbarPills();
-            renderValidationAndNotices();
-            renderLivePreviews();
-            updateCharRing();
+      try {
+        for (const file of files) {
+          if (file.size > MAX_UPLOAD_BYTES) {
+            showError(`Ukuran ${file.name} melebihi batas 100 MB.`);
+            continue;
           }
-        } catch (err) {
-          URL.revokeObjectURL(previewUrl);
-          showError(`Gagal mengunggah ${file.name}: ${err.message}`);
-        }
-      }
 
-      if (uploadStatus) uploadStatus.textContent = "";
-      fileInput.value = "";
+          const fd = new FormData();
+          fd.append("file", file);
+          const kind = file.type.startsWith("video/") ? "video" : "image";
+          const previewUrl = URL.createObjectURL(file);
+
+          if (uploadStatus) uploadStatus.textContent = `Mengunggah ${file.name}...`;
+
+          try {
+            const res = await uploadMediaWithProgress(window.__TEBAR_MEDIA_UPLOAD_URL__, fd, (pct) => {
+              if (!uploadStatus) return;
+              uploadStatus.textContent = pct >= 100
+                ? `Memproses ${file.name} di server Tebar...`
+                : `Mengunggah ${file.name} (${pct}%)...`;
+            });
+            const data = res.data;
+            if (!res.ok || !data?.ok || !data?.media?.id) {
+              URL.revokeObjectURL(previewUrl);
+              const fallbackMsg = res.status === 413
+                ? `Ukuran ${file.name} ditolak server karena terlalu besar.`
+                : `Gagal mengunggah ${file.name} (HTTP ${res.status || 0})`;
+              showError(data?.error?.message || data?.message || fallbackMsg);
+            } else {
+              uploadedMedia.push({
+                id: data.media.id,
+                media_asset_id: data.media_asset_id || null,
+                name: file.name,
+                kind,
+                previewUrl: data.preview_url || previewUrl
+              });
+              renderUploadedMedia();
+              renderTabsBar();
+              renderToolbarPills();
+              renderValidationAndNotices();
+              renderLivePreviews();
+              updateCharRing();
+            }
+          } catch (err) {
+            URL.revokeObjectURL(previewUrl);
+            showError(`Gagal mengunggah ${file.name}: ${err.message}`);
+          }
+        }
+      } finally {
+        if (uploadStatus) uploadStatus.textContent = "";
+        fileInput.disabled = false;
+        fileInput.value = "";
+        if (submitBtn) submitBtn.disabled = false;
+      }
     });
 
     document.getElementById("btn-composer-pick-gallery")?.addEventListener("click", () => {
