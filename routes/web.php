@@ -13,6 +13,7 @@ use App\Http\Controllers\PostController;
 use App\Http\Controllers\SettingsController;
 use App\Http\Controllers\SsoController;
 use App\Http\Controllers\WhatsappController;
+use App\Http\Controllers\WaTemplateController;
 use App\Http\Controllers\WorkspaceController;
 use Illuminate\Support\Facades\Route;
 
@@ -128,6 +129,11 @@ Route::middleware(['auth', 'active.user'])->group(function () {
     Route::delete('/contacts/{contact}', [ContactController::class, 'destroy'])->name('contacts.destroy');
 
     // AI Agents & Knowledge
+    Route::get('/templates', [WaTemplateController::class, 'index'])->name('templates.index');
+    Route::post('/templates', [WaTemplateController::class, 'store'])->name('templates.store');
+    Route::patch('/templates/{template}', [WaTemplateController::class, 'update'])->name('templates.update');
+    Route::delete('/templates/{template}', [WaTemplateController::class, 'destroy'])->name('templates.destroy');
+    Route::post('/templates/{template}/roll', [WaTemplateController::class, 'roll'])->name('templates.roll');
     Route::get('/agents', [AgentController::class, 'index'])->name('agents.index');
     Route::post('/agents', [AgentController::class, 'store'])->name('agents.store');
     Route::get('/agents/knowledge', [AgentController::class, 'knowledge'])->name('agents.knowledge');
