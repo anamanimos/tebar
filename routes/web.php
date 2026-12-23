@@ -5,6 +5,7 @@ use App\Http\Controllers\AdminUserController;
 use App\Http\Controllers\AgentController;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\BulkPostController;
+use App\Http\Controllers\ContactController;
 use App\Http\Controllers\DraftController;
 use App\Http\Controllers\GalleryController;
 use App\Http\Controllers\InboxController;
@@ -115,6 +116,15 @@ Route::middleware(['auth', 'active.user'])->group(function () {
     Route::get('/api/inbox/conversations/{conversation}', [InboxController::class, 'show'])->name('api.inbox.show');
     Route::post('/api/inbox/conversations/{conversation}/reply', [InboxController::class, 'reply'])->name('api.inbox.reply');
     Route::patch('/api/inbox/conversations/{conversation}/status', [InboxController::class, 'updateStatus'])->name('api.inbox.status');
+
+    // Contacts
+    Route::get('/contacts', [ContactController::class, 'index'])->name('contacts.index');
+    Route::post('/contacts', [ContactController::class, 'store'])->name('contacts.store');
+    Route::get('/contacts/export', [ContactController::class, 'exportCsv'])->name('contacts.export');
+    Route::post('/contacts/import', [ContactController::class, 'import'])->name('contacts.import');
+    Route::post('/contacts/bulk', [ContactController::class, 'bulkDestroy'])->name('contacts.bulk-destroy');
+    Route::patch('/contacts/{contact}', [ContactController::class, 'update'])->name('contacts.update');
+    Route::delete('/contacts/{contact}', [ContactController::class, 'destroy'])->name('contacts.destroy');
 
     // AI Agents & Knowledge
     Route::get('/agents', [AgentController::class, 'index'])->name('agents.index');
