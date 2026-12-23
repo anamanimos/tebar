@@ -122,6 +122,7 @@ Route::middleware(['auth', 'active.user'])->group(function () {
     Route::post('/contacts', [ContactController::class, 'store'])->name('contacts.store');
     Route::get('/contacts/export', [ContactController::class, 'exportCsv'])->name('contacts.export');
     Route::post('/contacts/import', [ContactController::class, 'import'])->name('contacts.import');
+    Route::get('/contacts/import/template', [ContactController::class, 'templateCsv'])->name('contacts.template');
     Route::post('/contacts/bulk', [ContactController::class, 'bulkDestroy'])->name('contacts.bulk-destroy');
     Route::patch('/contacts/{contact}', [ContactController::class, 'update'])->name('contacts.update');
     Route::delete('/contacts/{contact}', [ContactController::class, 'destroy'])->name('contacts.destroy');

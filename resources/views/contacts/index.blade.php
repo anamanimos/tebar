@@ -182,9 +182,25 @@
         @csrf
         <div class="modal-body" style="gap:12px;">
           <p style="margin:0;font-size:12.5px;color:var(--muted-text);line-height:1.5;">
-            Upload file <strong>.xlsx</strong> atau <strong>.csv</strong>. Kolom yang dikenali: <code>name</code>, <code>phone</code>, <code>email</code>, <code>tags</code>, <code>notes</code>.
-            Tanpa header, urutan diasumsikan: nama, telepon, email, tags, catatan. Kontak dengan nomor yang sudah ada akan diperbarui.
+            Upload file <strong>.xlsx</strong> atau <strong>.csv</strong>. Baris pertama harus berupa header dengan kolom: <code>name</code>, <code>phone</code>, <code>email</code>, <code>tags</code>, <code>notes</code>.
+            Kontak dengan nomor yang sudah ada akan diperbarui.
           </p>
+          <div style="border:1px solid var(--border-subtle);border-radius:10px;padding:12px 14px;background:var(--surface-subtle,#f8fafc);">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;">
+              <span style="font-size:12.5px;font-weight:700;color:var(--heading);">Template import</span>
+              <a href="{{ route('contacts.template') }}" class="btn-secondary" style="height:28px;padding:0 10px;font-size:12px;text-decoration:none;display:inline-flex;align-items:center;gap:5px;">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                <span>Download template</span>
+              </a>
+            </div>
+            <div style="font-size:11.5px;color:var(--muted-text);line-height:1.6;">
+              <div><strong style="color:var(--heading);">name</strong> (wajib) — nama kontak</div>
+              <div><strong style="color:var(--heading);">phone</strong> — nomor WA, otomatis dinormalkan ke 62xx</div>
+              <div><strong style="color:var(--heading);">email</strong> — email (opsional)</div>
+              <div><strong style="color:var(--heading);">tags</strong> — pisahkan dengan titik koma, misal <code>customer;reguler</code></div>
+              <div><strong style="color:var(--heading);">notes</strong> — catatan (opsional)</div>
+            </div>
+          </div>
           <div class="field-group">
             <label for="input-import-file">File</label>
             <input type="file" id="input-import-file" name="file" class="field-control" accept=".xlsx,.csv,.txt" required />

@@ -145,6 +145,21 @@ class ContactController extends Controller
         }, $filename, ['Content-Type' => 'text/csv; charset=UTF-8']);
     }
 
+    public function templateCsv()
+    {
+        $filename = 'template-import-kontak.csv';
+
+        return response()->streamDownload(function (): void {
+            $out = fopen('php://output', 'w');
+            fwrite($out, "\xEF\xBB\xBF");
+            fputcsv($out, ['name', 'phone', 'email', 'tags', 'notes']);
+            fputcsv($out, ['Budi Santoso', '081234567890', 'budi@email.com', 'customer;reguler', 'Pelanggan dari Jakarta']);
+            fputcsv($out, ['Siti Aminah', '628987654321', 'siti@email.com', 'reseller', 'Reseller Bandung']);
+            fputcsv($out, ['Andi Wijaya', '08117772233', '', 'prospek', '']);
+            fclose($out);
+        }, $filename, ['Content-Type' => 'text/csv; charset=UTF-8']);
+    }
+
     public function import(Request $request): JsonResponse
     {
         $validated = $request->validate([
