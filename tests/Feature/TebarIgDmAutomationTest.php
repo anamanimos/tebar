@@ -401,4 +401,49 @@ class TebarIgDmAutomationTest extends TestCase
 
         Http::assertNotSent(fn ($req) => str_contains($req->url(), 'evil.example.com'));
     }
+
+    public function test_ai_variant_generator_endpoint_returns_requested_variants_and_page_renders_ai_modal(): void
+    {
+        $user = User::factory()->admin()->create();
+        $this->actingAs($user);
+
+        $ws = Workspace::query()->create(['id' => 'ws-dm-ai', 'name' => 'AI DM WS', 'is_default' => true]);
+        $this->session(['tebar_profile_id' => $ws->id]);
+
+        config([
+            'services.ai.default_provider' => 'openai',
+            'services.ai.openai.base_url' => 'https://llm.example.test/v1',
+            'services.ai.openai.api_key' => 'test_ai_key',
+            'services.ai.openai.text_model' => 'gpt-4o-mini',
+        ]);
+
+        Http::fake([
+            'https://llm.example.test/v1/chat/completions' => Http::response([
+                'choices' => [[
+                    'message' => [
+                        'content' => "```json\n[\"Halo Kak {{nama}}, kami vendor seragam sekolah.\", \"Permisi @{{username}}, cek katalog seragam kami yuk.\", \"Hai {{nama}}, butuh seragam {{keyword}} untuk sekolah?\"]\n```",
+                    ],
+                ]],
+            ], 200),
+        ]);
+
+        $this->get('/dm-automation/campaigns/create')
+            ->assertOk()
+            ->assertSee('id="btn-open-ai-dm-modal"', false)
+            ->assertSee('id="dm-ai-variants-modal"', false)
+            ->assertSee('id="ai-dm-prompt"', false)
+            ->assertSee('id="ai-dm-count"', false);
+
+        $res = $this->postJson('/api/dm-automation/ai-variants', [
+            'prompt' => 'Penawaran konveksi seragam sekolah ramah dan singkat',
+            'count' => 3,
+            'keyword' => 'SMA Malang',
+        ]);
+
+        $res->assertOk()
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('count', 3)
+            ->assertJsonCount(3, 'variants')
+            ->assertJsonPath('variants.0', 'Halo Kak {{nama}}, kami vendor seragam sekolah.');
+    }
 }

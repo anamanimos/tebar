@@ -168,6 +168,7 @@ Route::middleware(['auth', 'active.user'])->group(function () {
 
     Route::get('/api/dm-automation/avatar', [IgDmAutomationController::class, 'proxyAvatar'])->name('api.dm.avatar');
     Route::post('/api/dm-automation/search', [IgDmAutomationController::class, 'search'])->name('api.dm.search');
+    Route::post('/api/dm-automation/ai-variants', [IgDmAutomationController::class, 'generateAiVariants'])->name('api.dm.ai_variants');
     Route::post('/api/dm-automation/targets/groups', [IgDmAutomationController::class, 'storeTargetGroup'])->name('api.dm.groups.store');
     Route::patch('/api/dm-automation/targets/groups/{group}/items/{item}', [IgDmAutomationController::class, 'toggleTargetGroupItem'])->name('api.dm.groups.items.toggle');
     Route::delete('/api/dm-automation/targets/groups/{group}/items/{item}', [IgDmAutomationController::class, 'destroyTargetGroupItem'])->name('api.dm.groups.items.destroy');

@@ -178,12 +178,22 @@
               <button type="button" class="dm-var-pill" data-insert-var="@{{nama}}">+ nama</button>
               <button type="button" class="dm-var-pill" data-insert-var="@{{username}}">+ username</button>
               <button type="button" class="dm-var-pill" data-insert-var="@{{keyword}}">+ keyword</button>
+              <button type="button" class="btn-secondary" id="btn-open-ai-dm-modal" style="height:26px;padding:0 9px;font-size:11.5px;color:var(--primary);border-color:var(--border-blue-tint);background:var(--surface-blue-tint);margin-left:2px;">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 4.5L18.5 9l-4.6 1.5L12 15l-1.9-4.5L5.5 9l4.6-1.5L12 3z"/><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15z"/></svg>
+                <span>Buat dengan AI</span>
+              </button>
               <button type="button" class="filter-clear-link" id="btn-camp-add-variant" style="margin-left:4px;">+ Tambah Varian</button>
             </div>
           </div>
           <div id="dm-camp-variants-list" style="display:flex;flex-direction:column;gap:8px;">
-            <textarea class="field-control dm-camp-variant" style="min-height:76px;padding:10px 12px;" placeholder="Halo Kak @{{nama}}, kami dari Seragam Malang..."></textarea>
-            <textarea class="field-control dm-camp-variant" style="min-height:76px;padding:10px 12px;" placeholder="Permisi @{{username}}, cek katalog terbaru kami ya..."></textarea>
+            <div class="dm-variant-row" style="display:flex;gap:8px;align-items:flex-start;">
+              <textarea class="field-control dm-camp-variant" style="flex:1;min-height:76px;padding:10px 12px;" placeholder="Halo Kak @{{nama}}, kami dari Seragam Malang..."></textarea>
+              <button type="button" class="btn-icon js-remove-variant" title="Hapus varian" style="width:30px;height:30px;color:#dc2626;flex-shrink:0;margin-top:2px;">&times;</button>
+            </div>
+            <div class="dm-variant-row" style="display:flex;gap:8px;align-items:flex-start;">
+              <textarea class="field-control dm-camp-variant" style="flex:1;min-height:76px;padding:10px 12px;" placeholder="Permisi @{{username}}, cek katalog terbaru kami ya..."></textarea>
+              <button type="button" class="btn-icon js-remove-variant" title="Hapus varian" style="width:30px;height:30px;color:#dc2626;flex-shrink:0;margin-top:2px;">&times;</button>
+            </div>
           </div>
         </div>
       </section>
@@ -275,10 +285,51 @@
     </aside>
   </div>
 
+  <!-- Modal Static: Buat Varian Teks DM dengan AI -->
+  <div class="modal-backdrop" id="dm-ai-variants-modal" role="dialog" aria-modal="true" aria-labelledby="ai-dm-modal-title" data-backdrop="static">
+    <div class="modal-card" style="max-width:520px;width:100%;">
+      <div class="modal-head">
+        <div>
+          <h3 id="ai-dm-modal-title">Buat Varian Teks DM dengan AI</h3>
+          <p style="margin:3px 0 0;font-size:12px;color:var(--muted-text);">Tuliskan konsep template DM yang diinginkan beserta jumlah variannya.</p>
+        </div>
+        <button type="button" class="btn-icon" style="width:30px;height:30px;flex-shrink:0;" id="btn-close-ai-dm-modal" aria-label="Tutup">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <div class="modal-body" style="gap:12px;">
+        <div class="field-group">
+          <label for="ai-dm-prompt">Prompt Template DM yang Diinginkan</label>
+          <textarea id="ai-dm-prompt" class="field-control" style="min-height:110px;padding:10px 12px;resize:vertical;" placeholder="Contoh: Perkenalan vendor seragam sekolah & olahraga di Malang, sapaan santai dengan Kak @{{nama}}, tawarkan katalog & harga khusus pesanan sekolah, akhiri dengan pertanyaan ringan."></textarea>
+          <span style="font-size:11.5px;color:var(--muted-text);">Tips: AI dapat menyisipkan variabel <code>@{{nama}}</code>, <code>@{{username}}</code>, atau <code>@{{keyword}}</code> otomatis.</span>
+        </div>
+
+        <div style="display:grid;grid-template-columns:1fr 1.4fr;gap:10px;">
+          <div class="field-group">
+            <label for="ai-dm-count">Jumlah Varian</label>
+            <input type="number" id="ai-dm-count" class="field-control" value="5" min="1" max="15" />
+          </div>
+          <div class="field-group">
+            <label for="ai-dm-mode">Mode Pengisian</label>
+            <select id="ai-dm-mode" class="field-control">
+              <option value="replace">Ganti varian kustom saat ini</option>
+              <option value="append">Tambahkan ke varian yang ada</option>
+            </select>
+          </div>
+        </div>
+      </div>
+      <div class="modal-foot" style="justify-content:space-between;">
+        <button type="button" class="btn-secondary" id="btn-cancel-ai-dm-modal">Batal</button>
+        <button type="button" class="btn-primary" id="btn-submit-ai-dm">Generate Varian AI</button>
+      </div>
+    </div>
+  </div>
+
   <script>
     (() => {
       const csrf = document.querySelector('meta[name="csrf-token"]')?.content || '';
       const storeUrl = @json(route('api.dm.campaigns.store'));
+      const aiVariantsUrl = @json(route('api.dm.ai_variants'));
       const swalClass = { popup: 'tebar-swal-popup', title: 'tebar-swal-title', htmlContainer: 'tebar-swal-html', actions: 'tebar-swal-actions', confirmButton: 'btn-primary', cancelButton: 'btn-secondary' };
 
       const groupSel = document.getElementById('dm-camp-group');
@@ -371,15 +422,107 @@
         });
       });
 
-      document.getElementById('btn-camp-add-variant')?.addEventListener('click', () => {
+      function appendVariantRow(value, focusIt) {
         const list = document.getElementById('dm-camp-variants-list');
-        if (!list) return;
+        if (!list) return null;
+        const row = document.createElement('div');
+        row.className = 'dm-variant-row';
+        row.style.cssText = 'display:flex;gap:8px;align-items:flex-start;';
         const ta = document.createElement('textarea');
         ta.className = 'field-control dm-camp-variant';
-        ta.style.cssText = 'min-height:76px;padding:10px 12px;';
+        ta.style.cssText = 'flex:1;min-height:76px;padding:10px 12px;';
         ta.placeholder = 'Tulis varian teks pesan DM lainnya...';
-        list.appendChild(ta);
-        ta.focus();
+        ta.value = value || '';
+        const del = document.createElement('button');
+        del.type = 'button';
+        del.className = 'btn-icon js-remove-variant';
+        del.title = 'Hapus varian';
+        del.style.cssText = 'width:30px;height:30px;color:#dc2626;flex-shrink:0;margin-top:2px;';
+        del.innerHTML = '&times;';
+        row.appendChild(ta);
+        row.appendChild(del);
+        list.appendChild(row);
+        if (focusIt) ta.focus();
+        return ta;
+      }
+
+      document.getElementById('dm-camp-variants-list')?.addEventListener('click', (e) => {
+        const rm = e.target.closest('.js-remove-variant');
+        if (!rm) return;
+        const allRows = document.querySelectorAll('#dm-camp-variants-list .dm-variant-row');
+        if (allRows.length <= 1) {
+          const onlyTa = allRows[0]?.querySelector('textarea');
+          if (onlyTa) onlyTa.value = '';
+        } else {
+          rm.closest('.dm-variant-row')?.remove();
+        }
+        refreshSummary();
+      });
+
+      document.getElementById('btn-camp-add-variant')?.addEventListener('click', () => {
+        appendVariantRow('', true);
+      });
+
+      // Modal AI Varian Teks DM
+      const aiModal = document.getElementById('dm-ai-variants-modal');
+      const aiModalCard = aiModal?.querySelector('.modal-card');
+      function openAiModal() {
+        aiModal?.classList.add('open');
+        setTimeout(() => document.getElementById('ai-dm-prompt')?.focus(), 50);
+      }
+      function closeAiModal() { aiModal?.classList.remove('open'); }
+      document.getElementById('btn-open-ai-dm-modal')?.addEventListener('click', openAiModal);
+      document.getElementById('btn-close-ai-dm-modal')?.addEventListener('click', closeAiModal);
+      document.getElementById('btn-cancel-ai-dm-modal')?.addEventListener('click', closeAiModal);
+      aiModal?.addEventListener('click', (e) => {
+        if (e.target === aiModal && aiModalCard) {
+          aiModalCard.classList.remove('dm-static-nudge');
+          void aiModalCard.offsetWidth;
+          aiModalCard.classList.add('dm-static-nudge');
+        }
+      });
+
+      document.getElementById('btn-submit-ai-dm')?.addEventListener('click', async () => {
+        const prompt = document.getElementById('ai-dm-prompt')?.value.trim() || '';
+        const count = Number(document.getElementById('ai-dm-count')?.value || 5);
+        const mode = document.getElementById('ai-dm-mode')?.value || 'replace';
+        const keyword = groupSel?.selectedOptions?.[0]?.dataset?.keyword || '';
+
+        if (prompt.length < 5) {
+          return Swal.fire({ icon: 'warning', title: 'Prompt Terlalu Singkat', text: 'Tuliskan deskripsi template DM minimal 5 karakter.', buttonsStyling: false, customClass: swalClass });
+        }
+        if (count < 1 || count > 15) {
+          return Swal.fire({ icon: 'warning', title: 'Jumlah Tidak Valid', text: 'Masukkan jumlah varian antara 1 sampai 15.', buttonsStyling: false, customClass: swalClass });
+        }
+
+        const btn = document.getElementById('btn-submit-ai-dm');
+        if (btn) { btn.disabled = true; btn.textContent = 'Membuat dengan AI...'; }
+
+        try {
+          const r = await fetch(aiVariantsUrl, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-CSRF-TOKEN': csrf },
+            body: JSON.stringify({ prompt, count, keyword }),
+          });
+          const d = await r.json().catch(() => ({}));
+          if (!r.ok || !d.ok || !Array.isArray(d.variants) || d.variants.length === 0) {
+            throw new Error(d.message || 'Gagal menghasilkan varian teks DM dari AI.');
+          }
+
+          const list = document.getElementById('dm-camp-variants-list');
+          if (list && mode === 'replace') {
+            list.innerHTML = '';
+          }
+          d.variants.forEach((txt) => appendVariantRow(txt, false));
+          lastFocusedVariant = document.querySelector('.dm-camp-variant');
+          refreshSummary();
+          closeAiModal();
+          Swal.fire({ toast: true, position: 'top-end', icon: 'success', title: `${d.variants.length} varian DM berhasil dibuat AI`, showConfirmButton: false, timer: 2500, customClass: { popup: 'tebar-swal-popup', title: 'tebar-swal-title' } });
+        } catch (err) {
+          Swal.fire({ icon: 'error', title: 'Gagal Membuat Varian AI', text: err.message, buttonsStyling: false, customClass: swalClass });
+        } finally {
+          if (btn) { btn.disabled = false; btn.textContent = 'Generate Varian AI'; }
+        }
       });
 
       ['dm-camp-group', 'dm-camp-sender', 'dm-camp-hourly', 'dm-camp-daily', 'dm-camp-delay-min', 'dm-camp-delay-max', 'dm-camp-start-time', 'dm-camp-end-time'].forEach((id) => {

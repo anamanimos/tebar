@@ -8,6 +8,7 @@ use App\Models\IgDmTarget;
 use App\Models\IgDmTargetGroup;
 use App\Models\IgDmTargetGroupItem;
 use App\Models\WaTemplate;
+use App\Services\BulkAiService;
 use App\Services\IgDmAutomationService;
 use App\Services\TebarAccountService;
 use App\Services\WorkspaceContextResolver;
@@ -175,6 +176,105 @@ class IgDmAutomationController extends Controller
         );
 
         return response()->json(['ok' => true] + $detail);
+    }
+
+    /**
+     * Generate multiple distinct Instagram DM template variants using configured AI.
+     */
+    public function generateAiVariants(Request $request, BulkAiService $aiService): JsonResponse
+    {
+        $validated = $request->validate([
+            'prompt' => ['required', 'string', 'min:5', 'max:1000'],
+            'count' => ['required', 'integer', 'min:1', 'max:15'],
+            'keyword' => ['nullable', 'string', 'max:120'],
+        ]);
+
+        $count = (int) $validated['count'];
+        $keywordHint = trim((string) ($validated['keyword'] ?? ''));
+
+        $systemPrompt = 'Kamu adalah copywriter outreach Instagram DM berbahasa Indonesia yang natural, ramah, singkat, dan persuasif (tidak kaku/robotik dan tidak terkesan spam). '
+            .'Buat tepat '.$count.' variasi pesan DM Instagram yang berbeda-beda kalimat pembuka, isi, dan penutupnya. '
+            .'Kembalikan HANYA JSON array berisi tepat '.$count.' string (contoh: ["pesan 1", "pesan 2"]), tanpa markdown code block, tanpa penomoran di awal pesan, dan tanpa penjelasan tambahan. '
+            .'Boleh gunakan variabel dinamis {{nama}}, {{username}}, dan {{keyword}} secara natural bila relevan.';
+
+        $userPrompt = "Instruksi / konsep pesan DM yang diinginkan:\n{$validated['prompt']}\n"
+            .($keywordHint !== '' ? "Konteks keyword grup target: {$keywordHint}\n" : '')
+            ."Jumlah varian yang wajib dibuat: {$count}";
+
+        try {
+            $res = $aiService->generateChatReply(
+                $systemPrompt,
+                $userPrompt,
+                null,
+                $request->user()?->id
+            );
+
+            $variants = $this->parseAiVariantList((string) $res['reply'], $count);
+            if ($variants === []) {
+                return response()->json([
+                    'ok' => false,
+                    'message' => 'AI tidak mengembalikan variasi pesan yang valid. Coba perjelas prompt Anda.',
+                ], 422);
+            }
+
+            return response()->json([
+                'ok' => true,
+                'variants' => $variants,
+                'count' => count($variants),
+                'model' => $res['model'],
+            ]);
+        } catch (Throwable $e) {
+            return response()->json([
+                'ok' => false,
+                'message' => $e->getMessage() ?: 'Gagal membuat varian DM dengan AI.',
+            ], 422);
+        }
+    }
+
+    /**
+     * @return array<int, string>
+     */
+    private function parseAiVariantList(string $raw, int $limit): array
+    {
+        $clean = trim($raw);
+        $clean = preg_replace('/^```(?:json)?\s*|\s*```$/iu', '', $clean) ?? $clean;
+
+        $decoded = json_decode($clean, true);
+        if (! is_array($decoded)) {
+            $start = strpos($clean, '[');
+            $end = strrpos($clean, ']');
+            if ($start !== false && $end !== false && $end > $start) {
+                $decoded = json_decode(substr($clean, $start, $end - $start + 1), true);
+            }
+        }
+
+        if (is_array($decoded)) {
+            $items = isset($decoded['variants']) && is_array($decoded['variants'])
+                ? $decoded['variants']
+                : $decoded;
+
+            $out = [];
+            foreach ($items as $item) {
+                if (is_string($item) && trim($item) !== '') {
+                    $out[] = trim($item);
+                }
+            }
+            if ($out !== []) {
+                return array_slice($out, 0, $limit);
+            }
+        }
+
+        $lines = preg_split('/\r?\n+/', $clean) ?: [];
+        $out = [];
+        foreach ($lines as $line) {
+            $line = trim((string) preg_replace('/^\s*(?:\d+[\.\)]\s*|[-*]\s*)/', '', $line));
+            $line = trim($line, "\"'");
+            if ($line !== '') {
+                $out[] = $line;
+            }
+        }
+
+        return array_slice($out, 0, $limit);
     }
 
     /**
