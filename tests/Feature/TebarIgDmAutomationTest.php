@@ -287,6 +287,8 @@ class TebarIgDmAutomationTest extends TestCase
             ->assertSee('Sekolah Malang Batch 1')
             ->assertSee('id="dm-research-modal"', false)
             ->assertSee('data-backdrop="static"', false)
+            ->assertSee('Cek Profil IG')
+            ->assertSee('js-check-ig-profile', false)
             ->assertSee('id="search-dm-groups"', false)
             ->assertSee('id="btn-open-filter"', false);
 

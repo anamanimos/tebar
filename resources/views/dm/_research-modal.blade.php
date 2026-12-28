@@ -217,24 +217,32 @@
         if (c.already_sent_before) badges.push(`<span class="badge-type">Sudah di-DM (${esc(c.last_sent_at_label || '')})</span>`);
         if (c.is_opted_out) badges.push('<span class="badge-type" style="color:#b91c1c;background:#fef2f2;border-color:#fecaca;">Diabaikan</span>');
 
-        const initialLetter = esc((c.username || 'I').charAt(0).toUpperCase());
+        const cleanUsername = String(c.username || '').replace(/^@+/, '');
+        const igUrl = `https://www.instagram.com/${encodeURIComponent(cleanUsername)}/`;
+        const initialLetter = esc((cleanUsername || 'I').charAt(0).toUpperCase());
         const avatarHtml = c.avatar_url
-          ? `<img src="${esc(avatarProxyUrl(c.avatar_url, c.username))}" alt="" loading="lazy" style="width:36px;height:36px;border-radius:50%;object-fit:cover;flex-shrink:0;background:var(--surface-blue-tint);" onerror="this.style.display='none';if(this.nextElementSibling)this.nextElementSibling.style.display='flex';" /><div class="ws-row-initial" style="width:36px;height:36px;font-size:13px;flex-shrink:0;display:none;">${initialLetter}</div>`
+          ? `<img src="${esc(avatarProxyUrl(c.avatar_url, cleanUsername))}" alt="" loading="lazy" style="width:36px;height:36px;border-radius:50%;object-fit:cover;flex-shrink:0;background:var(--surface-blue-tint);" onerror="this.style.display='none';if(this.nextElementSibling)this.nextElementSibling.style.display='flex';" /><div class="ws-row-initial" style="width:36px;height:36px;font-size:13px;flex-shrink:0;display:none;">${initialLetter}</div>`
           : `<div class="ws-row-initial" style="width:36px;height:36px;font-size:13px;flex-shrink:0;">${initialLetter}</div>`;
 
         return `
-          <label class="dm-candidate-row ${c.is_selected ? 'is-selected' : ''}">
-            <input type="checkbox" class="tgt-cb" data-idx="${idx}" ${c.is_selected ? 'checked' : ''} style="width:16px;height:16px;accent-color:var(--primary);flex-shrink:0;" />
-            ${avatarHtml}
-            <div style="min-width:0;flex:1;">
-              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-                <strong style="font-size:13px;color:var(--heading);">@${esc(c.username)}</strong>
-                <span style="font-size:12px;color:var(--muted-text);">${esc(c.full_name || '')}</span>
-                ${badges.join('')}
+          <div class="dm-candidate-row ${c.is_selected ? 'is-selected' : ''}" style="justify-content:space-between;">
+            <label style="display:flex;align-items:center;gap:11px;flex:1;min-width:0;cursor:pointer;">
+              <input type="checkbox" class="tgt-cb" data-idx="${idx}" ${c.is_selected ? 'checked' : ''} style="width:16px;height:16px;accent-color:var(--primary);flex-shrink:0;" />
+              ${avatarHtml}
+              <div style="min-width:0;flex:1;">
+                <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                  <strong style="font-size:13px;color:var(--heading);">@${esc(cleanUsername)}</strong>
+                  <span style="font-size:12px;color:var(--muted-text);">${esc(c.full_name || '')}</span>
+                  ${badges.join('')}
+                </div>
+                ${c.biography ? `<div style="font-size:11.5px;color:var(--muted-text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px;">${esc(c.biography)}</div>` : ''}
               </div>
-              ${c.biography ? `<div style="font-size:11.5px;color:var(--muted-text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px;">${esc(c.biography)}</div>` : ''}
-            </div>
-          </label>
+            </label>
+            <a href="${esc(igUrl)}" target="_blank" rel="noopener noreferrer" class="btn-secondary js-check-ig-profile" title="Buka profil @${esc(cleanUsername)} di Instagram" style="height:28px;padding:0 10px;font-size:11.5px;text-decoration:none;display:inline-flex;align-items:center;gap:5px;flex-shrink:0;white-space:nowrap;">
+              <span>Cek Profil IG</span>
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
+            </a>
+          </div>
         `;
       }).join('');
 
