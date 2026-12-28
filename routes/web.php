@@ -115,6 +115,7 @@ Route::middleware(['auth', 'active.user'])->group(function () {
 
     // Instagram Private API (Aiograpi) Routes
     Route::get('/api/instagram/sessions', [InstagramController::class, 'sessions'])->name('api.instagram.sessions');
+    Route::get('/api/instagram/sessions/{sessionName}/export', [InstagramController::class, 'exportServerSession'])->name('api.instagram.sessions.export');
     Route::post('/api/instagram/connect', [InstagramController::class, 'connect'])->name('api.instagram.connect');
     Route::post('/api/instagram/{connection}/sync', [InstagramController::class, 'sync'])->name('api.instagram.sync');
     Route::get('/api/instagram/{connection}/export', [InstagramController::class, 'exportSession'])->name('api.instagram.export');

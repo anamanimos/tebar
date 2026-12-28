@@ -181,10 +181,16 @@ class TebarInstagramAiograpiTest extends TestCase
             ->assertJsonPath('accounts.0.has_aiograpi_connection', false);
     }
 
-    public function test_standalone_instagram_and_client_needs_upgrade_fallback_hint(): void
+    public function test_standalone_instagram_import_export_and_admin_only_server_sessions(): void
     {
+        $regularUser = User::factory()->create(['role' => 'user']);
+        $ws = Workspace::query()->create([
+            'id' => 'ws-user-ig',
+            'name' => 'WS User',
+            'owner_id' => $regularUser->id,
+            'is_default' => true,
+        ]);
         $admin = User::factory()->admin()->create();
-        $this->actingAs($admin);
 
         config([
             'services.tebar.api_key' => null,
@@ -193,9 +199,10 @@ class TebarInstagramAiograpiTest extends TestCase
         ]);
 
         Http::fake([
-            'https://aiograpi.nams.my.id/api/auth/login' => Http::response([
-                'detail' => 'ClientNeedsUpgradeError: Please upgrade app',
-            ], 400),
+            'https://aiograpi.nams.my.id/api/session/list' => Http::response([
+                'sessions' => ['ig_srv_1'],
+                'loaded' => ['ig_srv_1'],
+            ], 200),
             'https://aiograpi.nams.my.id/api/session/import' => Http::response([
                 'ok' => true,
                 'session_name' => 'ig_baru',
@@ -215,17 +222,32 @@ class TebarInstagramAiograpiTest extends TestCase
             ], 200),
         ]);
 
+        // Non-admin: UI hides Password, Nama Session, and Sesi Server; endpoints enforce 403/422
+        $this->actingAs($regularUser);
+        $this->session(['tebar_profile_id' => $ws->id]);
+        $this->get('/akun')
+            ->assertOk()
+            ->assertDontSee('ig-session-name', false)
+            ->assertDontSee('ig-panel-password', false)
+            ->assertDontSee('data-ig-tab="server"', false);
+
+        $this->getJson('/api/instagram/sessions')->assertForbidden();
+        $this->postJson('/api/instagram/connect', [
+            'mode' => 'server_session',
+            'session_name' => 'ig_srv_1',
+        ])->assertForbidden();
+
+        // Password login mode is completely removed/rejected
         $this->postJson('/api/instagram/connect', [
             'mode' => 'password',
             'username' => 'toko_baru',
             'password' => 'secret',
-        ])->assertStatus(422)
-            ->assertJsonPath('suggest_sessionid', true);
+        ])->assertStatus(422);
 
+        // Import JSON works cleanly without Nama Session input
         $this->postJson('/api/instagram/connect', [
             'mode' => 'import_json',
-            'session_name' => 'ig_baru',
-            'settings_json' => json_encode(['uuids' => ['a' => 1], 'cookies' => ['sessionid' => 'imported-1']]),
+            'settings_json' => json_encode(['session_name' => 'ig_baru', 'uuids' => ['a' => 1], 'cookies' => ['sessionid' => 'imported-1']]),
         ])->assertCreated()
             ->assertJsonPath('ok', true)
             ->assertJsonPath('username', 'toko_baru');
@@ -238,5 +260,22 @@ class TebarInstagramAiograpiTest extends TestCase
             ->assertJsonPath('accounts.0.connections_count', 1)
             ->assertJsonPath('accounts.0.connections.0.label', 'Aiograpi')
             ->assertJsonPath('accounts.0.username', '@toko_baru');
+
+        // Admin sees Sesi Server tab and can list & export server sessions directly
+        $this->actingAs($admin);
+        $this->get('/akun')
+            ->assertOk()
+            ->assertSee('data-ig-tab="server"', false)
+            ->assertDontSee('ig-session-name', false)
+            ->assertDontSee('ig-panel-password', false);
+
+        $this->getJson('/api/instagram/sessions')
+            ->assertOk()
+            ->assertJsonPath('sessions.0.session_name', 'ig_srv_1');
+
+        $this->getJson('/api/instagram/sessions/ig_srv_1/export')
+            ->assertOk()
+            ->assertJsonPath('session_name', 'ig_srv_1')
+            ->assertJsonPath('settings.cookies.sessionid', 'imported-1');
     }
 }

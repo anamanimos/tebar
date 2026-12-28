@@ -19,10 +19,19 @@ class InstagramController extends Controller
     ) {}
 
     /**
-     * List existing sessions on the configured Aiograpi server.
+     * List existing sessions on the configured Aiograpi server (Admin only).
      */
     public function sessions(Request $request): JsonResponse
     {
+        if (! $request->user()?->isAdmin()) {
+            return response()->json([
+                'ok' => false,
+                'configured' => false,
+                'sessions' => [],
+                'message' => 'Hanya Administrator yang dapat mengakses daftar sesi server Aiograpi.',
+            ], 403);
+        }
+
         $cfg = $this->aiograpi->resolveConfig();
         if (! $cfg['is_configured']) {
             return response()->json([
@@ -44,22 +53,46 @@ class InstagramController extends Controller
     }
 
     /**
-     * Connect an Instagram account via Aiograpi (`sessionid`, `password`, `import_json`, `import_file`, or `server_session`).
+     * Export any saved session JSON directly from Aiograpi server (Admin only).
+     */
+    public function exportServerSession(Request $request, string $sessionName): JsonResponse
+    {
+        if (! $request->user()?->isAdmin()) {
+            return response()->json([
+                'ok' => false,
+                'message' => 'Hanya Administrator yang dapat mengekspor sesi server Aiograpi.',
+            ], 403);
+        }
+
+        $cleanName = $this->aiograpi->sanitizeSessionName($sessionName);
+        $settings = $this->aiograpi->exportSession($cleanName);
+        if (! is_array($settings)) {
+            return response()->json([
+                'ok' => false,
+                'message' => 'Data session tidak ditemukan atau gagal diekspor dari server Aiograpi.',
+            ], 404);
+        }
+
+        return response()->json([
+            'ok' => true,
+            'session_name' => $cleanName,
+            'settings' => $settings,
+        ]);
+    }
+
+    /**
+     * Connect an Instagram account via Aiograpi (`sessionid`, `import_json`, `import_file`, or admin `server_session`).
      * Supports linking with an existing Tebar account (`tebar_account_id`) so the account has 2 connections.
      */
     public function connect(Request $request): JsonResponse
     {
         $validated = $request->validate([
-            'mode' => ['required', 'string', 'in:sessionid,password,import_json,import_file,server_session'],
+            'mode' => ['required', 'string', 'in:sessionid,import_json,import_file,server_session'],
             'session_name' => ['nullable', 'string', 'max:120'],
             'workspace_id' => ['nullable', 'string', 'max:120'],
             'tebar_account_id' => ['nullable', 'string', 'max:120'],
             'tebar_username' => ['nullable', 'string', 'max:120'],
             'sessionid' => ['nullable', 'string', 'max:1000'],
-            'username' => ['nullable', 'string', 'max:120'],
-            'password' => ['nullable', 'string', 'max:255'],
-            'verification_code' => ['nullable', 'string', 'max:32'],
-            'relogin' => ['nullable', 'boolean'],
             'proxy' => ['nullable', 'string', 'max:255'],
             'settings_json' => ['nullable', 'string', 'max:250000'],
             'session_file' => ['nullable', 'file', 'max:2048'],
@@ -67,6 +100,14 @@ class InstagramController extends Controller
         ]);
 
         $user = $request->user();
+        $mode = $validated['mode'];
+        if ($mode === 'server_session' && ! $user?->isAdmin()) {
+            return response()->json([
+                'ok' => false,
+                'message' => 'Hanya Administrator yang dapat menghubungkan sesi dari server.',
+            ], 403);
+        }
+
         $resolver = app(WorkspaceContextResolver::class);
         $workspaceId = trim((string) ($validated['workspace_id'] ?? $resolver->activeWorkspaceId($request, $user)));
         if ($workspaceId !== '' && $user && ! $user->canAccessWorkspaceId($workspaceId)) {
@@ -75,15 +116,10 @@ class InstagramController extends Controller
 
         $tebarAccountId = trim((string) ($validated['tebar_account_id'] ?? ''));
         $tebarHandle = ltrim(trim((string) ($validated['tebar_username'] ?? '')), '@');
-        $mode = $validated['mode'];
 
         $rawSessionName = trim((string) ($validated['session_name'] ?? ''));
         if ($rawSessionName === '' && $mode !== 'server_session') {
-            $seed = $tebarHandle !== ''
-                ? $tebarHandle
-                : (trim((string) ($validated['username'] ?? '')) !== ''
-                    ? ltrim(trim((string) $validated['username']), '@')
-                    : Str::lower(Str::random(6)));
+            $seed = $tebarHandle !== '' ? $tebarHandle : Str::lower(Str::random(8));
             $rawSessionName = 'ig_'.$seed;
         }
 
@@ -95,7 +131,6 @@ class InstagramController extends Controller
         try {
             $authResult = match ($mode) {
                 'sessionid' => $this->handleSessionIdConnect($validated, $sessionName),
-                'password' => $this->handlePasswordConnect($validated, $sessionName),
                 'import_json' => $this->handleImportJsonConnect($validated, $sessionName),
                 'import_file' => $this->handleImportFileConnect($request, $validated, $sessionName),
                 'server_session' => $this->aiograpi->attachServerSession($sessionName),
@@ -104,7 +139,6 @@ class InstagramController extends Controller
             return response()->json([
                 'ok' => false,
                 'message' => $e->getMessage(),
-                'suggest_sessionid' => str_contains($e->getMessage(), 'ClientNeedsUpgradeError'),
             ], 422);
         }
 
@@ -319,28 +353,6 @@ class InstagramController extends Controller
      * @param  array<string, mixed>  $validated
      * @return array<string, mixed>
      */
-    private function handlePasswordConnect(array $validated, string $sessionName): array
-    {
-        $username = trim((string) ($validated['username'] ?? ''));
-        $password = (string) ($validated['password'] ?? '');
-        if ($username === '' || $password === '') {
-            throw new \InvalidArgumentException('Username dan password Instagram wajib diisi.');
-        }
-
-        return $this->aiograpi->loginByCredentials(
-            $username,
-            $password,
-            (string) ($validated['verification_code'] ?? ''),
-            $sessionName,
-            (bool) ($validated['relogin'] ?? false),
-            $validated['proxy'] ?? null
-        );
-    }
-
-    /**
-     * @param  array<string, mixed>  $validated
-     * @return array<string, mixed>
-     */
     private function handleImportJsonConnect(array $validated, string $sessionName): array
     {
         $raw = trim((string) ($validated['settings_json'] ?? ''));
@@ -381,8 +393,12 @@ class InstagramController extends Controller
             throw new \InvalidArgumentException('Isi file bukan JSON session yang valid.');
         }
 
+        $targetSession = isset($decoded['session_name']) && is_string($decoded['session_name']) && trim($decoded['session_name']) !== ''
+            ? $this->aiograpi->sanitizeSessionName($decoded['session_name'])
+            : $sessionName;
+
         return $this->aiograpi->importSessionFile(
-            $sessionName,
+            $targetSession,
             $contents,
             $file->getClientOriginalName() ?: 'session.json',
             (bool) ($validated['override_app_version'] ?? false)

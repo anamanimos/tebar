@@ -5266,8 +5266,8 @@ a {
 }
 
 .ig-auth-tabs {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  display: flex;
+  align-items: center;
   gap: 4px;
   padding: 3px;
   border-radius: 10px;
@@ -5276,13 +5276,15 @@ a {
 }
 
 .ig-auth-tab {
+  flex: 1;
+  min-width: 0;
   height: 30px;
-  padding: 0 6px;
+  padding: 0 8px;
   border: 0;
   border-radius: 7px;
   background: transparent;
   color: var(--muted-text);
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
