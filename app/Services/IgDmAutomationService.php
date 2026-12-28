@@ -1,0 +1,778 @@
+<?php
+
+namespace App\Services;
+
+use App\Models\IgDmCampaign;
+use App\Models\IgDmOptout;
+use App\Models\IgDmTarget;
+use App\Models\InstagramConnection;
+use App\Models\User;
+use App\Models\WaTemplate;
+use Carbon\Carbon;
+use Illuminate\Support\Collection;
+use RuntimeException;
+
+class IgDmAutomationService
+{
+    public const FATAL_ERROR_MARKERS = [
+        'ChallengeRequired',
+        'FeedbackRequired',
+        'LoginRequired',
+        'Please wait a few minutes',
+        'spam',
+        'rate limit',
+        '429',
+        '403',
+        '401',
+    ];
+
+    public function __construct(
+        private readonly AiograpiService $aiograpi,
+    ) {}
+
+    /**
+     * List ONLY active Instagram connections powered by Aiograpi (never Tebar-only accounts).
+     *
+     * @return Collection<int, InstagramConnection>
+     */
+    public function listEligibleAiograpiSenders(?User $user, ?string $workspaceId = null): Collection
+    {
+        if (! InstagramConnection::tableReady()) {
+            return collect();
+        }
+
+        return InstagramConnection::query()
+            ->accessibleBy($user, $workspaceId)
+            ->where('status', 'active')
+            ->orderByDesc('connected_at')
+            ->orderByDesc('id')
+            ->get();
+    }
+
+    /**
+     * Validate that a chosen connection ID belongs to an active Aiograpi InstagramConnection accessible by user.
+     */
+    public function requireEligibleSender(int $connectionId, ?User $user, ?string $workspaceId = null): InstagramConnection
+    {
+        $conn = InstagramConnection::query()
+            ->accessibleBy($user, $workspaceId)
+            ->whereKey($connectionId)
+            ->first();
+
+        if (! $conn) {
+            throw new RuntimeException('Akun pengirim tidak ditemukan atau hanya terkoneksi via Tebar API. DM hanya bisa menggunakan akun Instagram Aiograpi.');
+        }
+
+        if ($conn->status !== 'active') {
+            throw new RuntimeException('Akun Aiograpi @'.($conn->username ?: $conn->session_name).' tidak aktif. Silakan Sync Sesi terlebih dahulu di halaman Akun.');
+        }
+
+        return $conn;
+    }
+
+    /**
+     * Search Instagram candidate accounts by keyword via Aiograpi (`search_users`, `hashtag_recent`, `hashtag_top`).
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    public function searchCandidates(
+        InstagramConnection $conn,
+        string $keyword,
+        string $source = 'search_users',
+        int $limit = 30,
+        ?string $workspaceId = null
+    ): array {
+        if ($conn->status !== 'active') {
+            throw new RuntimeException('Akun pencari Aiograpi tidak aktif.');
+        }
+
+        $cleanKeyword = trim($keyword);
+        if ($cleanKeyword === '') {
+            throw new RuntimeException('Kata kunci pencarian wajib diisi.');
+        }
+
+        $limit = max(5, min(60, $limit));
+        $cleanTag = ltrim($cleanKeyword, '#@');
+        $cleanTag = preg_replace('/\s+/', '', $cleanTag) ?? $cleanTag;
+
+        $method = match ($source) {
+            'hashtag_recent' => 'hashtag_medias_recent',
+            'hashtag_top' => 'hashtag_medias_top',
+            default => 'search_users',
+        };
+
+        $kwargs = $method === 'search_users'
+            ? ['query' => $cleanKeyword]
+            : ['name' => $cleanTag !== '' ? $cleanTag : $cleanKeyword, 'amount' => min(40, max(12, $limit))];
+
+        $res = $this->aiograpi->callMethod($method, $conn->session_name, [], $kwargs, true);
+        if (! ($res['ok'] ?? false)) {
+            throw new RuntimeException($res['message'] ?? 'Pencarian Instagram via Aiograpi gagal.');
+        }
+
+        $rawItems = is_array($res['result'] ?? null) ? $res['result'] : [];
+        $candidates = [];
+        $seenIds = [];
+
+        foreach ($rawItems as $item) {
+            if (! is_array($item)) {
+                continue;
+            }
+
+            $userObj = $method === 'search_users'
+                ? $item
+                : (is_array($item['user'] ?? null) ? $item['user'] : []);
+
+            $igId = trim((string) ($userObj['pk'] ?? $userObj['id'] ?? ''));
+            $username = ltrim(trim((string) ($userObj['username'] ?? '')), '@');
+            if ($igId === '' || $username === '' || isset($seenIds[$igId])) {
+                continue;
+            }
+
+            // Skip self-account
+            if ($conn->ig_user_id !== null && $conn->ig_user_id !== '' && $igId === (string) $conn->ig_user_id) {
+                continue;
+            }
+
+            $seenIds[$igId] = true;
+            $candidates[] = [
+                'ig_user_id' => $igId,
+                'username' => $username,
+                'full_name' => trim((string) ($userObj['full_name'] ?? '')) ?: $username,
+                'avatar_url' => trim((string) ($userObj['profile_pic_url'] ?? $userObj['profile_pic_url_hd'] ?? '')) ?: null,
+                'biography' => trim((string) ($userObj['biography'] ?? '')) ?: null,
+                'follower_count' => isset($userObj['follower_count']) ? (int) $userObj['follower_count'] : null,
+                'is_private' => (bool) ($userObj['is_private'] ?? false),
+                'is_verified' => (bool) ($userObj['is_verified'] ?? false),
+                'source_label' => $method === 'search_users' ? 'search:'.$cleanKeyword : 'hashtag:#'.$cleanTag,
+            ];
+
+            if (count($candidates) >= $limit) {
+                break;
+            }
+        }
+
+        // Annotate previous DM history & opt-outs in this workspace
+        $igIds = array_column($candidates, 'ig_user_id');
+        $sentHistory = [];
+        if ($igIds !== [] && IgDmTarget::tableReady()) {
+            $rows = IgDmTarget::query()
+                ->when($workspaceId !== null && $workspaceId !== '', fn ($q) => $q->where('workspace_id', $workspaceId))
+                ->whereIn('ig_user_id', $igIds)
+                ->where('status', 'sent')
+                ->orderByDesc('sent_at')
+                ->get(['ig_user_id', 'sent_at']);
+            foreach ($rows as $row) {
+                if (! isset($sentHistory[$row->ig_user_id])) {
+                    $sentHistory[$row->ig_user_id] = optional($row->sent_at)?->setTimezone('Asia/Jakarta')->format('d M Y H:i').' WIB';
+                }
+            }
+        }
+
+        $optouts = [];
+        if ($igIds !== [] && IgDmOptout::tableReady()) {
+            $optouts = IgDmOptout::query()
+                ->when($workspaceId !== null && $workspaceId !== '', fn ($q) => $q->where('workspace_id', $workspaceId))
+                ->whereIn('ig_user_id', $igIds)
+                ->pluck('reason', 'ig_user_id')
+                ->all();
+        }
+
+        return array_map(function (array $c) use ($sentHistory, $optouts): array {
+            $id = $c['ig_user_id'];
+            $alreadySent = isset($sentHistory[$id]);
+            $isOptedOut = array_key_exists($id, $optouts);
+            $c['already_sent_before'] = $alreadySent;
+            $c['last_sent_at_label'] = $sentHistory[$id] ?? null;
+            $c['is_opted_out'] = $isOptedOut;
+            $c['optout_reason'] = $isOptedOut ? ($optouts[$id] ?: 'Daftar abaikan') : null;
+            $c['default_selected'] = ! $alreadySent && ! $isOptedOut && ! $c['is_private'];
+
+            return $c;
+        }, $candidates);
+    }
+
+    /**
+     * Evaluate hourly, daily, and quiet-hours constraints for a sender account.
+     *
+     * @return array{allowed: bool, sent_last_hour: int, sent_today: int, reason: string|null, next_available_at: Carbon|null}
+     */
+    public function calculateSenderRateState(InstagramConnection $sender, IgDmCampaign $campaign): array
+    {
+        $nowUtc = now();
+        $nowWib = Carbon::now('Asia/Jakarta');
+        $startOfTodayUtc = $nowWib->copy()->startOfDay()->utc();
+
+        $sentLastHour = IgDmTarget::query()
+            ->where('sender_connection_id', $sender->id)
+            ->where('status', 'sent')
+            ->where('sent_at', '>=', $nowUtc->copy()->subHour())
+            ->count();
+
+        $sentToday = IgDmTarget::query()
+            ->where('sender_connection_id', $sender->id)
+            ->where('status', 'sent')
+            ->where('sent_at', '>=', $startOfTodayUtc)
+            ->count();
+
+        $hourlyLimit = max(1, (int) $campaign->hourly_limit);
+        $dailyLimit = max(1, (int) $campaign->daily_limit);
+
+        // 1. Check quiet / active hours window in WIB
+        $startStr = trim((string) ($campaign->active_hours_start ?? ''));
+        $endStr = trim((string) ($campaign->active_hours_end ?? ''));
+        if ($startStr !== '' && $endStr !== '' && preg_match('/^\d{2}:\d{2}$/', $startStr) && preg_match('/^\d{2}:\d{2}$/', $endStr)) {
+            $todayStart = Carbon::createFromFormat('Y-m-d H:i', $nowWib->format('Y-m-d').' '.$startStr, 'Asia/Jakarta');
+            $todayEnd = Carbon::createFromFormat('Y-m-d H:i', $nowWib->format('Y-m-d').' '.$endStr, 'Asia/Jakarta');
+            if ($todayEnd->lessThanOrEqualTo($todayStart)) {
+                $todayEnd->addDay();
+            }
+
+            if ($nowWib->lt($todayStart) || $nowWib->gt($todayEnd)) {
+                $nextStart = $nowWib->lt($todayStart) ? $todayStart : $todayStart->copy()->addDay();
+
+                return [
+                    'allowed' => false,
+                    'sent_last_hour' => $sentLastHour,
+                    'sent_today' => $sentToday,
+                    'reason' => "Di luar jam aktif ({$startStr}–{$endStr} WIB).",
+                    'next_available_at' => $nextStart->utc()->addSeconds(random_int(5, 45)),
+                ];
+            }
+        }
+
+        // 2. Check daily limit
+        if ($sentToday >= $dailyLimit) {
+            $nextMorning = $nowWib->copy()->addDay()->setTimeFromTimeString($startStr !== '' ? $startStr : '08:00');
+
+            return [
+                'allowed' => false,
+                'sent_last_hour' => $sentLastHour,
+                'sent_today' => $sentToday,
+                'reason' => "Batas harian tercapai ({$sentToday}/{$dailyLimit} DM hari ini).",
+                'next_available_at' => $nextMorning->utc()->addSeconds(random_int(15, 90)),
+            ];
+        }
+
+        // 3. Check hourly limit
+        if ($sentLastHour >= $hourlyLimit) {
+            $oldestInWindow = IgDmTarget::query()
+                ->where('sender_connection_id', $sender->id)
+                ->where('status', 'sent')
+                ->where('sent_at', '>=', $nowUtc->copy()->subHour())
+                ->orderBy('sent_at')
+                ->first();
+
+            $resumeAt = $oldestInWindow?->sent_at
+                ? $oldestInWindow->sent_at->copy()->addHour()->addSeconds(random_int(10, 40))
+                : $nowUtc->copy()->addMinutes(10);
+
+            return [
+                'allowed' => false,
+                'sent_last_hour' => $sentLastHour,
+                'sent_today' => $sentToday,
+                'reason' => "Batas per jam tercapai ({$sentLastHour}/{$hourlyLimit} DM dalam 1 jam terakhir).",
+                'next_available_at' => $resumeAt,
+            ];
+        }
+
+        return [
+            'allowed' => true,
+            'sent_last_hour' => $sentLastHour,
+            'sent_today' => $sentToday,
+            'reason' => null,
+            'next_available_at' => null,
+        ];
+    }
+
+    /**
+     * Pick and render next variant message for the target using round-robin rolling.
+     *
+     * @return array{index: int, text: string}
+     */
+    public function renderNextMessage(IgDmCampaign $campaign, IgDmTarget $target): array
+    {
+        $rawTemplate = null;
+        $variantIdx = 0;
+
+        if ($campaign->wa_template_id && WaTemplate::tableReady()) {
+            $tpl = $campaign->template()->first();
+            if ($tpl instanceof WaTemplate) {
+                $rolled = $tpl->rollNext();
+                if ($rolled !== null) {
+                    $rawTemplate = $rolled['text'];
+                    $variantIdx = $rolled['index'];
+                }
+            }
+        }
+
+        if ($rawTemplate === null) {
+            $variants = array_values(array_filter(
+                is_array($campaign->message_variants) ? $campaign->message_variants : [],
+                fn ($v) => is_string($v) && trim($v) !== ''
+            ));
+            if ($variants === []) {
+                throw new RuntimeException('Campaign belum memiliki template atau teks DM.');
+            }
+            $variantIdx = ((int) $campaign->last_variant_index + 1) % count($variants);
+            $rawTemplate = $variants[$variantIdx];
+            $campaign->update(['last_variant_index' => $variantIdx]);
+        }
+
+        $displayName = trim((string) ($target->full_name ?: $target->username));
+        $rendered = WaTemplate::renderText($rawTemplate, [
+            'nama' => $displayName,
+            'name' => $displayName,
+            'full_name' => $displayName,
+            'username' => '@'.ltrim((string) $target->username, '@'),
+            'handle' => ltrim((string) $target->username, '@'),
+            'keyword' => (string) ($campaign->keyword ?? ''),
+        ]);
+
+        return [
+            'index' => $variantIdx,
+            'text' => $rendered,
+        ];
+    }
+
+    /**
+     * Process all due running campaigns (invoked every minute by scheduler).
+     *
+     * @return array{processed_campaigns: int, sent: int, skipped: int, failed: int, paused: int}
+     */
+    public function processDueCampaigns(): array
+    {
+        $summary = [
+            'processed_campaigns' => 0,
+            'sent' => 0,
+            'skipped' => 0,
+            'failed' => 0,
+            'paused' => 0,
+        ];
+
+        if (! IgDmCampaign::tableReady() || ! IgDmTarget::tableReady()) {
+            return $summary;
+        }
+
+        $campaigns = IgDmCampaign::query()
+            ->where('status', 'running')
+            ->where(function ($q): void {
+                $q->whereNull('next_run_at')
+                    ->orWhere('next_run_at', '<=', now());
+            })
+            ->orderBy('next_run_at')
+            ->limit(15)
+            ->get();
+
+        foreach ($campaigns as $campaign) {
+            $summary['processed_campaigns']++;
+            $res = $this->processSingleStep($campaign, false);
+            $summary['sent'] += $res['sent'];
+            $summary['skipped'] += $res['skipped'];
+            $summary['failed'] += $res['failed'];
+            if ($res['paused']) {
+                $summary['paused']++;
+            }
+        }
+
+        return $summary;
+    }
+
+    /**
+     * Execute one DM step for a campaign (skipping duplicates/optouts immediately until 1 send or rate-limit wait).
+     *
+     * @return array{status: string, message: string, sent: int, skipped: int, failed: int, paused: bool}
+     */
+    public function processSingleStep(IgDmCampaign $campaign, bool $ignoreNextRunAt = false): array
+    {
+        $result = ['status' => 'idle', 'message' => '', 'sent' => 0, 'skipped' => 0, 'failed' => 0, 'paused' => false];
+
+        if (! $ignoreNextRunAt && $campaign->next_run_at !== null && $campaign->next_run_at->gt(now())) {
+            return [
+                'status' => 'waiting_delay',
+                'message' => 'Menunggu jadwal berikutnya pada '.$campaign->next_run_at->setTimezone('Asia/Jakarta')->format('H:i:s').' WIB.',
+                'sent' => 0,
+                'skipped' => 0,
+                'failed' => 0,
+                'paused' => false,
+            ];
+        }
+
+        /** @var InstagramConnection|null $sender */
+        $sender = $campaign->senderConnection()->first();
+        if (! $sender || $sender->status !== 'active') {
+            $reason = 'Akun Aiograpi pengirim tidak aktif atau terputus.';
+            $campaign->update([
+                'status' => 'error_paused',
+                'pause_reason' => $reason,
+                'next_run_at' => null,
+            ]);
+
+            return ['status' => 'error_paused', 'message' => $reason, 'sent' => 0, 'skipped' => 0, 'failed' => 0, 'paused' => true];
+        }
+
+        // Resolve next eligible selected target (handle skips immediately without wasting a cycle)
+        $target = null;
+        while (true) {
+            /** @var IgDmTarget|null $candidate */
+            $candidate = $campaign->targets()
+                ->where('is_selected', true)
+                ->whereIn('status', ['pending', 'queued'])
+                ->orderBy('id')
+                ->first();
+
+            if (! $candidate) {
+                $campaign->update([
+                    'status' => 'completed',
+                    'completed_at' => now(),
+                    'next_run_at' => null,
+                    'pause_reason' => null,
+                ]);
+
+                return [
+                    'status' => 'completed',
+                    'message' => 'Semua target terpilih telah selesai diproses.',
+                    'sent' => $result['sent'],
+                    'skipped' => $result['skipped'],
+                    'failed' => $result['failed'],
+                    'paused' => false,
+                ];
+            }
+
+            if ($this->shouldSkipTarget($campaign, $candidate)) {
+                $candidate->update([
+                    'status' => 'skipped',
+                    'error_message' => 'Dilewati (sudah pernah di-DM atau ada di daftar abaikan).',
+                ]);
+                $result['skipped']++;
+                continue;
+            }
+
+            $target = $candidate;
+            break;
+        }
+
+        // Enforce hourly, daily, and quiet-hours safety limits
+        $rate = $this->calculateSenderRateState($sender, $campaign);
+        if (! $rate['allowed']) {
+            $campaign->update([
+                'next_run_at' => $rate['next_available_at'] ?? now()->addMinutes(5),
+                'pause_reason' => $rate['reason'],
+            ]);
+
+            return [
+                'status' => 'rate_limited',
+                'message' => (string) $rate['reason'],
+                'sent' => 0,
+                'skipped' => $result['skipped'],
+                'failed' => 0,
+                'paused' => false,
+            ];
+        }
+
+        // Render round-robin variant text & send DM via Aiograpi
+        $rendered = $this->renderNextMessage($campaign, $target);
+        $sendRes = $this->aiograpi->callMethod(
+            'direct_send',
+            $sender->session_name,
+            [],
+            [
+                'text' => $rendered['text'],
+                'user_ids' => [(int) $target->ig_user_id],
+            ],
+            true
+        );
+
+        $minDelay = max(15, (int) $campaign->delay_min_seconds);
+        $maxDelay = max($minDelay, (int) $campaign->delay_max_seconds);
+        $nextDelay = random_int($minDelay, $maxDelay);
+
+        if ($sendRes['ok'] ?? false) {
+            $target->update([
+                'status' => 'sent',
+                'sender_connection_id' => $sender->id,
+                'rendered_message' => $rendered['text'],
+                'variant_index' => $rendered['index'],
+                'error_message' => null,
+                'sent_at' => now(),
+            ]);
+            $result['sent'] = 1;
+
+            $remaining = $campaign->targets()
+                ->where('is_selected', true)
+                ->whereIn('status', ['pending', 'queued'])
+                ->count();
+
+            if ($remaining === 0) {
+                $campaign->update([
+                    'status' => 'completed',
+                    'last_sent_at' => now(),
+                    'completed_at' => now(),
+                    'next_run_at' => null,
+                    'pause_reason' => null,
+                ]);
+            } else {
+                $campaign->update([
+                    'last_sent_at' => now(),
+                    'next_run_at' => now()->addSeconds($nextDelay),
+                    'pause_reason' => null,
+                ]);
+            }
+
+            return [
+                'status' => 'sent',
+                'message' => 'DM terkirim ke @'.$target->username.' via @'.($sender->username ?: $sender->session_name).'.',
+                'sent' => 1,
+                'skipped' => $result['skipped'],
+                'failed' => 0,
+                'paused' => false,
+            ];
+        }
+
+        $errMsg = (string) ($sendRes['message'] ?? 'Gagal mengirim DM via Aiograpi.');
+        $target->update([
+            'status' => 'failed',
+            'sender_connection_id' => $sender->id,
+            'rendered_message' => $rendered['text'],
+            'variant_index' => $rendered['index'],
+            'error_message' => $errMsg,
+        ]);
+        $result['failed'] = 1;
+
+        if ($this->isFatalCircuitBreakerError($errMsg)) {
+            $campaign->update([
+                'status' => 'error_paused',
+                'pause_reason' => 'Auto-pause demi keamanan akun: '.$errMsg,
+                'next_run_at' => null,
+            ]);
+
+            if (stripos($errMsg, 'LoginRequired') !== false || stripos($errMsg, 'ChallengeRequired') !== false) {
+                $sender->update([
+                    'status' => 'expired',
+                    'last_error' => $errMsg,
+                ]);
+            }
+
+            return [
+                'status' => 'error_paused',
+                'message' => $errMsg,
+                'sent' => 0,
+                'skipped' => $result['skipped'],
+                'failed' => 1,
+                'paused' => true,
+            ];
+        }
+
+        // Single-target error -> keep campaign moving after random delay
+        $remaining = $campaign->targets()
+            ->where('is_selected', true)
+            ->whereIn('status', ['pending', 'queued'])
+            ->count();
+
+        $campaign->update([
+            'status' => $remaining === 0 ? 'completed' : 'running',
+            'completed_at' => $remaining === 0 ? now() : null,
+            'next_run_at' => $remaining === 0 ? null : now()->addSeconds($nextDelay),
+        ]);
+
+        return [
+            'status' => 'failed',
+            'message' => 'Gagal kirim ke @'.$target->username.': '.$errMsg,
+            'sent' => 0,
+            'skipped' => $result['skipped'],
+            'failed' => 1,
+            'paused' => false,
+        ];
+    }
+
+    /**
+     * Build statistics and recent DM result rows for the active workspace.
+     *
+     * @param  array<string, mixed>  $filters
+     * @return array<string, mixed>
+     */
+    public function getWorkspaceStats(?User $user, ?string $workspaceId = null, array $filters = []): array
+    {
+        if (! IgDmCampaign::tableReady() || ! IgDmTarget::tableReady()) {
+            return [
+                'summary' => [
+                    'total_campaigns' => 0,
+                    'running_campaigns' => 0,
+                    'total_sent' => 0,
+                    'sent_today' => 0,
+                    'sent_last_hour' => 0,
+                    'queued' => 0,
+                    'skipped' => 0,
+                    'failed' => 0,
+                    'success_rate' => 0,
+                    'optouts' => 0,
+                ],
+                'campaigns' => [],
+                'results' => [],
+            ];
+        }
+
+        $nowUtc = now();
+        $todayStartUtc = Carbon::now('Asia/Jakarta')->startOfDay()->utc();
+
+        $baseTargets = IgDmTarget::query()->accessibleBy($user, $workspaceId);
+        $totalSent = (clone $baseTargets)->where('status', 'sent')->count();
+        $sentToday = (clone $baseTargets)->where('status', 'sent')->where('sent_at', '>=', $todayStartUtc)->count();
+        $sentLastHour = (clone $baseTargets)->where('status', 'sent')->where('sent_at', '>=', $nowUtc->copy()->subHour())->count();
+        $queuedCount = (clone $baseTargets)->where('is_selected', true)->whereIn('status', ['pending', 'queued'])->count();
+        $skippedCount = (clone $baseTargets)->where('status', 'skipped')->count();
+        $failedCount = (clone $baseTargets)->where('status', 'failed')->count();
+        $denom = $totalSent + $failedCount;
+        $successRate = $denom > 0 ? round(($totalSent / $denom) * 100, 1) : 0.0;
+
+        $campaigns = IgDmCampaign::query()
+            ->accessibleBy($user, $workspaceId)
+            ->with(['senderConnection', 'template'])
+            ->withCount([
+                'targets as selected_count' => fn ($q) => $q->where('is_selected', true),
+                'targets as sent_count' => fn ($q) => $q->where('status', 'sent'),
+                'targets as queued_count' => fn ($q) => $q->where('is_selected', true)->whereIn('status', ['pending', 'queued']),
+                'targets as skipped_count' => fn ($q) => $q->where('status', 'skipped'),
+                'targets as failed_count' => fn ($q) => $q->where('status', 'failed'),
+            ])
+            ->orderByDesc('id')
+            ->get()
+            ->map(function (IgDmCampaign $c): array {
+                return [
+                    'id' => $c->id,
+                    'name' => $c->name,
+                    'keyword' => $c->keyword,
+                    'search_source' => $c->search_source,
+                    'status' => $c->status,
+                    'pause_reason' => $c->pause_reason,
+                    'hourly_limit' => $c->hourly_limit,
+                    'daily_limit' => $c->daily_limit,
+                    'delay_min_seconds' => $c->delay_min_seconds,
+                    'delay_max_seconds' => $c->delay_max_seconds,
+                    'active_hours_start' => $c->active_hours_start,
+                    'active_hours_end' => $c->active_hours_end,
+                    'sender_connection_id' => $c->sender_connection_id,
+                    'sender_label' => $c->senderConnection
+                        ? '@'.($c->senderConnection->username ?: $c->senderConnection->session_name)
+                        : '-',
+                    'template_name' => $c->template?->name ?: 'Custom Variant ('.count((array) ($c->message_variants ?? [])).')',
+                    'selected_count' => (int) ($c->selected_count ?? 0),
+                    'sent_count' => (int) ($c->sent_count ?? 0),
+                    'queued_count' => (int) ($c->queued_count ?? 0),
+                    'skipped_count' => (int) ($c->skipped_count ?? 0),
+                    'failed_count' => (int) ($c->failed_count ?? 0),
+                    'next_run_wib' => $c->next_run_at ? $c->next_run_at->setTimezone('Asia/Jakarta')->format('d M H:i:s').' WIB' : null,
+                    'last_sent_wib' => $c->last_sent_at ? $c->last_sent_at->setTimezone('Asia/Jakarta')->format('d M H:i').' WIB' : null,
+                    'created_wib' => optional($c->created_at)?->setTimezone('Asia/Jakarta')->format('d M H:i').' WIB',
+                ];
+            })
+            ->values()
+            ->all();
+
+        $resultsQuery = IgDmTarget::query()
+            ->accessibleBy($user, $workspaceId)
+            ->with(['campaign:id,name,keyword', 'senderConnection:id,username,session_name'])
+            ->where('is_selected', true);
+
+        if (! empty($filters['status']) && $filters['status'] !== 'all') {
+            $resultsQuery->where('status', (string) $filters['status']);
+        }
+        if (! empty($filters['campaign_id'])) {
+            $resultsQuery->where('campaign_id', (int) $filters['campaign_id']);
+        }
+        if (! empty($filters['sender_id'])) {
+            $resultsQuery->where('sender_connection_id', (int) $filters['sender_id']);
+        }
+        if (! empty($filters['q'])) {
+            $q = trim((string) $filters['q']);
+            $resultsQuery->where(function ($sub) use ($q): void {
+                $sub->where('username', 'like', "%{$q}%")
+                    ->orWhere('full_name', 'like', "%{$q}%")
+                    ->orWhere('rendered_message', 'like', "%{$q}%");
+            });
+        }
+
+        $results = $resultsQuery
+            ->orderByDesc('sent_at')
+            ->orderByDesc('id')
+            ->limit(150)
+            ->get()
+            ->map(fn (IgDmTarget $t) => [
+                'id' => $t->id,
+                'campaign_id' => $t->campaign_id,
+                'campaign_name' => $t->campaign?->name ?? '-',
+                'keyword' => $t->campaign?->keyword ?? '',
+                'ig_user_id' => $t->ig_user_id,
+                'username' => $t->username,
+                'full_name' => $t->full_name,
+                'avatar_url' => $t->avatar_url,
+                'sender_label' => $t->senderConnection
+                    ? '@'.($t->senderConnection->username ?: $t->senderConnection->session_name)
+                    : '-',
+                'status' => $t->status,
+                'rendered_message' => $t->rendered_message,
+                'error_message' => $t->error_message,
+                'sent_at_wib' => $t->sent_at ? $t->sent_at->setTimezone('Asia/Jakarta')->format('d M Y H:i').' WIB' : null,
+            ])
+            ->values()
+            ->all();
+
+        $optoutsCount = IgDmOptout::tableReady()
+            ? IgDmOptout::query()
+                ->when($workspaceId !== null && $workspaceId !== '', fn ($q) => $q->where('workspace_id', $workspaceId))
+                ->count()
+            : 0;
+
+        return [
+            'summary' => [
+                'total_campaigns' => count($campaigns),
+                'running_campaigns' => count(array_filter($campaigns, fn ($c) => $c['status'] === 'running')),
+                'total_sent' => $totalSent,
+                'sent_today' => $sentToday,
+                'sent_last_hour' => $sentLastHour,
+                'queued' => $queuedCount,
+                'skipped' => $skippedCount,
+                'failed' => $failedCount,
+                'success_rate' => $successRate,
+                'optouts' => $optoutsCount,
+            ],
+            'campaigns' => $campaigns,
+            'results' => $results,
+        ];
+    }
+
+    private function shouldSkipTarget(IgDmCampaign $campaign, IgDmTarget $target): bool
+    {
+        if (IgDmOptout::tableReady()) {
+            $optedOut = IgDmOptout::query()
+                ->when($campaign->workspace_id !== null && $campaign->workspace_id !== '', fn ($q) => $q->where('workspace_id', $campaign->workspace_id))
+                ->where('ig_user_id', $target->ig_user_id)
+                ->exists();
+            if ($optedOut) {
+                return true;
+            }
+        }
+
+        if ($campaign->skip_already_dmed) {
+            return IgDmTarget::query()
+                ->when($campaign->workspace_id !== null && $campaign->workspace_id !== '', fn ($q) => $q->where('workspace_id', $campaign->workspace_id))
+                ->where('ig_user_id', $target->ig_user_id)
+                ->where('status', 'sent')
+                ->where('id', '!=', $target->id)
+                ->exists();
+        }
+
+        return false;
+    }
+
+    private function isFatalCircuitBreakerError(string $message): bool
+    {
+        foreach (self::FATAL_ERROR_MARKERS as $marker) {
+            if (stripos($message, $marker) !== false) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+}

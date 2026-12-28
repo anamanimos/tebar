@@ -8,6 +8,7 @@ use App\Http\Controllers\BulkPostController;
 use App\Http\Controllers\ContactController;
 use App\Http\Controllers\DraftController;
 use App\Http\Controllers\GalleryController;
+use App\Http\Controllers\IgDmAutomationController;
 use App\Http\Controllers\InboxController;
 use App\Http\Controllers\InstagramController;
 use App\Http\Controllers\PostController;
@@ -155,6 +156,16 @@ Route::middleware(['auth', 'active.user'])->group(function () {
     Route::patch('/agents/{agent}', [AgentController::class, 'update'])->name('agents.update');
     Route::delete('/agents/{agent}', [AgentController::class, 'destroy'])->name('agents.destroy');
     Route::post('/agents/{agent}/test', [AgentController::class, 'testChat'])->name('agents.test');
+
+    // Instagram DM Automation (Aiograpi)
+    Route::get('/dm-automation', [IgDmAutomationController::class, 'index'])->name('dm.index');
+    Route::get('/dm-automation/export', [IgDmAutomationController::class, 'exportCsv'])->name('dm.export');
+    Route::post('/api/dm-automation/search', [IgDmAutomationController::class, 'search'])->name('api.dm.search');
+    Route::post('/api/dm-automation/campaigns', [IgDmAutomationController::class, 'storeCampaign'])->name('api.dm.campaigns.store');
+    Route::post('/api/dm-automation/campaigns/{campaign}/status', [IgDmAutomationController::class, 'updateStatus'])->name('api.dm.campaigns.status');
+    Route::delete('/api/dm-automation/campaigns/{campaign}', [IgDmAutomationController::class, 'destroyCampaign'])->name('api.dm.campaigns.destroy');
+    Route::get('/api/dm-automation/stats', [IgDmAutomationController::class, 'stats'])->name('api.dm.stats');
+    Route::post('/api/dm-automation/optout', [IgDmAutomationController::class, 'toggleOptout'])->name('api.dm.optout');
 
     // Admin User, ERP SSO & WhatsApp GOWA Management
     Route::middleware('admin')->group(function () {
