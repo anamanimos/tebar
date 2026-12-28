@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\AiProvider;
 use App\Models\Setting;
 use App\Services\BulkAiService;
 use App\Services\MediaRetentionService;
@@ -60,10 +61,14 @@ class SettingsController extends Controller
         $tgCfg = $this->telegramStorage->resolveConfig();
         $retentionPolicy = $this->retentionService->resolveDefaultPolicy(null, $tebarCreds['profile_id'] ?: null);
 
+        $aiProviders = $this->bulkAiService->listProviders()->map(fn (AiProvider $p) => $this->serializeAiProvider($p))->values()->all();
+
         return view('settings', [
             'payload' => $payload,
             'activeNav' => 'settings',
             'settingsSection' => $section,
+            'aiProviders' => $aiProviders,
+            'aiPresets' => AiProvider::presets(),
             'tebarSettings' => [
                 'base_url' => $this->apiClient->baseUrl(),
                 'profile_id' => $tebarCreds['profile_id'],
@@ -161,6 +166,7 @@ class SettingsController extends Controller
                 $pairs['ai.cloudflare.api_token'] = trim((string) $validated['cloudflare_api_token']);
             }
             Setting::setMany($pairs);
+            $this->bulkAiService->syncLegacySaveToProviders($pairs);
             $request->session()->forget('tebar_bulk_ai');
         }
 
@@ -200,6 +206,415 @@ class SettingsController extends Controller
         };
 
         return redirect()->route($redirectRoute)->with('toast', 'Pengaturan berhasil disimpan ke database.');
+    }
+
+    /**
+     * Store a new custom/preset AI provider with full protocol & model specs.
+     */
+    public function storeAiProvider(Request $request): JsonResponse
+    {
+        if (! AiProvider::tableReady()) {
+            return response()->json(['ok' => false, 'message' => 'Tabel ai_providers belum dimigrasi.'], 422);
+        }
+
+        $data = $this->validateAiProviderPayload($request, false);
+        $uid = auth()->check() ? (int) auth()->id() : null;
+
+        if (! empty($data['is_default'])) {
+            AiProvider::query()->forOwner($uid)->update(['is_default' => false]);
+            $data['is_active'] = true;
+        } elseif (! AiProvider::query()->forOwner($uid)->exists()) {
+            $data['is_default'] = true;
+            $data['is_active'] = true;
+        }
+
+        $provider = AiProvider::query()->create($data + ['user_id' => $uid]);
+        if ($provider->is_default) {
+            $this->syncProviderToLegacySettings($provider);
+        }
+        Cache::flush();
+
+        return response()->json([
+            'ok' => true,
+            'provider' => $this->serializeAiProvider($provider),
+            'message' => "Provider AI \"{$provider->name}\" berhasil ditambahkan.",
+        ], 201);
+    }
+
+    /**
+     * Update an existing AI provider's specs and credentials.
+     */
+    public function updateAiProvider(Request $request, AiProvider $aiProvider): JsonResponse
+    {
+        if (! $this->canAccessAiProvider($request, $aiProvider)) {
+            return response()->json(['ok' => false, 'message' => 'Tidak diizinkan mengubah provider ini.'], 403);
+        }
+
+        $data = $this->validateAiProviderPayload($request, true);
+        if ($request->boolean('clear_api_key')) {
+            $data['api_key'] = '';
+        } elseif (array_key_exists('api_key', $data) && trim((string) $data['api_key']) === '') {
+            unset($data['api_key']);
+        }
+
+        $uid = auth()->check() ? (int) auth()->id() : null;
+        if (! empty($data['is_default'])) {
+            AiProvider::query()->forOwner($uid)->where('id', '!=', $aiProvider->id)->update(['is_default' => false]);
+            $data['is_active'] = true;
+        }
+
+        $aiProvider->update($data);
+        $aiProvider->refresh();
+
+        if ($aiProvider->is_default) {
+            $this->syncProviderToLegacySettings($aiProvider);
+        }
+        Cache::flush();
+
+        return response()->json([
+            'ok' => true,
+            'provider' => $this->serializeAiProvider($aiProvider),
+            'message' => "Provider AI \"{$aiProvider->name}\" berhasil diperbarui.",
+        ]);
+    }
+
+    /**
+     * Mark one saved AI provider as primary default.
+     */
+    public function setDefaultAiProvider(Request $request, AiProvider $aiProvider): JsonResponse
+    {
+        if (! $this->canAccessAiProvider($request, $aiProvider)) {
+            return response()->json(['ok' => false, 'message' => 'Tidak diizinkan.'], 403);
+        }
+
+        $uid = auth()->check() ? (int) auth()->id() : null;
+        AiProvider::query()->forOwner($uid)->where('id', '!=', $aiProvider->id)->update(['is_default' => false]);
+        $aiProvider->update(['is_default' => true, 'is_active' => true]);
+        $this->syncProviderToLegacySettings($aiProvider->fresh());
+        Cache::flush();
+
+        return response()->json(['ok' => true, 'provider' => $this->serializeAiProvider($aiProvider->fresh())]);
+    }
+
+    /**
+     * Toggle active status of a saved AI provider.
+     */
+    public function toggleAiProvider(Request $request, AiProvider $aiProvider): JsonResponse
+    {
+        if (! $this->canAccessAiProvider($request, $aiProvider)) {
+            return response()->json(['ok' => false, 'message' => 'Tidak diizinkan.'], 403);
+        }
+
+        $nextActive = ! $aiProvider->is_active;
+        $aiProvider->update([
+            'is_active' => $nextActive,
+            'is_default' => $nextActive ? $aiProvider->is_default : false,
+        ]);
+
+        if (! $nextActive && $aiProvider->is_default === false) {
+            $uid = auth()->check() ? (int) auth()->id() : null;
+            if (! AiProvider::query()->forOwner($uid)->where('is_default', true)->exists()) {
+                $replacement = AiProvider::query()->forOwner($uid)->where('is_active', true)->orderBy('priority')->orderBy('id')->first();
+                if ($replacement) {
+                    $replacement->update(['is_default' => true]);
+                    $this->syncProviderToLegacySettings($replacement);
+                }
+            }
+        }
+        Cache::flush();
+
+        return response()->json(['ok' => true, 'provider' => $this->serializeAiProvider($aiProvider->fresh())]);
+    }
+
+    /**
+     * Delete a saved AI provider.
+     */
+    public function destroyAiProvider(Request $request, AiProvider $aiProvider): JsonResponse
+    {
+        if (! $this->canAccessAiProvider($request, $aiProvider)) {
+            return response()->json(['ok' => false, 'message' => 'Tidak diizinkan.'], 403);
+        }
+
+        $wasDefault = (bool) $aiProvider->is_default;
+        $uid = auth()->check() ? (int) auth()->id() : null;
+        $aiProvider->delete();
+
+        if ($wasDefault) {
+            $replacement = AiProvider::query()->forOwner($uid)->where('is_active', true)->orderBy('priority')->orderBy('id')->first();
+            if ($replacement) {
+                $replacement->update(['is_default' => true]);
+                $this->syncProviderToLegacySettings($replacement);
+            }
+        }
+        Cache::flush();
+
+        return response()->json(['ok' => true]);
+    }
+
+    /**
+     * Test any saved or unsaved AI provider specification across supported protocols.
+     */
+    public function testAiProvider(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'provider_id' => ['nullable', 'integer', 'min:1'],
+            'preset_key' => ['nullable', 'string', 'max:60'],
+            'driver' => ['required', Rule::in(AiProvider::DRIVERS)],
+            'base_url' => ['nullable', 'string', 'max:255'],
+            'account_id' => ['nullable', 'string', 'max:120'],
+            'api_key' => ['nullable', 'string', 'max:500'],
+            'text_model' => ['nullable', 'string', 'max:150'],
+            'temperature' => ['nullable', 'numeric', 'min:0', 'max:2'],
+            'max_tokens' => ['nullable', 'integer', 'min:1', 'max:128000'],
+            'timeout_seconds' => ['nullable', 'integer', 'min:5', 'max:300'],
+            'extra_headers' => ['nullable'],
+            'prompt' => ['nullable', 'string', 'max:500'],
+        ]);
+
+        $existing = null;
+        if (! empty($validated['provider_id']) && AiProvider::tableReady()) {
+            $existing = AiProvider::query()->find((int) $validated['provider_id']);
+            if ($existing && ! $this->canAccessAiProvider($request, $existing)) {
+                return response()->json(['ok' => false, 'message' => 'Tidak diizinkan menguji provider ini.'], 403);
+            }
+        }
+
+        $extraHeaders = [];
+        if (array_key_exists('extra_headers', $validated) && $validated['extra_headers'] !== null && $validated['extra_headers'] !== '') {
+            try {
+                $extraHeaders = $this->parseExtraHeaders($validated['extra_headers']);
+            } catch (\InvalidArgumentException $e) {
+                return response()->json(['ok' => false, 'message' => $e->getMessage()], 422);
+            }
+        } elseif ($existing && is_array($existing->extra_headers)) {
+            $extraHeaders = $existing->extra_headers;
+        }
+
+        $apiKey = trim((string) ($validated['api_key'] ?? ''));
+        if ($apiKey === '' && $existing) {
+            $apiKey = (string) ($existing->api_key ?? '');
+        }
+
+        $spec = [
+            'driver' => $validated['driver'],
+            'preset_key' => (string) ($validated['preset_key'] ?? ($existing?->preset_key ?? 'custom')),
+            'base_url' => trim((string) ($validated['base_url'] ?? ($existing?->base_url ?? ''))),
+            'account_id' => trim((string) ($validated['account_id'] ?? ($existing?->account_id ?? ''))),
+            'api_key' => $apiKey,
+            'text_model' => trim((string) ($validated['text_model'] ?? ($existing?->text_model ?? ''))),
+            'temperature' => $validated['temperature'] ?? ($existing?->temperature ?? 0.4),
+            'max_tokens' => $validated['max_tokens'] ?? $existing?->max_tokens,
+            'timeout_seconds' => $validated['timeout_seconds'] ?? ($existing?->timeout_seconds ?? 45),
+            'extra_headers' => $extraHeaders,
+        ];
+
+        $prompt = trim((string) ($validated['prompt'] ?? ''));
+
+        try {
+            $result = $this->bulkAiService->testProviderSpec($spec, $prompt);
+            if ($existing) {
+                $existing->update([
+                    'last_tested_at' => now(),
+                    'last_test_ok' => true,
+                    'last_test_message' => "OK ({$result['elapsed_ms']} ms)",
+                ]);
+            }
+
+            return response()->json($result + ['provider' => $existing ? $this->serializeAiProvider($existing->fresh()) : null]);
+        } catch (Throwable $e) {
+            if ($existing) {
+                $existing->update([
+                    'last_tested_at' => now(),
+                    'last_test_ok' => false,
+                    'last_test_message' => mb_substr($e->getMessage(), 0, 240),
+                ]);
+            }
+
+            return response()->json([
+                'ok' => false,
+                'message' => $e->getMessage(),
+                'provider' => $existing ? $this->serializeAiProvider($existing->fresh()) : null,
+            ], 502);
+        }
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function validateAiProviderPayload(Request $request, bool $isUpdate): array
+    {
+        $validated = $request->validate([
+            'name' => ['required', 'string', 'max:120'],
+            'preset_key' => ['nullable', 'string', 'max:60'],
+            'driver' => ['required', Rule::in(AiProvider::DRIVERS)],
+            'base_url' => ['nullable', 'string', 'max:255'],
+            'account_id' => ['nullable', 'string', 'max:120'],
+            'api_key' => ['nullable', 'string', 'max:500'],
+            'text_model' => ['nullable', 'string', 'max:150'],
+            'image_model' => ['nullable', 'string', 'max:150'],
+            'supports_text' => ['nullable', 'boolean'],
+            'supports_image' => ['nullable', 'boolean'],
+            'temperature' => ['nullable', 'numeric', 'min:0', 'max:2'],
+            'max_tokens' => ['nullable', 'integer', 'min:1', 'max:128000'],
+            'timeout_seconds' => ['nullable', 'integer', 'min:5', 'max:300'],
+            'extra_headers' => ['nullable'],
+            'priority' => ['nullable', 'integer', 'min:1', 'max:9999'],
+            'is_active' => ['nullable', 'boolean'],
+            'is_default' => ['nullable', 'boolean'],
+            'notes' => ['nullable', 'string', 'max:1000'],
+        ]);
+
+        $driver = $validated['driver'];
+        $baseUrl = trim((string) ($validated['base_url'] ?? ''));
+        if ($baseUrl !== '' && ! preg_match('/^https?:\/\//i', $baseUrl)) {
+            abort(response()->json(['message' => 'Base URL harus diawali http:// atau https://'], 422));
+        }
+
+        $extraHeaders = null;
+        if (array_key_exists('extra_headers', $validated) && $validated['extra_headers'] !== null && $validated['extra_headers'] !== '') {
+            try {
+                $extraHeaders = $this->parseExtraHeaders($validated['extra_headers']);
+            } catch (\InvalidArgumentException $e) {
+                abort(response()->json(['message' => $e->getMessage()], 422));
+            }
+        }
+
+        $supportsText = $request->has('supports_text') ? $request->boolean('supports_text') : true;
+        $supportsImage = $request->has('supports_image') ? $request->boolean('supports_image') : false;
+        if (! $supportsText && ! $supportsImage) {
+            $supportsText = true;
+        }
+
+        $out = [
+            'name' => trim($validated['name']),
+            'preset_key' => trim((string) ($validated['preset_key'] ?? 'custom')) ?: 'custom',
+            'driver' => $driver,
+            'base_url' => $baseUrl !== '' ? rtrim($baseUrl, '/') : null,
+            'account_id' => trim((string) ($validated['account_id'] ?? '')) ?: null,
+            'text_model' => trim((string) ($validated['text_model'] ?? '')) ?: null,
+            'image_model' => trim((string) ($validated['image_model'] ?? '')) ?: null,
+            'supports_text' => $supportsText,
+            'supports_image' => $supportsImage,
+            'temperature' => isset($validated['temperature']) && $validated['temperature'] !== '' ? (float) $validated['temperature'] : 0.4,
+            'max_tokens' => isset($validated['max_tokens']) && $validated['max_tokens'] !== '' ? (int) $validated['max_tokens'] : null,
+            'timeout_seconds' => isset($validated['timeout_seconds']) && $validated['timeout_seconds'] !== '' ? (int) $validated['timeout_seconds'] : 45,
+            'extra_headers' => $extraHeaders !== [] ? $extraHeaders : null,
+            'priority' => isset($validated['priority']) && $validated['priority'] !== '' ? (int) $validated['priority'] : 10,
+            'is_active' => $request->has('is_active') ? $request->boolean('is_active') : true,
+            'is_default' => $request->has('is_default') ? $request->boolean('is_default') : false,
+            'notes' => trim((string) ($validated['notes'] ?? '')) ?: null,
+        ];
+
+        if (! $isUpdate || array_key_exists('api_key', $validated)) {
+            $out['api_key'] = trim((string) ($validated['api_key'] ?? ''));
+        }
+
+        return $out;
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private function parseExtraHeaders(mixed $raw): array
+    {
+        if (is_array($raw)) {
+            $decoded = $raw;
+        } else {
+            $str = trim((string) $raw);
+            if ($str === '') {
+                return [];
+            }
+            $decoded = json_decode($str, true);
+            if (! is_array($decoded)) {
+                throw new \InvalidArgumentException('Extra Headers harus berupa JSON object yang valid (contoh: {"HTTP-Referer":"https://tebar.damaijaya.my.id"}).');
+            }
+        }
+
+        $headers = [];
+        foreach ($decoded as $k => $v) {
+            if (is_string($k) && trim($k) !== '' && is_scalar($v)) {
+                $headers[trim($k)] = trim((string) $v);
+            }
+        }
+
+        return $headers;
+    }
+
+    private function canAccessAiProvider(Request $request, AiProvider $aiProvider): bool
+    {
+        $uid = $request->user()?->id;
+        if ($aiProvider->user_id === null || (int) $aiProvider->user_id === 0) {
+            return $request->user()?->isAdmin() ?? false;
+        }
+
+        return $uid !== null && (int) $aiProvider->user_id === (int) $uid;
+    }
+
+    private function syncProviderToLegacySettings(AiProvider $p): void
+    {
+        if ($p->driver === 'cloudflare') {
+            $pairs = [
+                'ai.provider' => 'cloudflare',
+                'ai.cloudflare.account_id' => (string) ($p->account_id ?? ''),
+                'ai.cloudflare.text_model' => (string) ($p->text_model ?? '@cf/meta/llama-3.3-70b-instruct-fp8-fast'),
+                'ai.cloudflare.image_model' => (string) ($p->image_model ?? '@cf/black-forest-labs/flux-2-klein-9b'),
+            ];
+            if (! empty($p->api_key)) {
+                $pairs['ai.cloudflare.api_token'] = (string) $p->api_key;
+            }
+            Setting::setMany($pairs);
+        } elseif ($p->driver === 'openai') {
+            $pairs = [
+                'ai.provider' => 'openai',
+                'ai.openai.base_url' => (string) ($p->base_url ?: 'https://api.openai.com/v1'),
+                'ai.openai.text_model' => (string) ($p->text_model ?: 'gpt-4o-mini'),
+                'ai.openai.image_model' => (string) ($p->image_model ?: 'gpt-image-1'),
+            ];
+            if (! empty($p->api_key)) {
+                $pairs['ai.openai.api_key'] = (string) $p->api_key;
+            }
+            Setting::setMany($pairs);
+        }
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function serializeAiProvider(AiProvider $p): array
+    {
+        $key = (string) ($p->api_key ?? '');
+
+        return [
+            'id' => $p->id,
+            'name' => $p->name,
+            'preset_key' => (string) ($p->preset_key ?: 'custom'),
+            'driver' => $p->driver,
+            'driver_label' => match ($p->driver) {
+                'cloudflare' => 'Cloudflare Workers AI',
+                'gemini' => 'Google Gemini',
+                'anthropic' => 'Anthropic Claude',
+                default => 'OpenAI-Compatible',
+            },
+            'base_url' => (string) ($p->base_url ?? ''),
+            'account_id' => (string) ($p->account_id ?? ''),
+            'has_api_key' => $key !== '',
+            'masked_api_key' => $this->maskSecret($key),
+            'text_model' => (string) ($p->text_model ?? ''),
+            'image_model' => (string) ($p->image_model ?? ''),
+            'supports_text' => (bool) $p->supports_text,
+            'supports_image' => (bool) $p->supports_image,
+            'temperature' => $p->temperature !== null ? (float) $p->temperature : 0.4,
+            'max_tokens' => $p->max_tokens,
+            'timeout_seconds' => (int) ($p->timeout_seconds ?: 45),
+            'extra_headers' => $p->extra_headers ?? [],
+            'priority' => (int) ($p->priority ?: 10),
+            'is_active' => (bool) $p->is_active,
+            'is_default' => (bool) $p->is_default,
+            'notes' => (string) ($p->notes ?? ''),
+            'last_tested_wib' => $p->last_tested_at?->setTimezone('Asia/Jakarta')->format('d M Y H:i').' WIB',
+            'last_test_ok' => $p->last_test_ok,
+            'last_test_message' => (string) ($p->last_test_message ?? ''),
+        ];
     }
 
     /**

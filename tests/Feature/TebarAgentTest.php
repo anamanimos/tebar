@@ -4,11 +4,13 @@ namespace Tests\Feature;
 
 use App\Models\Agent;
 use App\Models\AgentKnowledgeItem;
+use App\Models\AiProvider;
 use App\Models\Setting;
 use App\Models\User;
 use App\Models\WhatsappConnection;
 use App\Models\WhatsappConversation;
 use App\Models\Workspace;
+use App\Services\BulkAiService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
@@ -209,6 +211,126 @@ class TebarAgentTest extends TestCase
             ->assertOk()
             ->assertSee('https://llm.rapforum.online/v1')
             ->assertSee('rap/deepseek-v4');
+    }
+
+    public function test_multi_ai_providers_crud_protocols_and_automatic_failover(): void
+    {
+        $user = $this->makeUser();
+        $this->actingAs($user);
+
+        // 1. Add OpenAI-compatible primary provider with custom specs & headers
+        $p1Res = $this->postJson('/settings/ai/providers', [
+            'name' => 'OpenRouter Utama',
+            'preset_key' => 'openrouter',
+            'driver' => 'openai',
+            'base_url' => 'https://openrouter.example.test/api/v1',
+            'api_key' => 'sk-or-test-1',
+            'text_model' => 'deepseek/deepseek-chat',
+            'temperature' => 0.35,
+            'max_tokens' => 2048,
+            'timeout_seconds' => 30,
+            'extra_headers' => ['HTTP-Referer' => 'https://tebar.damaijaya.my.id'],
+            'supports_text' => true,
+            'supports_image' => false,
+            'priority' => 1,
+            'is_active' => true,
+            'is_default' => true,
+        ])->assertStatus(201)->assertJsonPath('ok', true);
+        $p1Id = $p1Res->json('provider.id');
+
+        // 2. Add Google Gemini provider as fallback #2
+        $p2Res = $this->postJson('/settings/ai/providers', [
+            'name' => 'Gemini Flash Fallback',
+            'preset_key' => 'gemini',
+            'driver' => 'gemini',
+            'base_url' => 'https://gemini.example.test/v1beta',
+            'api_key' => 'gem-test-key',
+            'text_model' => 'gemini-2.5-flash',
+            'supports_text' => true,
+            'priority' => 2,
+            'is_active' => true,
+            'is_default' => false,
+        ])->assertStatus(201);
+        $p2Id = $p2Res->json('provider.id');
+
+        // 3. Add Anthropic Claude provider as fallback #3
+        $p3Res = $this->postJson('/settings/ai/providers', [
+            'name' => 'Claude Haiku Spec',
+            'preset_key' => 'anthropic',
+            'driver' => 'anthropic',
+            'base_url' => 'https://anthropic.example.test/v1',
+            'api_key' => 'sk-ant-test',
+            'text_model' => 'claude-3-5-haiku-latest',
+            'max_tokens' => 1500,
+            'supports_text' => true,
+            'priority' => 3,
+            'is_active' => true,
+            'is_default' => false,
+        ])->assertStatus(201);
+        $p3Id = $p3Res->json('provider.id');
+
+        // Page renders all 3 providers, filter search & modal
+        $this->get('/settings/ai')
+            ->assertOk()
+            ->assertSee('OpenRouter Utama')
+            ->assertSee('Gemini Flash Fallback')
+            ->assertSee('Claude Haiku Spec')
+            ->assertSee('id="search-ai-providers"', false)
+            ->assertSee('id="btn-open-filter"', false)
+            ->assertSee('id="ai-provider-modal"', false);
+
+        Http::fake([
+            'https://gemini.example.test/v1beta/*' => Http::response([
+                'candidates' => [['content' => ['parts' => [['text' => 'Respon dari Gemini Flash!']]]]],
+            ], 200),
+            'https://anthropic.example.test/v1/messages' => Http::response([
+                'content' => [['type' => 'text', 'text' => 'Respon dari Anthropic Claude!']],
+            ], 200),
+            'https://openrouter.example.test/api/v1/chat/completions' => Http::response([
+                'error' => ['message' => 'Primary key disabled'],
+            ], 403),
+        ]);
+
+        // Test Gemini & Anthropic protocol adapters directly via endpoint
+        $this->postJson('/settings/ai/providers/test', [
+            'provider_id' => $p2Id,
+            'driver' => 'gemini',
+            'prompt' => 'Tes Gemini',
+        ])->assertOk()->assertJsonPath('reply', 'Respon dari Gemini Flash!');
+
+        $this->postJson('/settings/ai/providers/test', [
+            'provider_id' => $p3Id,
+            'driver' => 'anthropic',
+            'prompt' => 'Tes Claude',
+        ])->assertOk()->assertJsonPath('reply', 'Respon dari Anthropic Claude!');
+
+        // Test automatic failover: primary #1 fails 403 -> automatically falls back to Gemini #2
+        $reply = app(BulkAiService::class)->generateChatReply('System prompt', 'Halo tes fallback', null, $user->id);
+        $this->assertSame('Respon dari Gemini Flash!', $reply['reply']);
+        $this->assertSame('gemini-2.5-flash', $reply['model']);
+
+        // Update specs, set default, toggle & delete cleanly
+        $this->patchJson("/settings/ai/providers/{$p3Id}", [
+            'name' => 'Claude Sonnet Updated',
+            'driver' => 'anthropic',
+            'text_model' => 'claude-sonnet-4-20250514',
+            'temperature' => 0.2,
+            'priority' => 1,
+        ])->assertOk()->assertJsonPath('provider.name', 'Claude Sonnet Updated');
+
+        $this->postJson("/settings/ai/providers/{$p2Id}/default")
+            ->assertOk()
+            ->assertJsonPath('provider.is_default', true);
+        $this->assertFalse((bool) AiProvider::findOrFail($p1Id)->is_default);
+
+        $this->postJson("/settings/ai/providers/{$p3Id}/toggle")
+            ->assertOk()
+            ->assertJsonPath('provider.is_active', false);
+
+        $this->deleteJson("/settings/ai/providers/{$p1Id}")
+            ->assertOk()
+            ->assertJsonPath('ok', true);
+        $this->assertNull(AiProvider::find($p1Id));
     }
 
     public function test_agent_detail_only_displays_whatsapp_accounts_from_agent_workspace(): void

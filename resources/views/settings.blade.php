@@ -119,12 +119,12 @@
       </div>
     </div>
 
-    <div style="display:flex;align-items:center;gap:8px;">
+    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
       <span class="badge-status {{ $tebarSettings['has_api_key'] ? 'connected' : '' }}">
         <span class="dot"></span>
         <span>{{ $tebarSettings['has_api_key'] ? 'Tebar API Siap' : 'Tebar API Kosong' }}</span>
       </span>
-      <span class="badge-type">AI: {{ $aiSettings['provider'] === 'cloudflare' ? 'Cloudflare Workers AI' : 'OpenAI Standard' }}</span>
+      <span class="badge-type">{{ count($aiProviders ?? []) > 0 ? count($aiProviders).' Provider AI' : ($aiSettings['provider'] === 'cloudflare' ? 'AI: Cloudflare' : 'AI: OpenAI') }}</span>
     </div>
   </div>
 
@@ -203,103 +203,306 @@
           </section>
         </form>
       @elseif ($settingsSection === 'ai')
-        <form method="POST" action="{{ route('settings.update') }}" id="settings-ai-form" style="display:flex;flex-direction:column;gap:14px;">
-          @csrf
-          <input type="hidden" name="section" value="ai" />
-          <input type="hidden" name="ai_provider" id="settings-ai-provider-input" value="{{ old('ai_provider', $aiSettings['provider']) }}" />
+        @php
+          $aiList = $aiProviders ?? [];
+          $activeAiCount = count(array_filter($aiList, fn ($p) => !empty($p['is_active'])));
+          $defaultAiProvider = collect($aiList)->firstWhere('is_default', true);
+        @endphp
 
-          <section class="card bulk-section" style="display:flex;flex-direction:column;gap:12px;">
-            <div class="bulk-step-head" style="margin-bottom:2px;">
+        <!-- Header Card & KPI Multi-Provider -->
+        <section class="card bulk-section" style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+          <div>
+            <h2 class="section-title" style="font-size:15px;">Multi-Provider AI (Agent, DM AI &amp; Bulk Generator)</h2>
+            <p class="section-sub">Tambahkan sebanyak mungkin provider AI dengan berbagai protokol &amp; spesifikasi. Urutan prioritas aktif otomatis dipakai sebagai fallback jika provider utama gagal.</p>
+          </div>
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <span class="badge-status {{ $activeAiCount > 0 ? 'connected' : 'offline' }}">
+              <span class="dot"></span>
+              <span>{{ $activeAiCount }}/{{ count($aiList) }} aktif</span>
+            </span>
+            @if ($defaultAiProvider)
+              <span class="badge-type">Utama: {{ $defaultAiProvider['name'] }}</span>
+            @endif
+            <button type="button" id="btn-open-add-ai-provider" class="btn-primary" style="height:34px;padding:0 14px;font-size:12.5px;">
+              + Tambah Provider AI
+            </button>
+          </div>
+        </section>
+
+        @include('partials.filter-toolbar', [
+          'searchId' => 'search-ai-providers',
+          'searchPlaceholder' => 'Cari nama provider, protokol, model, atau endpoint...',
+          'modalTitle' => 'Filter Daftar Provider AI',
+        ])
+
+        <!-- Tabel Daftar Provider AI -->
+        <section class="card" style="overflow:hidden;">
+          <div class="table-wrap">
+            <table class="hidro-table" id="ai-providers-table" @if(count($aiList) === 0) style="display:none;" @endif>
+              <thead>
+                <tr>
+                  <th>Provider &amp; Prioritas</th>
+                  <th>Protokol &amp; Endpoint</th>
+                  <th>Model &amp; Spesifikasi</th>
+                  <th>Status &amp; Tes</th>
+                  <th style="text-align:right;">Aksi</th>
+                </tr>
+              </thead>
+              <tbody id="ai-providers-tbody">
+                @foreach ($aiList as $ap)
+                  <tr
+                    data-provider-id="{{ $ap['id'] }}"
+                    data-driver="{{ $ap['driver'] }}"
+                    data-text="{{ $ap['supports_text'] ? '1' : '0' }}"
+                    data-image="{{ $ap['supports_image'] ? '1' : '0' }}"
+                    data-status="{{ !empty($ap['is_default']) ? 'default' : (!empty($ap['is_active']) ? 'active' : 'inactive') }}"
+                    data-search="{{ strtolower($ap['name'].' '.$ap['driver_label'].' '.$ap['base_url'].' '.$ap['account_id'].' '.$ap['text_model'].' '.$ap['image_model'].' '.$ap['notes']) }}"
+                  >
+                    <td>
+                      <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                        <strong style="font-size:13.5px;color:var(--heading);">{{ $ap['name'] }}</strong>
+                        @if ($ap['is_default'])
+                          <span class="badge-type" style="background:var(--surface-blue-tint);color:var(--primary);">Utama</span>
+                        @endif
+                      </div>
+                      <div style="font-size:11.5px;color:var(--muted-text);margin-top:2px;">
+                        Prioritas #{{ $ap['priority'] }}
+                        @if ($ap['notes'])
+                          &middot; {{ \Illuminate\Support\Str::limit($ap['notes'], 48) }}
+                        @endif
+                      </div>
+                    </td>
+                    <td>
+                      <span class="badge-type">{{ $ap['driver_label'] }}</span>
+                      <div class="font-mono" style="font-size:11.5px;color:var(--muted-text);margin-top:4px;word-break:break-all;">
+                        @if ($ap['driver'] === 'cloudflare')
+                          Account: {{ $ap['account_id'] ?: '-' }}
+                        @else
+                          {{ $ap['base_url'] ?: 'Default Endpoint' }}
+                        @endif
+                      </div>
+                    </td>
+                    <td>
+                      <div style="font-size:12px;color:var(--body);">
+                        @if ($ap['supports_text'])
+                          <div><span style="color:var(--muted-text);">Teks:</span> <code class="font-mono">{{ $ap['text_model'] ?: '-' }}</code></div>
+                        @endif
+                        @if ($ap['supports_image'] && $ap['image_model'])
+                          <div><span style="color:var(--muted-text);">Gambar:</span> <code class="font-mono">{{ $ap['image_model'] }}</code></div>
+                        @endif
+                      </div>
+                      <div style="font-size:11px;color:var(--muted-text);margin-top:3px;">
+                        Temp {{ $ap['temperature'] }}
+                        @if ($ap['max_tokens']) &middot; Max {{ $ap['max_tokens'] }} tok @endif
+                        &middot; {{ $ap['timeout_seconds'] }} dtk
+                        &middot; {{ $ap['has_api_key'] ? 'Key: '.$ap['masked_api_key'] : 'Tanpa Key' }}
+                      </div>
+                    </td>
+                    <td>
+                      <button type="button" class="js-toggle-ai-provider" data-id="{{ $ap['id'] }}" style="border:none;background:transparent;padding:0;cursor:pointer;" title="Klik untuk aktif/nonaktifkan">
+                        <span class="badge-status {{ $ap['is_active'] ? 'connected' : 'offline' }}">
+                          <span class="dot"></span>
+                          <span>{{ $ap['is_active'] ? 'Aktif' : 'Nonaktif' }}</span>
+                        </span>
+                      </button>
+                      @if ($ap['last_test_ok'] !== null)
+                        <div style="font-size:11px;margin-top:4px;color:{{ $ap['last_test_ok'] ? '#15803d' : '#b91c1c' }};max-width:210px;">
+                          {{ $ap['last_test_message'] ?: ($ap['last_test_ok'] ? 'Tes OK' : 'Tes Gagal') }}
+                        </div>
+                      @endif
+                    </td>
+                    <td style="text-align:right;white-space:nowrap;">
+                      <div style="display:inline-flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;">
+                        <button type="button" class="btn-secondary js-test-row-provider" data-id="{{ $ap['id'] }}" style="height:28px;padding:0 9px;font-size:11.5px;">Tes</button>
+                        @if (!$ap['is_default'])
+                          <button type="button" class="btn-secondary js-default-ai-provider" data-id="{{ $ap['id'] }}" style="height:28px;padding:0 9px;font-size:11.5px;color:var(--primary);">Jadikan Utama</button>
+                        @endif
+                        <button type="button" class="btn-secondary js-edit-ai-provider" data-provider='@json($ap)' style="height:28px;padding:0 9px;font-size:11.5px;">Edit</button>
+                        <button type="button" class="btn-secondary js-delete-ai-provider" data-id="{{ $ap['id'] }}" data-name="{{ $ap['name'] }}" style="height:28px;padding:0 9px;font-size:11.5px;color:#b91c1c;">Hapus</button>
+                      </div>
+                    </td>
+                  </tr>
+                @endforeach
+              </tbody>
+            </table>
+
+            <div class="empty-state" id="ai-providers-empty" @if(count($aiList) > 0) hidden @endif>
+              <strong>Belum ada provider AI</strong>
+              <span>Klik <strong>+ Tambah Provider AI</strong> untuk menambahkan endpoint OpenAI, RapRouter, Gemini, Anthropic, Groq, Cloudflare, atau Ollama lokal.</span>
+            </div>
+          </div>
+
+          <div class="table-footer">
+            <span id="ai-providers-footer-count">{{ count($aiList) }} dari {{ count($aiList) }} provider ditampilkan</span>
+            <span class="font-mono">Failover otomatis sesuai prioritas</span>
+          </div>
+        </section>
+
+        <!-- Card Quick Test -->
+        <section class="card bulk-section" style="display:flex;flex-direction:column;gap:10px;">
+          <div>
+            <h3 style="margin:0;font-size:14.5px;font-weight:700;color:var(--heading);">Tes Koneksi API AI</h3>
+            <p style="margin:2px 0 0;font-size:12px;color:var(--muted-text);">Pilih provider tersimpan lalu uji respon model secara langsung.</p>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+            <select id="ai-quick-test-provider" class="field-control" style="width:220px;height:38px;font-size:12.5px;">
+              @forelse ($aiList as $ap)
+                <option value="{{ $ap['id'] }}">{{ $ap['name'] }} ({{ $ap['text_model'] ?: $ap['driver'] }})</option>
+              @empty
+                <option value="">Belum ada provider tersimpan</option>
+              @endforelse
+            </select>
+            <input type="text" id="ai-test-prompt" class="field-control" value="Halo AI, konfirmasi koneksi TEBAR aktif." placeholder="Prompt uji coba..." style="flex:1;min-width:210px;" />
+            <button type="button" id="btn-test-ai-api" class="btn-secondary" style="height:38px;padding:0 14px;" {{ count($aiList) === 0 ? 'disabled' : '' }}>Tes API AI</button>
+          </div>
+          <div id="ai-test-result" class="ai-test-result-box"></div>
+        </section>
+
+        <!-- Modal Static: Tambah / Edit Provider AI & Spesifikasi -->
+        <div class="modal-backdrop" id="ai-provider-modal" role="dialog" aria-modal="true" aria-labelledby="ai-provider-modal-title" data-backdrop="static">
+          <div class="modal-card" style="max-width:720px;width:100%;max-height:90vh;display:flex;flex-direction:column;">
+            <div class="modal-head" style="flex-shrink:0;">
               <div>
-                <h2 class="section-title" style="font-size:15px;">Konfigurasi Provider AI (Agent &amp; Bulk Generator)</h2>
-                <p class="section-sub">Pilih standar endpoint OpenAI-compatible atau Cloudflare Workers AI</p>
+                <h3 id="ai-provider-modal-title">Tambah Provider AI</h3>
+                <p style="margin:2px 0 0;font-size:12px;color:var(--muted-text);">Pilih preset cepat atau atur spesifikasi protokol, model, parameter, dan prioritas failover.</p>
               </div>
-              <span class="badge-status {{ ($aiSettings['has_openai_key'] || $aiSettings['has_cloudflare_token']) ? 'connected' : '' }}">
-                <span class="dot"></span>
-                <span>{{ ($aiSettings['has_openai_key'] || $aiSettings['has_cloudflare_token']) ? 'Tersimpan' : 'Belum diisi' }}</span>
-              </span>
+              <button type="button" class="btn-icon" style="width:30px;height:30px;" id="btn-close-ai-provider-modal" aria-label="Tutup">&times;</button>
             </div>
 
-            <div class="segmented-track" role="tablist">
-              <button type="button" class="segmented-btn {{ old('ai_provider', $aiSettings['provider']) === 'openai' ? 'active' : '' }}" data-settings-ai-tab="openai">OpenAI Standard</button>
-              <button type="button" class="segmented-btn {{ old('ai_provider', $aiSettings['provider']) === 'cloudflare' ? 'active' : '' }}" data-settings-ai-tab="cloudflare">Cloudflare Workers AI</button>
-            </div>
+            <div class="modal-body" style="gap:12px;overflow-y:auto;flex:1 1 auto;">
+              <input type="hidden" id="aip-id" value="" />
+              <input type="hidden" id="aip-preset" value="openai" />
 
-            <div id="settings-ai-openai" {{ old('ai_provider', $aiSettings['provider']) === 'cloudflare' ? 'hidden' : '' }} style="display:flex;flex-direction:column;gap:10px;">
-              <div class="field-group">
-                <label for="openai-base-url">Base URL (OpenAI Standard)</label>
-                <input type="url" id="openai-base-url" name="openai_base_url" class="field-control font-mono" value="{{ old('openai_base_url', $aiSettings['openai_base_url']) }}" placeholder="https://api.openai.com/v1" />
+              <!-- Preset Quick Select -->
+              <div>
+                <div style="font-size:12px;font-weight:700;color:var(--heading);margin-bottom:6px;">Preset Spesifikasi Cepat:</div>
+                <div style="display:flex;flex-wrap:wrap;gap:6px;" id="aip-presets-bar">
+                  @foreach (($aiPresets ?? []) as $pKey => $pMeta)
+                    <button type="button" class="filter-check-pill js-aip-preset" data-preset="{{ $pKey }}" style="padding:5px 10px;font-size:12px;">
+                      <span>{{ $pMeta['label'] }}</span>
+                    </button>
+                  @endforeach
+                </div>
               </div>
-              <div class="field-group">
-                <label for="openai-api-key">API Key {{ $aiSettings['has_openai_key'] ? '('.$aiSettings['masked_openai_key'].')' : '' }}</label>
-                <input type="password" id="openai-api-key" name="openai_api_key" class="field-control" placeholder="{{ $aiSettings['has_openai_key'] ? 'Kosongkan jika tidak ingin mengubah' : 'sk-...' }}" />
-                @if ($aiSettings['has_openai_key'])
-                  <label class="option-check-row" style="margin-top:4px;font-size:11.5px;color:#b91c1c;">
-                    <input type="checkbox" name="clear_openai_key" value="1" />
-                    <span>Hapus OpenAI API Key tersimpan</span>
+
+              <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(190px, 1fr));gap:10px;">
+                <div class="field-group">
+                  <label for="aip-name">Nama Provider</label>
+                  <input type="text" id="aip-name" class="field-control" placeholder="cth: RapRouter Utama / Gemini Flash" required />
+                </div>
+                <div class="field-group">
+                  <label for="aip-driver">Protokol / Driver</label>
+                  <select id="aip-driver" class="field-control">
+                    <option value="openai">OpenAI-Compatible (/chat/completions)</option>
+                    <option value="cloudflare">Cloudflare Workers AI</option>
+                    <option value="gemini">Google Gemini REST (v1beta)</option>
+                    <option value="anthropic">Anthropic Claude Messages</option>
+                  </select>
+                </div>
+                <div class="field-group">
+                  <label for="aip-priority">Prioritas Fallback</label>
+                  <input type="number" id="aip-priority" class="field-control" value="10" min="1" max="9999" />
+                </div>
+              </div>
+
+              <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(230px, 1fr));gap:10px;">
+                <div class="field-group" id="aip-baseurl-wrap">
+                  <label for="aip-base-url">Base URL Endpoint</label>
+                  <input type="url" id="aip-base-url" class="field-control font-mono" placeholder="https://api.openai.com/v1" />
+                </div>
+                <div class="field-group" id="aip-accountid-wrap" style="display:none;">
+                  <label for="aip-account-id">Cloudflare Account ID</label>
+                  <input type="text" id="aip-account-id" class="field-control font-mono" placeholder="32-char Cloudflare Account ID" />
+                </div>
+                <div class="field-group">
+                  <label for="aip-api-key" id="aip-apikey-label">API Key / Bearer Token</label>
+                  <input type="password" id="aip-api-key" class="field-control font-mono" placeholder="sk-... / API token" />
+                  <label id="aip-clear-key-wrap" style="display:none;align-items:center;gap:6px;font-size:11.5px;color:#b91c1c;margin-top:3px;cursor:pointer;">
+                    <input type="checkbox" id="aip-clear-key" />
+                    <span>Hapus API Key tersimpan</span>
                   </label>
-                @endif
-              </div>
-              <div class="bulk-two-col">
-                <div class="field-group">
-                  <label for="openai-text-model">Model Teks / Caption</label>
-                  <input type="text" id="openai-text-model" name="openai_text_model" class="field-control font-mono" value="{{ old('openai_text_model', $aiSettings['openai_text_model']) }}" placeholder="gpt-4o-mini" />
-                </div>
-                <div class="field-group">
-                  <label for="openai-image-model">Model Gambar (<code>images/edits</code>)</label>
-                  <input type="text" id="openai-image-model" name="openai_image_model" class="field-control font-mono" value="{{ old('openai_image_model', $aiSettings['openai_image_model']) }}" placeholder="gpt-image-1" />
                 </div>
               </div>
-            </div>
 
-            <div id="settings-ai-cloudflare" {{ old('ai_provider', $aiSettings['provider']) !== 'cloudflare' ? 'hidden' : '' }} style="display:flex;flex-direction:column;gap:10px;">
-              <div class="field-group">
-                <label for="cloudflare-account-id">Cloudflare Account ID</label>
-                <input type="text" id="cloudflare-account-id" name="cloudflare_account_id" class="field-control font-mono" value="{{ old('cloudflare_account_id', $aiSettings['cloudflare_account_id']) }}" placeholder="32-char Account ID" />
-              </div>
-              <div class="field-group">
-                <label for="cloudflare-api-token">Cloudflare API Token {{ $aiSettings['has_cloudflare_token'] ? '('.$aiSettings['masked_cloudflare_token'].')' : '' }}</label>
-                <input type="password" id="cloudflare-api-token" name="cloudflare_api_token" class="field-control" placeholder="{{ $aiSettings['has_cloudflare_token'] ? 'Kosongkan jika tidak ingin mengubah' : 'Workers AI Bearer Token' }}" />
-                @if ($aiSettings['has_cloudflare_token'])
-                  <label class="option-check-row" style="margin-top:4px;font-size:11.5px;color:#b91c1c;">
-                    <input type="checkbox" name="clear_cloudflare_token" value="1" />
-                    <span>Hapus Cloudflare Token tersimpan</span>
-                  </label>
-                @endif
-              </div>
-              <div class="bulk-two-col">
+              <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(230px, 1fr));gap:10px;">
                 <div class="field-group">
-                  <label for="cloudflare-text-model">Model Teks (<code>@cf/...</code>)</label>
-                  <input type="text" id="cloudflare-text-model" name="cloudflare_text_model" class="field-control font-mono" value="{{ old('cloudflare_text_model', $aiSettings['cloudflare_text_model']) }}" />
+                  <label for="aip-text-model">Model Teks / Chat</label>
+                  <input type="text" id="aip-text-model" class="field-control font-mono" placeholder="gpt-4o-mini" />
                 </div>
                 <div class="field-group">
-                  <label for="cloudflare-image-model">Model Gambar (<code>@cf/...</code>)</label>
-                  <input type="text" id="cloudflare-image-model" name="cloudflare_image_model" list="cf-image-models-list" class="field-control font-mono" value="{{ old('cloudflare_image_model', $aiSettings['cloudflare_image_model']) }}" />
+                  <label for="aip-image-model">Model Gambar (opsional)</label>
+                  <input type="text" id="aip-image-model" class="field-control font-mono" list="cf-image-models-list" placeholder="gpt-image-1 / @cf/... / kosongkan" />
                   <datalist id="cf-image-models-list">
-                    <option value="@cf/black-forest-labs/flux-2-klein-9b">FLUX.2 Klein 9B (Edit / Referensi Gambar - Direkomendasikan)</option>
-                    <option value="@cf/black-forest-labs/flux-2-klein-4b">FLUX.2 Klein 4B (Cepat - Edit / Referensi Gambar)</option>
-                    <option value="@cf/black-forest-labs/flux-2-dev">FLUX.2 Dev (Kualitas Tinggi - Multi Referensi)</option>
-                    <option value="@cf/runwayml/stable-diffusion-v1-5-img2img">SD v1.5 Img2Img</option>
+                    <option value="gpt-image-1">OpenAI GPT Image 1</option>
+                    <option value="@cf/black-forest-labs/flux-2-klein-9b">Cloudflare FLUX.2 Klein 9B</option>
+                    <option value="@cf/black-forest-labs/flux-2-klein-4b">Cloudflare FLUX.2 Klein 4B</option>
+                    <option value="@cf/black-forest-labs/flux-2-dev">Cloudflare FLUX.2 Dev</option>
                   </datalist>
                 </div>
               </div>
-            </div>
 
-            <div style="border-top:1px solid var(--border-subtle,#e2e8f0);padding-top:12px;margin-top:4px;">
-              <div style="font-size:13.5px;font-weight:700;color:var(--heading);margin-bottom:4px;">Tes Koneksi API AI</div>
-              <p style="margin:0 0 10px;font-size:12px;color:var(--muted-text);">Uji langsung respon teks menggunakan konfigurasi di form ini (atau kredensial yang sudah tersimpan).</p>
-              <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-                <input type="text" id="ai-test-prompt" class="field-control" value="Halo AI, konfirmasi koneksi TEBAR aktif." placeholder="Prompt uji coba..." style="flex:1;min-width:220px;" />
-                <button type="button" id="btn-test-ai-api" class="btn-secondary" style="height:38px;padding:0 14px;">Tes API AI</button>
+              <!-- Spesifikasi Parameter & Header -->
+              <div style="padding:12px;border-radius:10px;background:var(--surface-subtle);border:1px solid var(--border);display:flex;flex-direction:column;gap:10px;">
+                <div style="font-size:12px;font-weight:700;color:var(--heading);">Spesifikasi Kemampuan &amp; Parameter Eksekusi</div>
+
+                <div style="display:flex;gap:16px;flex-wrap:wrap;">
+                  <label style="display:inline-flex;align-items:center;gap:6px;font-size:12.5px;cursor:pointer;">
+                    <input type="checkbox" id="aip-supports-text" checked style="accent-color:var(--primary);" />
+                    <span>Mendukung Teks / Chat</span>
+                  </label>
+                  <label style="display:inline-flex;align-items:center;gap:6px;font-size:12.5px;cursor:pointer;">
+                    <input type="checkbox" id="aip-supports-image" style="accent-color:var(--primary);" />
+                    <span>Mendukung Generate Gambar</span>
+                  </label>
+                  <label style="display:inline-flex;align-items:center;gap:6px;font-size:12.5px;cursor:pointer;">
+                    <input type="checkbox" id="aip-is-active" checked style="accent-color:var(--primary);" />
+                    <span>Aktif</span>
+                  </label>
+                  <label style="display:inline-flex;align-items:center;gap:6px;font-size:12.5px;cursor:pointer;">
+                    <input type="checkbox" id="aip-is-default" style="accent-color:var(--primary);" />
+                    <span>Jadikan Provider Utama</span>
+                  </label>
+                </div>
+
+                <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(150px, 1fr));gap:10px;">
+                  <div class="field-group">
+                    <label for="aip-temperature">Temperature (0–2)</label>
+                    <input type="number" id="aip-temperature" class="field-control" value="0.4" min="0" max="2" step="0.05" style="height:34px;" />
+                  </div>
+                  <div class="field-group">
+                    <label for="aip-max-tokens">Max Tokens (opsional)</label>
+                    <input type="number" id="aip-max-tokens" class="field-control" placeholder="Default model" min="1" max="128000" style="height:34px;" />
+                  </div>
+                  <div class="field-group">
+                    <label for="aip-timeout">Timeout (detik)</label>
+                    <input type="number" id="aip-timeout" class="field-control" value="45" min="5" max="300" style="height:34px;" />
+                  </div>
+                </div>
+
+                <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(230px, 1fr));gap:10px;">
+                  <div class="field-group">
+                    <label for="aip-extra-headers">Extra HTTP Headers (JSON opsional)</label>
+                    <input type="text" id="aip-extra-headers" class="field-control font-mono" placeholder='{"HTTP-Referer":"https://tebar.damaijaya.my.id"}' style="height:34px;font-size:12px;" />
+                  </div>
+                  <div class="field-group">
+                    <label for="aip-notes">Catatan Spesifikasi (opsional)</label>
+                    <input type="text" id="aip-notes" class="field-control" placeholder="cth: Kuota gratis 14rb req/hari, fallback utama" style="height:34px;font-size:12px;" />
+                  </div>
+                </div>
               </div>
-              <div id="ai-test-result" class="ai-test-result-box" style="margin-top:10px;"></div>
-            </div>
-          </section>
 
-          <section class="card bulk-section" style="display:flex;align-items:center;justify-content:flex-end;gap:10px;">
-            <button type="submit" class="btn-primary" style="height:38px;padding:0 18px;">Simpan Provider AI</button>
-          </section>
-        </form>
+              <div id="aip-modal-test-result" class="ai-test-result-box"></div>
+            </div>
+
+            <div class="modal-foot" style="justify-content:space-between;flex-shrink:0;">
+              <button type="button" class="btn-secondary" id="btn-modal-test-ai-provider">Tes Koneksi</button>
+              <div style="display:flex;gap:8px;">
+                <button type="button" class="btn-secondary" id="btn-cancel-ai-provider-modal">Batal</button>
+                <button type="button" class="btn-primary" id="btn-save-ai-provider">Simpan Provider</button>
+              </div>
+            </div>
+          </div>
+        </div>
       @elseif ($settingsSection === 'storage')
         <form method="POST" action="{{ route('settings.update') }}" style="display:flex;flex-direction:column;gap:14px;">
           @csrf
@@ -365,64 +568,405 @@
   <script>
     (() => {
       const csrf = document.querySelector('meta[name="csrf-token"]')?.content || '';
+      const swalClass = { popup: 'tebar-swal-popup', title: 'tebar-swal-title', htmlContainer: 'tebar-swal-html', actions: 'tebar-swal-actions', confirmButton: 'btn-primary', cancelButton: 'btn-secondary' };
 
-      document.querySelectorAll('[data-settings-ai-tab]').forEach((btn) => {
-        btn.addEventListener('click', () => {
-          const provider = btn.getAttribute('data-settings-ai-tab');
-          document.getElementById('settings-ai-provider-input').value = provider;
-          document.querySelectorAll('[data-settings-ai-tab]').forEach((b) => {
-            b.classList.toggle('active', b.getAttribute('data-settings-ai-tab') === provider);
-          });
-          document.getElementById('settings-ai-openai').hidden = provider !== 'openai';
-          document.getElementById('settings-ai-cloudflare').hidden = provider !== 'cloudflare';
-        });
-      });
+      @if ($settingsSection === 'ai')
+        const presets = @json($aiPresets ?? []);
+        const providersData = @json($aiProviders ?? []);
+        const storeUrl = @json(route('settings.ai.providers.store'));
+        const baseProviderUrl = @json(url('/settings/ai/providers'));
+        const testProviderUrl = @json(route('settings.ai.providers.test'));
 
-      const testAiBtn = document.getElementById('btn-test-ai-api');
-      const testAiBox = document.getElementById('ai-test-result');
-      testAiBtn?.addEventListener('click', async () => {
-        testAiBtn.disabled = true;
-        testAiBtn.textContent = 'Menguji...';
-        testAiBox.className = 'ai-test-result-box';
-        testAiBox.style.display = 'none';
+        const modal = document.getElementById('ai-provider-modal');
+        const modalCard = modal?.querySelector('.modal-card');
+        const idEl = document.getElementById('aip-id');
+        const presetEl = document.getElementById('aip-preset');
+        const nameEl = document.getElementById('aip-name');
+        const driverEl = document.getElementById('aip-driver');
+        const priorityEl = document.getElementById('aip-priority');
+        const baseUrlWrap = document.getElementById('aip-baseurl-wrap');
+        const baseUrlEl = document.getElementById('aip-base-url');
+        const accIdWrap = document.getElementById('aip-accountid-wrap');
+        const accIdEl = document.getElementById('aip-account-id');
+        const apiKeyEl = document.getElementById('aip-api-key');
+        const clearKeyWrap = document.getElementById('aip-clear-key-wrap');
+        const clearKeyEl = document.getElementById('aip-clear-key');
+        const textModelEl = document.getElementById('aip-text-model');
+        const imageModelEl = document.getElementById('aip-image-model');
+        const supTextEl = document.getElementById('aip-supports-text');
+        const supImgEl = document.getElementById('aip-supports-image');
+        const isActiveEl = document.getElementById('aip-is-active');
+        const isDefaultEl = document.getElementById('aip-is-default');
+        const tempEl = document.getElementById('aip-temperature');
+        const maxTokEl = document.getElementById('aip-max-tokens');
+        const timeoutEl = document.getElementById('aip-timeout');
+        const headersEl = document.getElementById('aip-extra-headers');
+        const notesEl = document.getElementById('aip-notes');
+        const modalTestBox = document.getElementById('aip-modal-test-result');
 
-        try {
-          const res = await fetch('{{ route('settings.ai.test-text') }}', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-CSRF-TOKEN': csrf },
-            body: JSON.stringify({
-              ai_provider: document.getElementById('settings-ai-provider-input')?.value || 'openai',
-              openai_base_url: document.getElementById('openai-base-url')?.value.trim() || '',
-              openai_api_key: document.getElementById('openai-api-key')?.value.trim() || '',
-              openai_text_model: document.getElementById('openai-text-model')?.value.trim() || '',
-              cloudflare_account_id: document.getElementById('cloudflare-account-id')?.value.trim() || '',
-              cloudflare_api_token: document.getElementById('cloudflare-api-token')?.value.trim() || '',
-              cloudflare_text_model: document.getElementById('cloudflare-text-model')?.value.trim() || '',
-              prompt: document.getElementById('ai-test-prompt')?.value.trim() || '',
-            }),
-          });
-          const data = await res.json().catch(() => ({}));
-          if (res.ok && data.ok) {
-            testAiBox.className = 'ai-test-result-box is-ok';
-            testAiBox.style.display = 'block';
-            testAiBox.innerHTML = `
-              <div style="font-weight:700;margin-bottom:4px;">Berhasil (${data.provider} · <code>${data.model}</code> · ${data.elapsed_ms} ms)</div>
-              <div>${String(data.reply || '').replace(/</g, '&lt;')}</div>
-            `;
-          } else {
-            testAiBox.className = 'ai-test-result-box is-error';
-            testAiBox.style.display = 'block';
-            testAiBox.textContent = data.message || 'Gagal menguji API AI.';
+        function syncDriverFields() {
+          const drv = driverEl?.value || 'openai';
+          if (baseUrlWrap) baseUrlWrap.style.display = drv === 'cloudflare' ? 'none' : '';
+          if (accIdWrap) accIdWrap.style.display = drv === 'cloudflare' ? '' : 'none';
+          if (baseUrlEl) {
+            baseUrlEl.placeholder = drv === 'gemini'
+              ? 'https://generativelanguage.googleapis.com/v1beta'
+              : (drv === 'anthropic' ? 'https://api.anthropic.com/v1' : 'https://api.openai.com/v1');
           }
-        } catch {
-          testAiBox.className = 'ai-test-result-box is-error';
-          testAiBox.style.display = 'block';
-          testAiBox.textContent = 'Gagal menghubungi server TEBAR.';
-        } finally {
-          testAiBtn.disabled = false;
-          testAiBtn.textContent = 'Tes API AI';
+          if (textModelEl && !textModelEl.value.trim()) {
+            textModelEl.placeholder = drv === 'gemini'
+              ? 'gemini-2.5-flash'
+              : (drv === 'anthropic' ? 'claude-3-5-haiku-latest' : (drv === 'cloudflare' ? '@cf/meta/llama-3.3-70b-instruct-fp8-fast' : 'gpt-4o-mini'));
+          }
         }
-      });
+
+        function highlightPreset(key) {
+          if (presetEl) presetEl.value = key;
+          document.querySelectorAll('.js-aip-preset').forEach((b) => {
+            b.classList.toggle('checked', b.dataset.preset === key);
+          });
+        }
+
+        function applyPreset(key) {
+          const p = presets[key];
+          highlightPreset(key);
+          if (!p) return;
+          if (driverEl) driverEl.value = p.driver || 'openai';
+          if (!idEl.value && nameEl) nameEl.value = p.label || '';
+          if (baseUrlEl) baseUrlEl.value = p.base_url || '';
+          if (textModelEl) textModelEl.value = p.text_model || '';
+          if (imageModelEl) imageModelEl.value = p.image_model || '';
+          if (supTextEl) supTextEl.checked = Boolean(p.supports_text ?? true);
+          if (supImgEl) supImgEl.checked = Boolean(p.supports_image ?? false);
+          if (tempEl) tempEl.value = p.temperature ?? 0.4;
+          if (maxTokEl) maxTokEl.value = p.max_tokens ?? '';
+          if (timeoutEl) timeoutEl.value = p.timeout_seconds ?? 45;
+          if (notesEl && p.notes) notesEl.value = p.notes;
+          syncDriverFields();
+        }
+
+        function openProviderModal(provider) {
+          modalTestBox.className = 'ai-test-result-box';
+          modalTestBox.style.display = 'none';
+          if (!provider) {
+            document.getElementById('ai-provider-modal-title').textContent = 'Tambah Provider AI';
+            idEl.value = '';
+            apiKeyEl.value = '';
+            apiKeyEl.placeholder = 'sk-... / API token';
+            clearKeyWrap.style.display = 'none';
+            clearKeyEl.checked = false;
+            accIdEl.value = '';
+            headersEl.value = '';
+            priorityEl.value = String((providersData.length || 0) + 1);
+            isActiveEl.checked = true;
+            isDefaultEl.checked = providersData.length === 0;
+            applyPreset('openai');
+          } else {
+            document.getElementById('ai-provider-modal-title').textContent = `Edit Provider: ${provider.name}`;
+            idEl.value = String(provider.id);
+            highlightPreset(provider.preset_key || 'custom');
+            nameEl.value = provider.name || '';
+            driverEl.value = provider.driver || 'openai';
+            priorityEl.value = String(provider.priority ?? 10);
+            baseUrlEl.value = provider.base_url || '';
+            accIdEl.value = provider.account_id || '';
+            apiKeyEl.value = '';
+            apiKeyEl.placeholder = provider.has_api_key ? `Tersimpan (${provider.masked_api_key}) — kosongkan jika tidak ubah` : 'sk-... / API token';
+            clearKeyWrap.style.display = provider.has_api_key ? 'inline-flex' : 'none';
+            clearKeyEl.checked = false;
+            textModelEl.value = provider.text_model || '';
+            imageModelEl.value = provider.image_model || '';
+            supTextEl.checked = Boolean(provider.supports_text);
+            supImgEl.checked = Boolean(provider.supports_image);
+            isActiveEl.checked = Boolean(provider.is_active);
+            isDefaultEl.checked = Boolean(provider.is_default);
+            tempEl.value = provider.temperature ?? 0.4;
+            maxTokEl.value = provider.max_tokens ?? '';
+            timeoutEl.value = provider.timeout_seconds ?? 45;
+            headersEl.value = provider.extra_headers && Object.keys(provider.extra_headers).length > 0 ? JSON.stringify(provider.extra_headers) : '';
+            notesEl.value = provider.notes || '';
+            syncDriverFields();
+          }
+          modal?.classList.add('open');
+        }
+
+        function closeProviderModal() { modal?.classList.remove('open'); }
+        document.getElementById('btn-open-add-ai-provider')?.addEventListener('click', () => openProviderModal(null));
+        document.getElementById('btn-close-ai-provider-modal')?.addEventListener('click', closeProviderModal);
+        document.getElementById('btn-cancel-ai-provider-modal')?.addEventListener('click', closeProviderModal);
+        modal?.addEventListener('click', (e) => { if (e.target === modal && modalCard) { modalCard.style.transform = 'scale(1.006)'; setTimeout(() => { modalCard.style.transform = ''; }, 140); } });
+
+        driverEl?.addEventListener('change', syncDriverFields);
+        document.querySelectorAll('.js-aip-preset').forEach((btn) => btn.addEventListener('click', () => applyPreset(btn.dataset.preset)));
+
+        function collectModalPayload() {
+          return {
+            name: nameEl?.value.trim() || '',
+            preset_key: presetEl?.value || 'custom',
+            driver: driverEl?.value || 'openai',
+            priority: Number(priorityEl?.value || 10),
+            base_url: baseUrlEl?.value.trim() || '',
+            account_id: accIdEl?.value.trim() || '',
+            api_key: apiKeyEl?.value.trim() || '',
+            clear_api_key: Boolean(clearKeyEl?.checked),
+            text_model: textModelEl?.value.trim() || '',
+            image_model: imageModelEl?.value.trim() || '',
+            supports_text: Boolean(supTextEl?.checked),
+            supports_image: Boolean(supImgEl?.checked),
+            is_active: Boolean(isActiveEl?.checked),
+            is_default: Boolean(isDefaultEl?.checked),
+            temperature: tempEl?.value !== '' ? Number(tempEl.value) : 0.4,
+            max_tokens: maxTokEl?.value !== '' ? Number(maxTokEl.value) : null,
+            timeout_seconds: timeoutEl?.value !== '' ? Number(timeoutEl.value) : 45,
+            extra_headers: headersEl?.value.trim() || '',
+            notes: notesEl?.value.trim() || '',
+          };
+        }
+
+        document.getElementById('btn-save-ai-provider')?.addEventListener('click', async () => {
+          const payload = collectModalPayload();
+          if (!payload.name) {
+            return Swal.fire({ icon: 'warning', title: 'Nama Kosong', text: 'Masukkan nama provider AI.', buttonsStyling: false, customClass: swalClass });
+          }
+
+          const saveBtn = document.getElementById('btn-save-ai-provider');
+          saveBtn.disabled = true;
+          saveBtn.textContent = 'Menyimpan...';
+          const editId = idEl?.value;
+          const url = editId ? `${baseProviderUrl}/${editId}` : storeUrl;
+          const method = editId ? 'PATCH' : 'POST';
+
+          try {
+            const res = await fetch(url, {
+              method,
+              headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-CSRF-TOKEN': csrf },
+              body: JSON.stringify(payload),
+            });
+            const d = await res.json().catch(() => ({}));
+            if (!res.ok || !d.ok) throw new Error(d.message || 'Gagal menyimpan provider.');
+            window.location.reload();
+          } catch (err) {
+            Swal.fire({ icon: 'error', title: 'Gagal Menyimpan', text: err.message, buttonsStyling: false, customClass: swalClass });
+            saveBtn.disabled = false;
+            saveBtn.textContent = 'Simpan Provider';
+          }
+        });
+
+        document.getElementById('btn-modal-test-ai-provider')?.addEventListener('click', async () => {
+          const btn = document.getElementById('btn-modal-test-ai-provider');
+          btn.disabled = true;
+          btn.textContent = 'Menguji...';
+          modalTestBox.className = 'ai-test-result-box';
+          modalTestBox.style.display = 'none';
+          const payload = collectModalPayload();
+          if (idEl?.value) payload.provider_id = Number(idEl.value);
+
+          try {
+            const res = await fetch(testProviderUrl, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-CSRF-TOKEN': csrf },
+              body: JSON.stringify(payload),
+            });
+            const d = await res.json().catch(() => ({}));
+            if (res.ok && d.ok) {
+              modalTestBox.className = 'ai-test-result-box is-ok';
+              modalTestBox.style.display = 'block';
+              modalTestBox.innerHTML = `<div style="font-weight:700;margin-bottom:4px;">Berhasil (${d.driver} &middot; <code>${d.model}</code> &middot; ${d.elapsed_ms} ms)</div><div>${String(d.reply || '').replace(/</g, '&lt;')}</div>`;
+            } else {
+              modalTestBox.className = 'ai-test-result-box is-error';
+              modalTestBox.style.display = 'block';
+              modalTestBox.textContent = d.message || 'Gagal menguji provider AI.';
+            }
+          } finally {
+            btn.disabled = false;
+            btn.textContent = 'Tes Koneksi';
+          }
+        });
+
+        // Row Actions
+        document.querySelectorAll('.js-edit-ai-provider').forEach((b) => {
+          b.addEventListener('click', () => openProviderModal(JSON.parse(b.dataset.provider || '{}')));
+        });
+        document.querySelectorAll('.js-default-ai-provider').forEach((b) => {
+          b.addEventListener('click', async () => {
+            b.disabled = true;
+            const r = await fetch(`${baseProviderUrl}/${b.dataset.id}/default`, { method: 'POST', headers: { Accept: 'application/json', 'X-CSRF-TOKEN': csrf } });
+            if (r.ok) window.location.reload();
+            else b.disabled = false;
+          });
+        });
+        document.querySelectorAll('.js-toggle-ai-provider').forEach((b) => {
+          b.addEventListener('click', async () => {
+            const r = await fetch(`${baseProviderUrl}/${b.dataset.id}/toggle`, { method: 'POST', headers: { Accept: 'application/json', 'X-CSRF-TOKEN': csrf } });
+            if (r.ok) window.location.reload();
+          });
+        });
+        document.querySelectorAll('.js-delete-ai-provider').forEach((b) => {
+          b.addEventListener('click', async () => {
+            const c = await Swal.fire({
+              icon: 'warning',
+              title: 'Hapus Provider AI?',
+              text: `Provider "${b.dataset.name}" akan dihapus permanen.`,
+              showCancelButton: true,
+              confirmButtonText: 'Ya, Hapus',
+              cancelButtonText: 'Batal',
+              buttonsStyling: false,
+              customClass: swalClass,
+            });
+            if (!c.isConfirmed) return;
+            const r = await fetch(`${baseProviderUrl}/${b.dataset.id}`, { method: 'DELETE', headers: { Accept: 'application/json', 'X-CSRF-TOKEN': csrf } });
+            if (r.ok) window.location.reload();
+          });
+        });
+
+        async function runQuickTest(providerId, btnEl) {
+          const box = document.getElementById('ai-test-result');
+          const orig = btnEl?.textContent || 'Tes API AI';
+          if (btnEl) { btnEl.disabled = true; btnEl.textContent = 'Menguji...'; }
+          box.className = 'ai-test-result-box';
+          box.style.display = 'none';
+          const p = providersData.find((x) => Number(x.id) === Number(providerId));
+          if (!p) {
+            if (btnEl) { btnEl.disabled = false; btnEl.textContent = orig; }
+            return;
+          }
+          try {
+            const res = await fetch(testProviderUrl, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-CSRF-TOKEN': csrf },
+              body: JSON.stringify({
+                provider_id: p.id,
+                driver: p.driver,
+                prompt: document.getElementById('ai-test-prompt')?.value.trim() || '',
+              }),
+            });
+            const data = await res.json().catch(() => ({}));
+            if (res.ok && data.ok) {
+              box.className = 'ai-test-result-box is-ok';
+              box.style.display = 'block';
+              box.innerHTML = `<div style="font-weight:700;margin-bottom:4px;">Berhasil (${p.name} &middot; <code>${data.model}</code> &middot; ${data.elapsed_ms} ms)</div><div>${String(data.reply || '').replace(/</g, '&lt;')}</div>`;
+            } else {
+              box.className = 'ai-test-result-box is-error';
+              box.style.display = 'block';
+              box.textContent = `${p.name}: ${data.message || 'Gagal menguji API AI.'}`;
+            }
+          } finally {
+            if (btnEl) { btnEl.disabled = false; btnEl.textContent = orig; }
+          }
+        }
+
+        document.getElementById('btn-test-ai-api')?.addEventListener('click', (e) => {
+          const pid = document.getElementById('ai-quick-test-provider')?.value;
+          runQuickTest(pid, e.currentTarget);
+        });
+        document.querySelectorAll('.js-test-row-provider').forEach((b) => {
+          b.addEventListener('click', () => {
+            const sel = document.getElementById('ai-quick-test-provider');
+            if (sel) sel.value = b.dataset.id;
+            runQuickTest(b.dataset.id, b);
+            document.getElementById('ai-test-result')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+          });
+        });
+
+        // Standard Filter & Search Toolbar for Providers Table
+        (() => {
+          const openBtn = document.getElementById('btn-open-filter');
+          const badgeEl = document.getElementById('filter-count-badge');
+          const chipsEl = document.getElementById('active-filter-chips');
+          const fModal = document.getElementById('multiselect-filter-modal');
+          const sectionsEl = document.getElementById('filter-modal-sections');
+          const rows = Array.from(document.querySelectorAll('#ai-providers-tbody tr'));
+          const tableEl = document.getElementById('ai-providers-table');
+          const emptyEl = document.getElementById('ai-providers-empty');
+          const footerEl = document.getElementById('ai-providers-footer-count');
+          const fState = { search: '', driver: [], cap: [], status: [] };
+          let draft = {};
+
+          function applyAiFilter() {
+            const q = (fState.search || '').toLowerCase();
+            let visible = 0;
+            rows.forEach((tr) => {
+              const matchQ = !q || (tr.dataset.search || '').includes(q);
+              const matchDrv = fState.driver.length === 0 || fState.driver.includes(tr.dataset.driver);
+              const matchSt = fState.status.length === 0 || fState.status.includes(tr.dataset.status);
+              const matchCap = fState.cap.length === 0 || fState.cap.some((c) => (c === 'text' && tr.dataset.text === '1') || (c === 'image' && tr.dataset.image === '1'));
+              const show = matchQ && matchDrv && matchSt && matchCap;
+              tr.style.display = show ? '' : 'none';
+              if (show) visible++;
+            });
+            if (tableEl) tableEl.style.display = visible === 0 ? 'none' : '';
+            if (emptyEl) emptyEl.hidden = visible > 0;
+            if (footerEl) footerEl.textContent = `${visible} dari ${rows.length} provider ditampilkan`;
+          }
+
+          function syncAiChips() {
+            const chips = [];
+            [['driver', 'Protokol'], ['cap', 'Kemampuan'], ['status', 'Status']].forEach(([k, lbl]) => {
+              (fState[k] || []).forEach((v) => chips.push({ k, v, label: `${lbl}: ${v}` }));
+            });
+            if (badgeEl) { badgeEl.textContent = String(chips.length); badgeEl.hidden = chips.length === 0; }
+            openBtn?.classList.toggle('has-filters', chips.length > 0);
+            if (chipsEl) {
+              chipsEl.hidden = chips.length === 0;
+              chipsEl.innerHTML = chips.map((c) => `<button type="button" class="active-chip" data-fk="${c.k}" data-fv="${c.v}"><span>${c.label}</span><span>&times;</span></button>`).join('');
+              chipsEl.querySelectorAll('.active-chip').forEach((b) => b.addEventListener('click', () => {
+                fState[b.dataset.fk] = fState[b.dataset.fk].filter((x) => x !== b.dataset.fv);
+                syncAiChips();
+                applyAiFilter();
+              }));
+            }
+          }
+
+          function renderFilterModal() {
+            if (!sectionsEl) return;
+            const groups = [
+              { key: 'driver', title: 'Protokol / Driver', opts: [['openai', 'OpenAI-Compatible'], ['cloudflare', 'Cloudflare'], ['gemini', 'Google Gemini'], ['anthropic', 'Anthropic Claude']].map(([k, l]) => ({ k, l, c: rows.filter((r) => r.dataset.driver === k).length })) },
+              { key: 'cap', title: 'Kemampuan', opts: [{ k: 'text', l: 'Teks / Chat', c: rows.filter((r) => r.dataset.text === '1').length }, { k: 'image', l: 'Gambar / Visi', c: rows.filter((r) => r.dataset.image === '1').length }] },
+              { key: 'status', title: 'Status', opts: [{ k: 'default', l: 'Utama', c: rows.filter((r) => r.dataset.status === 'default').length }, { k: 'active', l: 'Aktif', c: rows.filter((r) => r.dataset.status === 'active').length }, { k: 'inactive', l: 'Nonaktif', c: rows.filter((r) => r.dataset.status === 'inactive').length }] },
+            ];
+            sectionsEl.innerHTML = groups.map((g) => `
+              <div class="filter-modal-section">
+                <div class="filter-section-head"><span class="filter-section-title">${g.title}</span></div>
+                <div class="filter-options-grid">
+                  ${g.opts.map((o) => {
+                    const chk = (draft[g.key] || []).includes(o.k);
+                    return `<label class="filter-check-pill ${chk ? 'checked' : ''}"><input type="checkbox" data-ak="${g.key}" value="${o.k}" ${chk ? 'checked' : ''} /><span>${o.l}</span><span class="filter-check-count">${o.c}</span></label>`;
+                  }).join('')}
+                </div>
+              </div>
+            `).join('');
+            sectionsEl.querySelectorAll('input[type="checkbox"]').forEach((cb) => cb.addEventListener('change', () => {
+              const s = new Set(draft[cb.dataset.ak] || []);
+              cb.checked ? s.add(cb.value) : s.delete(cb.value);
+              draft[cb.dataset.ak] = Array.from(s);
+              cb.closest('.filter-check-pill')?.classList.toggle('checked', cb.checked);
+            }));
+          }
+
+          openBtn?.addEventListener('click', () => {
+            draft = { driver: fState.driver.slice(), cap: fState.cap.slice(), status: fState.status.slice() };
+            renderFilterModal();
+            fModal?.classList.add('open');
+          });
+          document.getElementById('btn-close-filter-modal')?.addEventListener('click', () => fModal?.classList.remove('open'));
+          document.getElementById('btn-cancel-filter')?.addEventListener('click', () => fModal?.classList.remove('open'));
+          fModal?.addEventListener('click', (e) => { if (e.target === fModal) fModal.classList.remove('open'); });
+          document.getElementById('btn-reset-filters')?.addEventListener('click', () => {
+            fState.driver = []; fState.cap = []; fState.status = [];
+            fModal?.classList.remove('open');
+            syncAiChips(); applyAiFilter();
+          });
+          document.getElementById('btn-apply-filter')?.addEventListener('click', () => {
+            fState.driver = draft.driver.slice(); fState.cap = draft.cap.slice(); fState.status = draft.status.slice();
+            fModal?.classList.remove('open');
+            syncAiChips(); applyAiFilter();
+          });
+          document.getElementById('search-ai-providers')?.addEventListener('input', (e) => {
+            fState.search = e.target.value.trim();
+            applyAiFilter();
+          });
+        })();
+      @endif
 
       const tgBtn = document.getElementById('btn-test-tg');
       const tgResult = document.getElementById('tg-test-result');

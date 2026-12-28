@@ -2,10 +2,13 @@
 
 namespace App\Services;
 
+use App\Models\AiProvider;
 use App\Models\Setting;
+use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 use RuntimeException;
+use Throwable;
 
 class BulkAiService
 {
@@ -53,6 +56,258 @@ class BulkAiService
             'provider' => $provider,
             'openai' => $openai,
             'cloudflare' => $cloudflare,
+        ];
+    }
+
+    /**
+     * List saved AI providers for a user, importing legacy Setting credentials once if empty.
+     *
+     * @return EloquentCollection<int, AiProvider>
+     */
+    public function listProviders(?int $userId = null): EloquentCollection
+    {
+        if (! AiProvider::tableReady()) {
+            return new EloquentCollection();
+        }
+
+        $uid = $userId ?? (auth()->check() ? (int) auth()->id() : null);
+        $this->seedLegacySettingsIfNeeded($uid);
+
+        return AiProvider::query()
+            ->forOwner($uid)
+            ->orderByDesc('is_default')
+            ->orderBy('priority')
+            ->orderBy('id')
+            ->get();
+    }
+
+    /**
+     * Seed legacy settings into ai_providers once per user so existing configs remain visible & editable.
+     */
+    public function seedLegacySettingsIfNeeded(?int $userId = null): void
+    {
+        if (! AiProvider::tableReady()) {
+            return;
+        }
+
+        $uid = $userId ?? (auth()->check() ? (int) auth()->id() : null);
+        if (AiProvider::query()->forOwner($uid)->exists()) {
+            return;
+        }
+
+        $stored = Setting::getMany([
+            'ai.provider',
+            'ai.openai.base_url',
+            'ai.openai.api_key',
+            'ai.openai.text_model',
+            'ai.openai.image_model',
+            'ai.cloudflare.account_id',
+            'ai.cloudflare.api_token',
+            'ai.cloudflare.text_model',
+            'ai.cloudflare.image_model',
+        ], $uid);
+
+        $activeDriver = ($stored['ai.provider'] ?? 'openai') === 'cloudflare' ? 'cloudflare' : 'openai';
+        $hasOpenAi = ! empty($stored['ai.openai.api_key'])
+            || (! empty($stored['ai.openai.base_url']) && $stored['ai.openai.base_url'] !== 'https://api.openai.com/v1')
+            || (! empty($stored['ai.openai.text_model']) && $stored['ai.openai.text_model'] !== 'gpt-4o-mini');
+        $hasCloudflare = ! empty($stored['ai.cloudflare.api_token']) && ! empty($stored['ai.cloudflare.account_id']);
+
+        if ($hasOpenAi) {
+            $baseUrl = rtrim((string) ($stored['ai.openai.base_url'] ?? 'https://api.openai.com/v1'), '/');
+            $isRap = str_contains($baseUrl, 'rapforum.online');
+            AiProvider::query()->create([
+                'user_id' => $uid,
+                'name' => $isRap ? 'RapRouter (Migrasi)' : 'OpenAI Standard',
+                'preset_key' => $isRap ? 'raprouter' : 'openai',
+                'driver' => 'openai',
+                'base_url' => $baseUrl,
+                'api_key' => (string) ($stored['ai.openai.api_key'] ?? ''),
+                'text_model' => (string) ($stored['ai.openai.text_model'] ?? 'gpt-4o-mini'),
+                'image_model' => (string) ($stored['ai.openai.image_model'] ?? 'gpt-image-1'),
+                'supports_text' => true,
+                'supports_image' => ! $isRap && trim((string) ($stored['ai.openai.image_model'] ?? 'gpt-image-1')) !== '-',
+                'temperature' => 0.4,
+                'timeout_seconds' => 45,
+                'priority' => 1,
+                'is_active' => true,
+                'is_default' => $activeDriver === 'openai' || ! $hasCloudflare,
+            ]);
+        }
+
+        if ($hasCloudflare) {
+            AiProvider::query()->create([
+                'user_id' => $uid,
+                'name' => 'Cloudflare Workers AI',
+                'preset_key' => 'cloudflare',
+                'driver' => 'cloudflare',
+                'account_id' => (string) ($stored['ai.cloudflare.account_id'] ?? ''),
+                'api_key' => (string) ($stored['ai.cloudflare.api_token'] ?? ''),
+                'text_model' => ltrim((string) ($stored['ai.cloudflare.text_model'] ?? '@cf/meta/llama-3.3-70b-instruct-fp8-fast'), '/'),
+                'image_model' => ltrim((string) ($stored['ai.cloudflare.image_model'] ?? '@cf/black-forest-labs/flux-2-klein-9b'), '/'),
+                'supports_text' => true,
+                'supports_image' => true,
+                'temperature' => 0.4,
+                'timeout_seconds' => 60,
+                'priority' => 2,
+                'is_active' => true,
+                'is_default' => $activeDriver === 'cloudflare',
+            ]);
+        }
+    }
+
+    /**
+     * Upsert legacy OpenAI / Cloudflare credentials saved via legacy POST /settings into ai_providers.
+     *
+     * @param  array<string, string>  $pairs
+     */
+    public function syncLegacySaveToProviders(array $pairs, ?int $userId = null): void
+    {
+        if (! AiProvider::tableReady()) {
+            return;
+        }
+
+        $uid = $userId ?? (auth()->check() ? (int) auth()->id() : null);
+        $activeDriver = ($pairs['ai.provider'] ?? 'openai') === 'cloudflare' ? 'cloudflare' : 'openai';
+
+        if (isset($pairs['ai.openai.base_url']) || isset($pairs['ai.openai.api_key']) || isset($pairs['ai.openai.text_model'])) {
+            $openAiRow = AiProvider::query()->forOwner($uid)->where('driver', 'openai')->orderBy('id')->first();
+            $baseUrl = rtrim((string) ($pairs['ai.openai.base_url'] ?? ($openAiRow?->base_url ?: 'https://api.openai.com/v1')), '/');
+            $data = [
+                'name' => $openAiRow?->name ?: (str_contains($baseUrl, 'rapforum.online') ? 'RapRouter' : 'OpenAI Standard'),
+                'preset_key' => $openAiRow?->preset_key ?: (str_contains($baseUrl, 'rapforum.online') ? 'raprouter' : 'openai'),
+                'driver' => 'openai',
+                'base_url' => $baseUrl,
+                'text_model' => (string) ($pairs['ai.openai.text_model'] ?? ($openAiRow?->text_model ?: 'gpt-4o-mini')),
+                'image_model' => (string) ($pairs['ai.openai.image_model'] ?? ($openAiRow?->image_model ?: 'gpt-image-1')),
+                'supports_text' => true,
+                'supports_image' => true,
+                'is_active' => true,
+                'is_default' => $activeDriver === 'openai',
+            ];
+            if (array_key_exists('ai.openai.api_key', $pairs)) {
+                $data['api_key'] = $pairs['ai.openai.api_key'];
+            }
+            if ($openAiRow) {
+                $openAiRow->update($data);
+            } else {
+                AiProvider::query()->create($data + ['user_id' => $uid, 'priority' => 1, 'temperature' => 0.4, 'timeout_seconds' => 45]);
+            }
+        }
+
+        if (! empty($pairs['ai.cloudflare.account_id']) || array_key_exists('ai.cloudflare.api_token', $pairs)) {
+            $cfRow = AiProvider::query()->forOwner($uid)->where('driver', 'cloudflare')->orderBy('id')->first();
+            $data = [
+                'name' => $cfRow?->name ?: 'Cloudflare Workers AI',
+                'preset_key' => 'cloudflare',
+                'driver' => 'cloudflare',
+                'account_id' => (string) ($pairs['ai.cloudflare.account_id'] ?? ($cfRow?->account_id ?: '')),
+                'text_model' => ltrim((string) ($pairs['ai.cloudflare.text_model'] ?? ($cfRow?->text_model ?: '@cf/meta/llama-3.3-70b-instruct-fp8-fast')), '/'),
+                'image_model' => ltrim((string) ($pairs['ai.cloudflare.image_model'] ?? ($cfRow?->image_model ?: '@cf/black-forest-labs/flux-2-klein-9b')), '/'),
+                'supports_text' => true,
+                'supports_image' => true,
+                'is_active' => true,
+                'is_default' => $activeDriver === 'cloudflare',
+            ];
+            if (array_key_exists('ai.cloudflare.api_token', $pairs)) {
+                $data['api_key'] = $pairs['ai.cloudflare.api_token'];
+            }
+            if ($cfRow) {
+                $cfRow->update($data);
+            } else {
+                AiProvider::query()->create($data + ['user_id' => $uid, 'priority' => 2, 'temperature' => 0.4, 'timeout_seconds' => 60]);
+            }
+        }
+    }
+
+    /**
+     * Resolve ordered active AI provider specs for text or image execution.
+     *
+     * @param  array<string, mixed>  $override
+     * @return array<int, array<string, mixed>>
+     */
+    public function resolveExecutionChain(string $capability = 'text', ?int $userId = null, array $override = []): array
+    {
+        $uid = $userId ?? (isset($override['user_id']) && is_numeric($override['user_id']) ? (int) $override['user_id'] : (auth()->check() ? (int) auth()->id() : null));
+        $hasExplicitOverride = ! empty($override['openai_api_key']) || ! empty($override['cloudflare_api_token']) || ! empty($override['provider']);
+
+        $chain = [];
+        if (! $hasExplicitOverride && AiProvider::tableReady()) {
+            $this->seedLegacySettingsIfNeeded($uid);
+
+            $rows = AiProvider::query()
+                ->forOwner($uid)
+                ->where('is_active', true)
+                ->when($capability === 'image', fn ($q) => $q->where('supports_image', true), fn ($q) => $q->where('supports_text', true))
+                ->orderByDesc('is_default')
+                ->orderBy('priority')
+                ->orderBy('id')
+                ->get();
+
+            foreach ($rows as $p) {
+                $chain[] = $this->providerModelToSpec($p);
+            }
+        }
+
+        if ($chain === []) {
+            $legacy = $this->resolveConfig(array_merge($override, $uid !== null ? ['user_id' => $uid] : []));
+            if ($legacy['provider'] === 'cloudflare') {
+                $chain[] = [
+                    'id' => null,
+                    'name' => 'Cloudflare Workers AI',
+                    'preset_key' => 'cloudflare',
+                    'driver' => 'cloudflare',
+                    'base_url' => '',
+                    'account_id' => (string) $legacy['cloudflare']['account_id'],
+                    'api_key' => (string) $legacy['cloudflare']['api_token'],
+                    'text_model' => (string) $legacy['cloudflare']['text_model'],
+                    'image_model' => (string) $legacy['cloudflare']['image_model'],
+                    'temperature' => 0.4,
+                    'max_tokens' => null,
+                    'timeout_seconds' => $capability === 'image' ? 90 : 45,
+                    'extra_headers' => [],
+                ];
+            } else {
+                $chain[] = [
+                    'id' => null,
+                    'name' => 'OpenAI Standard',
+                    'preset_key' => 'openai',
+                    'driver' => 'openai',
+                    'base_url' => (string) $legacy['openai']['base_url'],
+                    'account_id' => '',
+                    'api_key' => (string) $legacy['openai']['api_key'],
+                    'text_model' => (string) $legacy['openai']['text_model'],
+                    'image_model' => (string) $legacy['openai']['image_model'],
+                    'temperature' => 0.4,
+                    'max_tokens' => null,
+                    'timeout_seconds' => $capability === 'image' ? 90 : 45,
+                    'extra_headers' => [],
+                ];
+            }
+        }
+
+        return $chain;
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public function providerModelToSpec(AiProvider $p): array
+    {
+        return [
+            'id' => $p->id,
+            'name' => $p->name,
+            'preset_key' => (string) ($p->preset_key ?? 'custom'),
+            'driver' => $p->driver,
+            'base_url' => rtrim((string) ($p->base_url ?? ''), '/'),
+            'account_id' => (string) ($p->account_id ?? ''),
+            'api_key' => (string) ($p->api_key ?? ''),
+            'text_model' => (string) ($p->text_model ?? ''),
+            'image_model' => (string) ($p->image_model ?? ''),
+            'temperature' => $p->temperature !== null ? (float) $p->temperature : 0.4,
+            'max_tokens' => $p->max_tokens ? (int) $p->max_tokens : null,
+            'timeout_seconds' => max(5, (int) ($p->timeout_seconds ?: 45)),
+            'extra_headers' => is_array($p->extra_headers) ? $p->extra_headers : [],
         ];
     }
 
@@ -175,9 +430,15 @@ class BulkAiService
             .'INSTRUKSI FORMAT NAMA FILE (PROMPT TERBUKA):'."\n"
             .($spunFilenameRule !== '' ? $spunFilenameRule : 'Buat slug huruf kecil dengan kata kunci utama dan nomor urut');
 
-        $raw = $aiConfig['provider'] === 'cloudflare'
-            ? $this->callCloudflareText($aiConfig['cloudflare'], $systemPrompt, $userPrompt)
-            : $this->callOpenAiText($aiConfig['openai'], $systemPrompt, $userPrompt);
+        $aiRes = $this->executeTextWithFallback(
+            $systemPrompt,
+            $userPrompt,
+            null,
+            isset($aiConfig['user_id']) ? (int) $aiConfig['user_id'] : null,
+            [],
+            $aiConfig
+        );
+        $raw = $aiRes['text'];
 
         $parsed = $this->extractJsonObject($raw);
         $title = $this->stringifyValue($parsed['title'] ?? $spunTitle);
@@ -328,8 +589,30 @@ class BulkAiService
         $baseBytes = $referenceBytes;
 
         if ($useAiImage) {
-            if ($aiConfig['provider'] === 'cloudflare') {
-                $cfModelLower = strtolower((string) ($aiConfig['cloudflare']['image_model'] ?? ''));
+            $imageChain = $this->resolveExecutionChain(
+                'image',
+                isset($aiConfig['user_id']) ? (int) $aiConfig['user_id'] : null,
+                $aiConfig
+            );
+            $primaryImageSpec = $imageChain[0] ?? null;
+            $effectiveProvider = $primaryImageSpec['driver'] ?? ($aiConfig['provider'] ?? 'openai');
+            $effectiveCf = $effectiveProvider === 'cloudflare'
+                ? [
+                    'account_id' => (string) ($primaryImageSpec['account_id'] ?? $aiConfig['cloudflare']['account_id']),
+                    'api_token' => (string) ($primaryImageSpec['api_key'] ?? $aiConfig['cloudflare']['api_token']),
+                    'image_model' => (string) ($primaryImageSpec['image_model'] ?: ($aiConfig['cloudflare']['image_model'] ?? '@cf/black-forest-labs/flux-2-klein-9b')),
+                ]
+                : $aiConfig['cloudflare'];
+            $effectiveOpenAi = $effectiveProvider === 'openai'
+                ? [
+                    'base_url' => (string) ($primaryImageSpec['base_url'] ?: ($aiConfig['openai']['base_url'] ?? 'https://api.openai.com/v1')),
+                    'api_key' => (string) ($primaryImageSpec['api_key'] ?: ($aiConfig['openai']['api_key'] ?? '')),
+                    'image_model' => (string) ($primaryImageSpec['image_model'] ?: ($aiConfig['openai']['image_model'] ?? 'gpt-image-1')),
+                ]
+                : $aiConfig['openai'];
+
+            if ($effectiveProvider === 'cloudflare') {
+                $cfModelLower = strtolower((string) ($effectiveCf['image_model'] ?? ''));
                 $isFlux2 = str_contains($cfModelLower, 'flux-2');
                 if ($mode === 'option_a') {
                     $baseEdit = $imagePrompt !== ''
@@ -364,9 +647,9 @@ class BulkAiService
                 );
             }
 
-            $baseBytes = $aiConfig['provider'] === 'cloudflare'
-                ? $this->callCloudflareImage($aiConfig['cloudflare'], $referenceBytes, $fullPrompt, $mode)
-                : $this->callOpenAiImageEdit($aiConfig['openai'], $referenceBytes, $referenceFilename, $fullPrompt);
+            $baseBytes = $effectiveProvider === 'cloudflare'
+                ? $this->callCloudflareImage($effectiveCf, $referenceBytes, $fullPrompt, $mode)
+                : $this->callOpenAiImageEdit($effectiveOpenAi, $referenceBytes, $referenceFilename, $fullPrompt);
         }
 
         if ($mode === 'option_b') {
@@ -609,10 +892,10 @@ class BulkAiService
     }
 
     /**
-     * Generate a plain chat reply using configured AI provider (OpenAI-compatible or Cloudflare).
+     * Generate a plain chat reply using configured AI provider chain (with automatic failover across active providers).
      *
      * @param  array<int, array{role: string, content: string}>  $history
-     * @return array{reply: string, model: string}
+     * @return array{reply: string, model: string, provider?: string}
      */
     public function generateChatReply(
         string $systemPrompt,
@@ -621,31 +904,345 @@ class BulkAiService
         ?int $userId = null,
         array $history = []
     ): array {
-        $cfg = $this->resolveConfig($userId !== null ? ['user_id' => $userId] : []);
-        $provider = $cfg['provider'];
-
-        if ($provider === 'cloudflare') {
-            $cf = $cfg['cloudflare'];
-            if ($modelOverride !== null && trim($modelOverride) !== '') {
-                $cf['text_model'] = ltrim(trim($modelOverride), '/');
-            }
-            $reply = trim($this->callCloudflareText($cf, $systemPrompt, $userPrompt, $history));
-
-            return [
-                'reply' => $reply,
-                'model' => (string) ($cf['text_model'] ?: '@cf/meta/llama-3.3-70b-instruct-fp8-fast'),
-            ];
-        }
-
-        $oa = $cfg['openai'];
-        if ($modelOverride !== null && trim($modelOverride) !== '') {
-            $oa['text_model'] = trim($modelOverride);
-        }
-        $reply = trim($this->callOpenAiText($oa, $systemPrompt, $userPrompt, $history));
+        $res = $this->executeTextWithFallback($systemPrompt, $userPrompt, $modelOverride, $userId, $history);
 
         return [
-            'reply' => $reply,
-            'model' => (string) ($oa['text_model'] ?: 'gpt-4o-mini'),
+            'reply' => trim($res['text']),
+            'model' => $res['model'],
+            'provider' => $res['provider_name'],
+        ];
+    }
+
+    /**
+     * Execute text generation across active provider specs with automatic failover.
+     *
+     * @param  array<int, array{role: string, content: string}>  $history
+     * @param  array<string, mixed>  $override
+     * @return array{text: string, model: string, provider_name: string}
+     */
+    public function executeTextWithFallback(
+        string $systemPrompt,
+        string $userPrompt,
+        ?string $modelOverride = null,
+        ?int $userId = null,
+        array $history = [],
+        array $override = []
+    ): array {
+        $chain = $this->resolveExecutionChain('text', $userId, $override);
+        $errors = [];
+
+        foreach ($chain as $idx => $spec) {
+            $candidate = $spec;
+            if ($idx === 0 && $modelOverride !== null && trim($modelOverride) !== '') {
+                $candidate['text_model'] = trim($modelOverride);
+            }
+
+            try {
+                $out = $this->callProviderText($candidate, $systemPrompt, $userPrompt, $history);
+
+                return [
+                    'text' => $out['text'],
+                    'model' => $out['model'],
+                    'provider_name' => (string) ($candidate['name'] ?? $candidate['driver']),
+                ];
+            } catch (Throwable $e) {
+                $errors[] = (($candidate['name'] ?? $candidate['driver']).': '.$e->getMessage());
+                if (count($chain) === 1 || $idx === count($chain) - 1) {
+                    if (count($errors) > 1) {
+                        throw new RuntimeException(implode(' | Fallback -> ', $errors));
+                    }
+                    throw new RuntimeException($e->getMessage(), 0, $e);
+                }
+            }
+        }
+
+        throw new RuntimeException('Belum ada provider AI aktif yang terkonfigurasi.');
+    }
+
+    /**
+     * Test a single provider spec synchronously for Settings UI verification.
+     *
+     * @param  array<string, mixed>  $spec
+     * @return array{ok: bool, driver: string, model: string, reply: string, elapsed_ms: int}
+     */
+    public function testProviderSpec(array $spec, string $prompt): array
+    {
+        $startedAt = microtime(true);
+        $out = $this->callProviderText(
+            $spec,
+            'Jawab ringkas dalam Bahasa Indonesia.',
+            $prompt !== '' ? $prompt : 'Balas singkat maksimal 1 kalimat: Koneksi AI TEBAR berhasil terhubung.'
+        );
+        $elapsedMs = (int) round((microtime(true) - $startedAt) * 1000);
+
+        return [
+            'ok' => true,
+            'driver' => (string) ($spec['driver'] ?? 'openai'),
+            'model' => $out['model'],
+            'reply' => trim($out['text']) !== '' ? trim($out['text']) : '(Respon kosong dari model)',
+            'elapsed_ms' => $elapsedMs,
+        ];
+    }
+
+    /**
+     * Dispatch a text generation call according to provider driver specification.
+     *
+     * @param  array<string, mixed>  $spec
+     * @param  array<int, array{role: string, content: string}>  $history
+     * @return array{text: string, model: string}
+     */
+    public function callProviderText(array $spec, string $systemPrompt, string $userPrompt, array $history = []): array
+    {
+        $driver = strtolower(trim((string) ($spec['driver'] ?? 'openai')));
+
+        return match ($driver) {
+            'cloudflare' => [
+                'text' => $this->callCloudflareSpecText($spec, $systemPrompt, $userPrompt, $history),
+                'model' => ltrim((string) ($spec['text_model'] ?: '@cf/meta/llama-3.3-70b-instruct-fp8-fast'), '/'),
+            ],
+            'gemini' => $this->callGeminiText($spec, $systemPrompt, $userPrompt, $history),
+            'anthropic' => $this->callAnthropicText($spec, $systemPrompt, $userPrompt, $history),
+            default => [
+                'text' => $this->callOpenAiSpecText($spec, $systemPrompt, $userPrompt, $history),
+                'model' => (string) ($spec['text_model'] ?: 'gpt-4o-mini'),
+            ],
+        };
+    }
+
+    /**
+     * @param  array<string, mixed>  $spec
+     * @param  array<int, array{role: string, content: string}>  $history
+     */
+    private function callOpenAiSpecText(array $spec, string $systemPrompt, string $userPrompt, array $history = []): string
+    {
+        $baseUrl = rtrim((string) ($spec['base_url'] ?: 'https://api.openai.com/v1'), '/');
+        $apiKey = trim((string) ($spec['api_key'] ?? ''));
+        $isLocalHost = str_contains($baseUrl, '127.0.0.1') || str_contains($baseUrl, 'localhost') || ($spec['preset_key'] ?? '') === 'ollama';
+
+        if ($apiKey === '' && ! $isLocalHost) {
+            throw new RuntimeException('API Key OpenAI-compatible belum diisi.');
+        }
+
+        $headers = array_merge(
+            is_array($spec['extra_headers'] ?? null) ? $spec['extra_headers'] : [],
+            ['Content-Type' => 'application/json']
+        );
+        if ($apiKey !== '') {
+            $headers['Authorization'] = 'Bearer '.$apiKey;
+        }
+
+        $payload = [
+            'model' => (string) ($spec['text_model'] ?: 'gpt-4o-mini'),
+            'messages' => $this->buildChatMessages($systemPrompt, $userPrompt, $history),
+            'temperature' => isset($spec['temperature']) && is_numeric($spec['temperature']) ? (float) $spec['temperature'] : 0.4,
+        ];
+        if (! empty($spec['max_tokens']) && (int) $spec['max_tokens'] > 0) {
+            $payload['max_tokens'] = (int) $spec['max_tokens'];
+        }
+
+        $timeout = max(5, (int) ($spec['timeout_seconds'] ?? 45));
+        $res = Http::withHeaders($headers)->timeout($timeout)->post($baseUrl.'/chat/completions', $payload);
+
+        if (! $res->successful()) {
+            $err = $this->stringifyValue($res->json('error.message') ?? $res->body());
+            throw new RuntimeException('Error AI Text (OpenAI): '.$err);
+        }
+
+        return $this->normalizeRawAiResponse($res->json('choices.0.message.content'));
+    }
+
+    /**
+     * @param  array<string, mixed>  $spec
+     * @param  array<int, array{role: string, content: string}>  $history
+     */
+    private function callCloudflareSpecText(array $spec, string $systemPrompt, string $userPrompt, array $history = []): string
+    {
+        $accountId = trim((string) ($spec['account_id'] ?? ''));
+        $apiToken = trim((string) ($spec['api_key'] ?? ''));
+        $model = ltrim(trim((string) ($spec['text_model'] ?? '')), '/') ?: '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
+
+        if ($accountId === '' || $apiToken === '') {
+            throw new RuntimeException('Cloudflare Account ID dan API Token wajib diisi.');
+        }
+
+        $endpoint = sprintf(
+            'https://api.cloudflare.com/client/v4/accounts/%s/ai/run/%s',
+            urlencode($accountId),
+            $model
+        );
+
+        $payload = [
+            'messages' => $this->buildChatMessages($systemPrompt, $userPrompt, $history),
+        ];
+        if (isset($spec['temperature']) && is_numeric($spec['temperature'])) {
+            $payload['temperature'] = (float) $spec['temperature'];
+        }
+        if (! empty($spec['max_tokens']) && (int) $spec['max_tokens'] > 0) {
+            $payload['max_tokens'] = (int) $spec['max_tokens'];
+        }
+
+        $timeout = max(5, (int) ($spec['timeout_seconds'] ?? 45));
+        $res = Http::withHeaders([
+            'Authorization' => 'Bearer '.$apiToken,
+            'Content-Type' => 'application/json',
+        ])->timeout($timeout)->post($endpoint, $payload);
+
+        if (! $res->successful()) {
+            $err = $this->stringifyValue($res->json('errors.0.message') ?? $res->body());
+            throw new RuntimeException('Error AI Text (Cloudflare): '.$err);
+        }
+
+        $respVal = $res->json('result.response') ?? $res->json('result.choices.0.message.content');
+
+        return $this->normalizeRawAiResponse($respVal);
+    }
+
+    /**
+     * @param  array<string, mixed>  $spec
+     * @param  array<int, array{role: string, content: string}>  $history
+     * @return array{text: string, model: string}
+     */
+    private function callGeminiText(array $spec, string $systemPrompt, string $userPrompt, array $history = []): array
+    {
+        $apiKey = trim((string) ($spec['api_key'] ?? ''));
+        if ($apiKey === '') {
+            throw new RuntimeException('API Key Google Gemini wajib diisi.');
+        }
+
+        $baseUrl = rtrim((string) ($spec['base_url'] ?: 'https://generativelanguage.googleapis.com/v1beta'), '/');
+        $model = preg_replace('/^models\//', '', trim((string) ($spec['text_model'] ?: 'gemini-2.5-flash'))) ?: 'gemini-2.5-flash';
+
+        $contents = [];
+        foreach (array_slice($history, -20) as $turn) {
+            if (! is_array($turn)) {
+                continue;
+            }
+            $role = strtolower(trim((string) ($turn['role'] ?? '')));
+            $text = trim((string) ($turn['content'] ?? ''));
+            if ($text === '' || ! in_array($role, ['user', 'assistant'], true)) {
+                continue;
+            }
+            $contents[] = [
+                'role' => $role === 'assistant' ? 'model' : 'user',
+                'parts' => [['text' => $text]],
+            ];
+        }
+        $contents[] = [
+            'role' => 'user',
+            'parts' => [['text' => $userPrompt]],
+        ];
+
+        $genConfig = [
+            'temperature' => isset($spec['temperature']) && is_numeric($spec['temperature']) ? (float) $spec['temperature'] : 0.4,
+        ];
+        if (! empty($spec['max_tokens']) && (int) $spec['max_tokens'] > 0) {
+            $genConfig['maxOutputTokens'] = (int) $spec['max_tokens'];
+        }
+
+        $headers = array_merge(
+            is_array($spec['extra_headers'] ?? null) ? $spec['extra_headers'] : [],
+            ['Content-Type' => 'application/json']
+        );
+
+        $url = $baseUrl.'/models/'.urlencode($model).':generateContent?key='.urlencode($apiKey);
+        $timeout = max(5, (int) ($spec['timeout_seconds'] ?? 45));
+        $res = Http::withHeaders($headers)->timeout($timeout)->post($url, [
+            'systemInstruction' => [
+                'parts' => [['text' => $systemPrompt]],
+            ],
+            'contents' => $contents,
+            'generationConfig' => $genConfig,
+        ]);
+
+        if (! $res->successful()) {
+            $err = $this->stringifyValue($res->json('error.message') ?? $res->body());
+            throw new RuntimeException('Error AI Text (Gemini): '.$err);
+        }
+
+        $parts = $res->json('candidates.0.content.parts', []);
+        $chunks = [];
+        if (is_array($parts)) {
+            foreach ($parts as $part) {
+                if (is_array($part) && isset($part['text'])) {
+                    $chunks[] = (string) $part['text'];
+                }
+            }
+        }
+
+        return [
+            'text' => trim(implode("\n", $chunks)),
+            'model' => $model,
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $spec
+     * @param  array<int, array{role: string, content: string}>  $history
+     * @return array{text: string, model: string}
+     */
+    private function callAnthropicText(array $spec, string $systemPrompt, string $userPrompt, array $history = []): array
+    {
+        $apiKey = trim((string) ($spec['api_key'] ?? ''));
+        if ($apiKey === '') {
+            throw new RuntimeException('API Key Anthropic wajib diisi.');
+        }
+
+        $baseUrl = rtrim((string) ($spec['base_url'] ?: 'https://api.anthropic.com/v1'), '/');
+        $model = trim((string) ($spec['text_model'] ?: 'claude-3-5-haiku-latest')) ?: 'claude-3-5-haiku-latest';
+
+        $messages = [];
+        foreach (array_slice($history, -20) as $turn) {
+            if (! is_array($turn)) {
+                continue;
+            }
+            $role = strtolower(trim((string) ($turn['role'] ?? '')));
+            $text = trim((string) ($turn['content'] ?? ''));
+            if ($text !== '' && in_array($role, ['user', 'assistant'], true)) {
+                $messages[] = ['role' => $role, 'content' => $text];
+            }
+        }
+        $messages[] = ['role' => 'user', 'content' => $userPrompt];
+
+        $headers = array_merge(
+            is_array($spec['extra_headers'] ?? null) ? $spec['extra_headers'] : [],
+            [
+                'x-api-key' => $apiKey,
+                'anthropic-version' => '2023-06-01',
+                'Content-Type' => 'application/json',
+            ]
+        );
+
+        $payload = [
+            'model' => $model,
+            'system' => $systemPrompt,
+            'messages' => $messages,
+            'max_tokens' => ! empty($spec['max_tokens']) && (int) $spec['max_tokens'] > 0 ? (int) $spec['max_tokens'] : 1024,
+        ];
+        if (isset($spec['temperature']) && is_numeric($spec['temperature'])) {
+            $payload['temperature'] = max(0.0, min(1.0, (float) $spec['temperature']));
+        }
+
+        $timeout = max(5, (int) ($spec['timeout_seconds'] ?? 45));
+        $res = Http::withHeaders($headers)->timeout($timeout)->post($baseUrl.'/messages', $payload);
+
+        if (! $res->successful()) {
+            $err = $this->stringifyValue($res->json('error.message') ?? $res->body());
+            throw new RuntimeException('Error AI Text (Anthropic): '.$err);
+        }
+
+        $blocks = $res->json('content', []);
+        $chunks = [];
+        if (is_array($blocks)) {
+            foreach ($blocks as $block) {
+                if (is_array($block) && ($block['type'] ?? '') === 'text' && isset($block['text'])) {
+                    $chunks[] = (string) $block['text'];
+                }
+            }
+        }
+
+        return [
+            'text' => trim(implode("\n", $chunks)),
+            'model' => $model,
         ];
     }
 

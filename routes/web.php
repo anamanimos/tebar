@@ -87,6 +87,12 @@ Route::middleware(['auth', 'active.user'])->group(function () {
         Route::get('/settings', [SettingsController::class, 'index'])->name('settings.index');
         Route::get('/settings/tebar', [SettingsController::class, 'tebar'])->name('settings.tebar');
         Route::get('/settings/ai', [SettingsController::class, 'ai'])->name('settings.ai');
+        Route::post('/settings/ai/providers', [SettingsController::class, 'storeAiProvider'])->name('settings.ai.providers.store');
+        Route::patch('/settings/ai/providers/{aiProvider}', [SettingsController::class, 'updateAiProvider'])->name('settings.ai.providers.update');
+        Route::post('/settings/ai/providers/{aiProvider}/default', [SettingsController::class, 'setDefaultAiProvider'])->name('settings.ai.providers.default');
+        Route::post('/settings/ai/providers/{aiProvider}/toggle', [SettingsController::class, 'toggleAiProvider'])->name('settings.ai.providers.toggle');
+        Route::delete('/settings/ai/providers/{aiProvider}', [SettingsController::class, 'destroyAiProvider'])->name('settings.ai.providers.destroy');
+        Route::post('/settings/ai/providers/test', [SettingsController::class, 'testAiProvider'])->name('settings.ai.providers.test');
         Route::get('/settings/storage', [SettingsController::class, 'storage'])->name('settings.storage');
         Route::post('/settings', [SettingsController::class, 'update'])->name('settings.update');
         Route::post('/settings/ai/test-text', [SettingsController::class, 'testAiText'])->name('settings.ai.test-text');
