@@ -77,7 +77,7 @@
               <td style="text-align:right;white-space:nowrap;">
                 <div style="display:inline-flex;gap:6px;">
                   <a href="{{ $g['detail_url'] }}" class="btn-secondary" style="height:28px;padding:0 10px;font-size:11.5px;text-decoration:none;display:inline-flex;align-items:center;">Detail / Kurasi</a>
-                  <a href="{{ route('dm.index', ['group_id' => $g['id']]) }}" class="btn-primary" style="height:28px;padding:0 10px;font-size:11.5px;text-decoration:none;display:inline-flex;align-items:center;">Buat Campaign</a>
+                  <a href="{{ route('dm.campaigns.create', ['group_id' => $g['id']]) }}" class="btn-primary" style="height:28px;padding:0 10px;font-size:11.5px;text-decoration:none;display:inline-flex;align-items:center;">Buat Campaign</a>
                   <button type="button" class="btn-secondary js-grp-del" data-id="{{ $g['id'] }}" data-name="{{ $g['name'] }}" style="height:28px;padding:0 9px;font-size:11.5px;color:#b91c1c;">Hapus</button>
                 </div>
               </td>

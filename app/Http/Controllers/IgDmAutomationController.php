@@ -12,6 +12,7 @@ use App\Services\IgDmAutomationService;
 use App\Services\TebarAccountService;
 use App\Services\WorkspaceContextResolver;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response as HttpResponse;
 use Illuminate\Support\Facades\Cache;
@@ -30,16 +31,35 @@ class IgDmAutomationController extends Controller
     ) {}
 
     /**
-     * Halaman utama Automation DM: Daftar Campaign & Buat Campaign (pilih Grup Target).
+     * Halaman utama Automation DM: Daftar Campaign DM.
      */
-    public function index(Request $request): View
+    public function index(Request $request): View|RedirectResponse
+    {
+        if ($request->integer('group_id') > 0) {
+            return redirect()->route('dm.campaigns.create', ['group_id' => $request->integer('group_id')]);
+        }
+
+        $workspaceId = $this->activeWorkspaceId($request);
+        $user = $request->user();
+
+        return view('dm.index', [
+            'activeNav' => 'dm-automation',
+            'dmTab' => 'campaigns',
+            'payload' => $this->accountsPayload($request),
+            'senders' => $this->dmService->listEligibleAiograpiSenders($user, $workspaceId),
+            'targetGroups' => $this->dmService->listTargetGroups($user, $workspaceId),
+            'statsData' => $this->dmService->getWorkspaceStats($user, $workspaceId),
+        ]);
+    }
+
+    /**
+     * Halaman khusus Buat Campaign DM Instagram (memilih Grup Target tersimpan, akun Aiograpi, template & batas aman).
+     */
+    public function createCampaign(Request $request): View
     {
         $workspaceId = $this->activeWorkspaceId($request);
         $user = $request->user();
-        $payload = $this->accountsPayload($request);
 
-        $senders = $this->dmService->listEligibleAiograpiSenders($user, $workspaceId);
-        $targetGroups = $this->dmService->listTargetGroups($user, $workspaceId);
         $templates = WaTemplate::tableReady()
             ? WaTemplate::query()
                 ->accessibleBy($user, $workspaceId)
@@ -48,17 +68,14 @@ class IgDmAutomationController extends Controller
                 ->get()
             : collect();
 
-        $statsData = $this->dmService->getWorkspaceStats($user, $workspaceId);
-
-        return view('dm.index', [
+        return view('dm.campaign-create', [
             'activeNav' => 'dm-automation',
             'dmTab' => 'campaigns',
-            'payload' => $payload,
-            'senders' => $senders,
-            'targetGroups' => $targetGroups,
+            'payload' => $this->accountsPayload($request),
+            'senders' => $this->dmService->listEligibleAiograpiSenders($user, $workspaceId),
+            'targetGroups' => $this->dmService->listTargetGroups($user, $workspaceId),
             'templates' => $templates,
-            'statsData' => $statsData,
-            'preselectGroupId' => (int) $request->query('group_id', 0),
+            'preselectGroupId' => $request->integer('group_id'),
         ]);
     }
 

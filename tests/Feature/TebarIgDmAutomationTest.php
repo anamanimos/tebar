@@ -97,8 +97,13 @@ class TebarIgDmAutomationTest extends TestCase
             ], 200),
         ]);
 
-        // Page renders active Aiograpi account in sender dropdown, NOT expired Aiograpi account
-        $this->get('/dm-automation')
+        // Dedicated Create Campaign page & Targets page render active Aiograpi account in sender dropdown, NOT expired Aiograpi account
+        $this->get('/dm-automation/campaigns/create')
+            ->assertOk()
+            ->assertSee('<option value="'.$activeConn->id.'"', false)
+            ->assertDontSee('<option value="'.$expiredConn->id.'"', false);
+
+        $this->get('/dm-automation/targets')
             ->assertOk()
             ->assertSee('<option value="'.$activeConn->id.'">', false)
             ->assertDontSee('<option value="'.$expiredConn->id.'">', false);
@@ -330,11 +335,19 @@ class TebarIgDmAutomationTest extends TestCase
         $this->assertCount(1, $targets);
         $this->assertSame('sma_satu', $targets->first()->username);
 
-        // 4. Separate Campaign Detail/Progress page, JSON endpoint & Results page
+        // 4. Dedicated Create Campaign page, Campaign List, Detail/Progress page, JSON endpoint & Results page
+        $this->get('/dm-automation/campaigns/create?group_id=' . $group->id)
+            ->assertOk()
+            ->assertSee('Buat Campaign DM Instagram')
+            ->assertSee('Sekolah Malang Batch 1')
+            ->assertSee('id="dm-camp-name"', false)
+            ->assertSee('id="dm-camp-group"', false);
+
         $this->get('/dm-automation')
             ->assertOk()
             ->assertSee('Promo Seragam SMA')
             ->assertSee('Sekolah Malang Batch 1')
+            ->assertSee('/dm-automation/campaigns/create', false)
             ->assertSee('id="search-dm-campaigns"', false)
             ->assertSee('id="btn-open-filter"', false);
 

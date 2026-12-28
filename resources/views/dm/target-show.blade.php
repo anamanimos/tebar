@@ -16,7 +16,7 @@
       <h1 style="margin:0;font-size:18px;font-weight:700;color:var(--foreground);">{{ $group->name }}</h1>
       <p style="margin:2px 0 0;font-size:11.5px;color:var(--muted-text);">{{ $group->items->count() }} target</p>
     </div>
-    <a href="{{ route('dm.index', ['group_id' => $group->id]) }}" class="btn-primary" style="height:32px;padding:0 12px;font-size:12px;">Buat Campaign</a>
+    <a href="{{ route('dm.campaigns.create', ['group_id' => $group->id]) }}" class="btn-primary" style="height:32px;padding:0 12px;font-size:12px;">Buat Campaign</a>
   </header>
 @endsection
 
@@ -37,7 +37,7 @@
 
     <div style="display:flex;gap:8px;flex-wrap:wrap;">
       <button type="button" class="btn-secondary" id="btn-group-add-research" style="height:34px;padding:0 12px;font-size:12.5px;" {{ $senders->isEmpty() ? 'disabled' : '' }}>+ Tambah Target dari Keyword</button>
-      <a href="{{ route('dm.index', ['group_id' => $group->id]) }}" class="btn-primary" style="height:34px;padding:0 14px;font-size:12.5px;text-decoration:none;display:inline-flex;align-items:center;">Buat Campaign dari Grup Ini</a>
+      <a href="{{ route('dm.campaigns.create', ['group_id' => $group->id]) }}" class="btn-primary" style="height:34px;padding:0 14px;font-size:12.5px;text-decoration:none;display:inline-flex;align-items:center;">Buat Campaign dari Grup Ini</a>
     </div>
   </div>
 

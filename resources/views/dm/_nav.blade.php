@@ -152,9 +152,15 @@
       <span>CSV</span>
     </a>
     @if (!empty($primaryActionLabel))
-      <button type="button" class="btn-primary" id="{{ $primaryActionId ?? 'dm-primary-action' }}" style="height:32px;padding:0 13px;font-size:12.5px;" {{ !empty($primaryActionDisabled) ? 'disabled' : '' }}>
-        {{ $primaryActionLabel }}
-      </button>
+      @if (!empty($primaryActionHref))
+        <a href="{{ $primaryActionHref }}" class="btn-primary" style="height:32px;padding:0 13px;font-size:12.5px;text-decoration:none;display:inline-flex;align-items:center;">
+          {{ $primaryActionLabel }}
+        </a>
+      @else
+        <button type="button" class="btn-primary" id="{{ $primaryActionId ?? 'dm-primary-action' }}" style="height:32px;padding:0 13px;font-size:12.5px;" {{ !empty($primaryActionDisabled) ? 'disabled' : '' }}>
+          {{ $primaryActionLabel }}
+        </button>
+      @endif
     @endif
   </div>
 </div>

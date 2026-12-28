@@ -161,6 +161,7 @@ Route::middleware(['auth', 'active.user'])->group(function () {
     Route::get('/dm-automation', [IgDmAutomationController::class, 'index'])->name('dm.index');
     Route::get('/dm-automation/targets', [IgDmAutomationController::class, 'targetsIndex'])->name('dm.targets.index');
     Route::get('/dm-automation/targets/{group}', [IgDmAutomationController::class, 'targetsShow'])->name('dm.targets.show');
+    Route::get('/dm-automation/campaigns/create', [IgDmAutomationController::class, 'createCampaign'])->name('dm.campaigns.create');
     Route::get('/dm-automation/campaigns/{campaign}', [IgDmAutomationController::class, 'campaignShow'])->name('dm.campaigns.show');
     Route::get('/dm-automation/results', [IgDmAutomationController::class, 'resultsIndex'])->name('dm.results');
     Route::get('/dm-automation/export', [IgDmAutomationController::class, 'exportCsv'])->name('dm.export');
