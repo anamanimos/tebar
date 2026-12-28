@@ -2027,8 +2027,10 @@
           if (stats.urls.length > 0 && uploadedMedia.length === 0) {
             issues.push("Jalur Aiograpi wajib upload file langsung atau pilih dari Galeri (bukan URL eksternal).");
           }
-          if (stats.total !== 1) {
-            issues.push("Instagram via Aiograpi mendukung tepat 1 foto atau 1 video per post (gunakan Tebar API untuk carousel).");
+          if (cfg.options.format === "story") {
+            if (stats.total !== 1) issues.push("Instagram Story via Aiograpi wajib tepat 1 media.");
+          } else if (stats.total < 1) {
+            issues.push("Instagram via Aiograpi butuh minimal 1 foto atau video (maks 10 untuk Carousel).");
           }
         } else if (cfg.options.format === "story") {
           if (stats.total !== 1) issues.push("Instagram Story wajib tepat 1 media.");
@@ -2174,10 +2176,11 @@
 
       if (p === "instagram") {
         const viaAiograpi = isAiograpiRoute(acc, cfg);
+        const mediaTotal = getMediaStats().total;
         const collabCount = (o.collaborators_text || "").split(",").map((s) => s.trim()).filter(Boolean).length;
         const formatLabel = viaAiograpi
-          ? (o.format === "story" ? "Story" : (o.video_as === "video" ? "Video Feed" : "Feed / Reels"))
-          : (o.format === "story" ? "Story" : "Post");
+          ? (o.format === "story" ? "Story" : (mediaTotal >= 2 ? `Carousel (${mediaTotal})` : (o.video_as === "video" ? "Video Feed" : "Feed / Reels")))
+          : (o.format === "story" ? "Story" : (mediaTotal >= 2 ? `Carousel (${mediaTotal})` : "Post"));
         const pills = [
           {
             key: "ig_channel",
@@ -2188,7 +2191,7 @@
           {
             key: "ig_format",
             label: formatLabel,
-            active: o.format === "story" || Boolean(o.trial) || o.share_to_feed === false || (viaAiograpi && o.video_as === "video"),
+            active: o.format === "story" || mediaTotal >= 2 || Boolean(o.trial) || o.share_to_feed === false || (viaAiograpi && o.video_as === "video"),
             caret: true
           }
         ];
@@ -2308,18 +2311,18 @@
               <label>Pilih Jalur Pengiriman (2 Koneksi Aktif)</label>
               <select class="field-control" data-opt-acc="${escapeHtml(acc.id)}" data-opt-key="publish_via">
                 <option value="tebar" ${!viaAiograpi ? "selected" : ""}>Tebar API (Resmi &middot; Jadwal &amp; Carousel)</option>
-                <option value="aiograpi" ${viaAiograpi ? "selected" : ""}>Aiograpi (Langsung &middot; Foto/Reels/Video/Story)</option>
+                <option value="aiograpi" ${viaAiograpi ? "selected" : ""}>Aiograpi (Langsung &middot; Foto/Carousel/Reels/Story)</option>
               </select>
             </div>
             <div style="font-size:11.5px;color:var(--muted-text);line-height:1.45;">
               ${viaAiograpi
-                ? `Aiograpi mengirim langsung memakai sesi <code>${escapeHtml(acc.aiograpi_session_name || "-")}</code> (${acc.aiograpi_has_proxy ? "Proxy terpasang" : "Belum pakai proxy"}).`
+                ? `Aiograpi mengirim langsung memakai sesi <code>${escapeHtml(acc.aiograpi_session_name || "-")}</code> (1–10 media Carousel/Feed/Reels/Story · ${acc.aiograpi_has_proxy ? "Proxy terpasang" : "Belum pakai proxy"}).`
                 : "Tebar API mendukung multi-foto carousel, jadwal terbit, dan riwayat di daftar Posts."}
             </div>`;
         } else if (acc.has_aiograpi_connection) {
           bodyHtml = `
             <div style="font-size:12px;color:var(--body);line-height:1.5;">
-              Akun ini terhubung via <strong>Aiograpi</strong> (<code>${escapeHtml(acc.aiograpi_session_name || "-")}</code>). Mendukung upload langsung 1 foto Feed, Reels, Video Feed, atau Story tanpa memerlukan API Key Tebar.<br/>
+              Akun ini terhubung via <strong>Aiograpi</strong> (<code>${escapeHtml(acc.aiograpi_session_name || "-")}</code>). Mendukung upload langsung Foto Feed, Carousel / Album (2–10 foto/video), Reels, Video Feed, atau Story tanpa memerlukan API Key Tebar.<br/>
               <a href="/akun/" style="color:var(--primary);font-weight:600;">Tautkan ke Tebar API di halaman Akun</a> bila butuh 2 koneksi &amp; penjadwalan.
             </div>`;
         } else {
@@ -2332,22 +2335,23 @@
         const viaAiograpi = isAiograpiRoute(acc, cfg);
         title = viaAiograpi ? "Format Instagram (Aiograpi)" : "Format Instagram";
         if (viaAiograpi) {
+          const mediaTotal = getMediaStats().total;
           bodyHtml = `
             <div class="field-group">
               <label>Format Post</label>
               <select class="field-control" data-opt-acc="${escapeHtml(acc.id)}" data-opt-key="format">
-                <option value="feed" ${o.format !== "story" ? "selected" : ""}>Feed / Reels (1 foto atau 1 video)</option>
-                <option value="story" ${o.format === "story" ? "selected" : ""}>Story (1 foto atau 1 video)</option>
+                <option value="feed" ${o.format !== "story" ? "selected" : ""}>Feed / Carousel / Reels (1–10 media)</option>
+                <option value="story" ${o.format === "story" ? "selected" : ""}>Story (wajib 1 foto atau 1 video)</option>
               </select>
             </div>
-            ${o.format !== "story" ? `
+            ${o.format !== "story" && mediaTotal < 2 ? `
             <div class="field-group">
-              <label>Jika Mengunggah Video</label>
+              <label>Jika Mengunggah 1 Video</label>
               <select class="field-control" data-opt-acc="${escapeHtml(acc.id)}" data-opt-key="video_as">
                 <option value="clip" ${o.video_as !== "video" ? "selected" : ""}>Upload sebagai Reels (/api/upload/clip)</option>
                 <option value="video" ${o.video_as === "video" ? "selected" : ""}>Upload sebagai Video Feed (/api/upload/video)</option>
               </select>
-            </div>` : ""}`;
+            </div>` : (o.format !== "story" && mediaTotal >= 2 ? `<div style="font-size:11.5px;color:var(--primary);font-weight:600;">${mediaTotal} media terlampir akan dikirim sebagai Carousel / Album (<code>/api/upload/album</code>).</div>` : "")}`;
         } else {
           bodyHtml = `
             <div class="field-group">
@@ -2757,6 +2761,7 @@
             const isStory = cfg.options.format === "story";
             const metaTags = [];
             if (isStory) metaTags.push("Format: Story");
+            else if (stats.items.length >= 2) metaTags.push(`Carousel (${stats.items.length} media)`);
             else if (viaAiograpi && firstMedia?.kind === "video") metaTags.push(cfg.options.video_as === "video" ? "Video Feed" : "Reels");
             if (!viaAiograpi && cfg.options.collaborators_text) metaTags.push(`Collab: ${cfg.options.collaborators_text}`);
             if (cfg.options.first_comment) metaTags.push("Ada komentar pertama");

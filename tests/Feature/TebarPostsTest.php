@@ -717,4 +717,84 @@ class TebarPostsTest extends TestCase
         Http::assertSent(fn ($req) => $req->method() === 'POST'
             && str_ends_with($req->url(), '/api/upload/clip'));
     }
+
+    public function test_posts_create_publishes_multi_media_carousel_via_aiograpi_album_upload(): void
+    {
+        config([
+            'services.tebar.api_key' => null,
+            'services.aiograpi.base_url' => 'https://aiograpi.nams.my.id',
+            'services.aiograpi.api_key' => 'aio_album_key',
+        ]);
+
+        $ws = \App\Models\Workspace::query()->create([
+            'id' => 'ws-album-1',
+            'name' => 'WS Album',
+            'is_default' => true,
+        ]);
+        $this->session(['tebar_profile_id' => $ws->id]);
+
+        $conn = \App\Models\InstagramConnection::query()->create([
+            'user_id' => auth()->id(),
+            'workspace_id' => $ws->id,
+            'session_name' => 'ig_album_sender',
+            'ig_user_id' => '8088',
+            'username' => 'toko_carousel',
+            'display_name' => 'Toko Carousel',
+            'status' => 'active',
+            'connected_at' => now(),
+        ]);
+
+        $slide1 = $this->postJson('/api/media/upload', ['file' => UploadedFile::fake()->image('slide-1.jpg')])
+            ->assertCreated()
+            ->json('media_asset_id');
+        $slide2 = $this->postJson('/api/media/upload', ['file' => UploadedFile::fake()->image('slide-2.jpg')])
+            ->assertCreated()
+            ->json('media_asset_id');
+
+        Http::fake([
+            'https://aiograpi.nams.my.id/api/upload/album' => Http::response([
+                'ok' => true,
+                'result' => ['id' => 'album_777', 'code' => 'Calbum777'],
+            ], 200),
+        ]);
+
+        // Story still rejects >1 media
+        $this->postJson('/api/posts', [
+            'content' => '',
+            'media_ids' => ['local:'.$slide1, 'local:'.$slide2],
+            'media_asset_ids' => [(int) $slide1, (int) $slide2],
+            'targets' => [[
+                'account_id' => $conn->syntheticAccountId(),
+                'publish_via' => 'aiograpi',
+                'options' => ['format' => 'story'],
+            ]],
+        ])->assertStatus(422);
+
+        // Feed with 2+ media routes to /api/upload/album with multiple 'files' parts
+        $this->postJson('/api/posts', [
+            'content' => 'Carousel koleksi seragam sekolah',
+            'media_ids' => ['local:'.$slide1, 'local:'.$slide2],
+            'media_asset_ids' => [(int) $slide1, (int) $slide2],
+            'targets' => [[
+                'account_id' => $conn->syntheticAccountId(),
+                'publish_via' => 'aiograpi',
+                'options' => ['format' => 'feed'],
+            ]],
+        ])->assertCreated()
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('tebar_dispatched', false)
+            ->assertJsonPath('aiograpi_results.0.ok', true)
+            ->assertJsonPath('aiograpi_results.0.endpoint', '/api/upload/album')
+            ->assertJsonPath('aiograpi_results.0.permalink', 'https://www.instagram.com/p/Calbum777/');
+
+        Http::assertSent(function ($req) {
+            if ($req->method() !== 'POST' || ! str_ends_with($req->url(), '/api/upload/album')) {
+                return false;
+            }
+            $data = $req->data();
+            $fileParts = collect($data)->where('name', 'files');
+
+            return $fileParts->count() === 2;
+        });
+    }
 }

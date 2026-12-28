@@ -180,18 +180,32 @@ class PostController extends Controller
         );
 
         if ($aiograpiTargets !== []) {
-            if ($localAssets->count() !== 1 || ! empty($validated['media_urls'])) {
+            if ($localAssets->isEmpty() || ! empty($validated['media_urls'])) {
                 return response()->json([
                     'ok' => false,
-                    'error' => ['message' => 'Instagram melalui Aiograpi mendukung tepat 1 file foto atau video yang diunggah / dipilih dari Galeri (bukan multi-media atau URL eksternal).'],
+                    'error' => ['message' => 'Instagram melalui Aiograpi membutuhkan 1–10 file foto/video yang diunggah langsung atau dipilih dari Galeri (bukan URL eksternal).'],
                 ], 422);
             }
-            $aioAsset = $localAssets->first();
-            if (! $aioAsset || ! is_string($aioAsset->disk_path) || $aioAsset->disk_path === '' || ! Storage::disk('local')->exists($aioAsset->disk_path)) {
+            if ($localAssets->count() > 10) {
                 return response()->json([
                     'ok' => false,
-                    'error' => ['message' => 'File media lokal tidak ditemukan di penyimpanan server untuk dikirim ke Aiograpi.'],
+                    'error' => ['message' => 'Instagram Carousel via Aiograpi maksimal 10 media per post.'],
                 ], 422);
+            }
+            $hasStoryTarget = collect($aiograpiTargets)->contains(fn ($t) => strtolower((string) ($t['options']['format'] ?? 'feed')) === 'story');
+            if ($hasStoryTarget && $localAssets->count() !== 1) {
+                return response()->json([
+                    'ok' => false,
+                    'error' => ['message' => 'Instagram Story via Aiograpi wajib tepat 1 foto atau video.'],
+                ], 422);
+            }
+            foreach ($localAssets as $aioAsset) {
+                if (! is_string($aioAsset->disk_path) || $aioAsset->disk_path === '' || ! Storage::disk('local')->exists($aioAsset->disk_path)) {
+                    return response()->json([
+                        'ok' => false,
+                        'error' => ['message' => 'Salah satu file media lokal tidak ditemukan di penyimpanan server untuk dikirim ke Aiograpi.'],
+                    ], 422);
+                }
             }
         }
 
@@ -288,14 +302,14 @@ class PostController extends Controller
             }
         }
 
-        // 2. Dispatch Aiograpi targets directly via AiograpiService
+        // 2. Dispatch Aiograpi targets directly via AiograpiService (1 media or 2-10 Carousel / Album)
         $aiograpiResults = [];
         if ($aiograpiTargets !== []) {
-            /** @var MediaAsset $aioAsset */
-            $aioAsset = $localAssets->first();
-            $absPath = Storage::disk('local')->path($aioAsset->disk_path);
-            $filename = (string) ($aioAsset->renamed_name ?: ($aioAsset->original_name ?: $aioAsset->stored_file));
-            $mime = (string) ($aioAsset->mime_type ?? '');
+            $mediaItems = $localAssets->map(fn (MediaAsset $asset) => [
+                'path' => Storage::disk('local')->path($asset->disk_path),
+                'filename' => (string) ($asset->renamed_name ?: ($asset->original_name ?: $asset->stored_file)),
+                'mime_type' => (string) ($asset->mime_type ?? ''),
+            ])->values()->all();
 
             foreach ($aiograpiTargets as $t) {
                 $aid = trim((string) $t['account_id']);
@@ -311,11 +325,9 @@ class PostController extends Controller
                     : ($validated['content'] ?? '')));
                 $opts = is_array($t['options'] ?? null) ? $t['options'] : [];
 
-                $pub = $this->aiograpiService->publishMediaPost(
+                $pub = $this->aiograpiService->publishMediaAssets(
                     $conn,
-                    $absPath,
-                    $filename,
-                    $mime,
+                    $mediaItems,
                     $targetContent,
                     $opts
                 );
@@ -336,8 +348,8 @@ class PostController extends Controller
                     if (! empty($pub['comment_error'])) {
                         $partialErrors[] = '@'.($conn->username ?: $conn->session_name).' (komentar pertama): '.$pub['comment_error'];
                     }
-                    $aioAsset->appendUsages([[
-                        'context' => 'composer_aiograpi_post',
+                    $usageEntry = [[
+                        'context' => count($mediaItems) >= 2 ? 'composer_aiograpi_carousel' : 'composer_aiograpi_post',
                         'platform' => 'instagram',
                         'platform_label' => 'Instagram (Aiograpi)',
                         'account_id' => $aid,
@@ -346,7 +358,8 @@ class PostController extends Controller
                         'tebar_post_id' => $pub['media_id'],
                         'permalink' => $pub['permalink'],
                         'caption_excerpt' => Str::limit($targetContent, 90),
-                    ]]);
+                    ]];
+                    $localAssets->each(fn (MediaAsset $asset) => $asset->appendUsages($usageEntry));
                 } else {
                     $partialErrors[] = '@'.($conn->username ?: $conn->session_name).': '.$pub['message'];
                 }
@@ -719,12 +732,26 @@ class PostController extends Controller
             return collect();
         }
 
-        return MediaAsset::query()
+        $assets = MediaAsset::query()
             ->when($ids !== [] && $tebarIds !== [], fn ($q) => $q->whereIn('id', $ids)->orWhereIn('tebar_media_id', $tebarIds))
             ->when($ids !== [] && $tebarIds === [], fn ($q) => $q->whereIn('id', $ids))
             ->when($ids === [] && $tebarIds !== [], fn ($q) => $q->whereIn('tebar_media_id', $tebarIds))
-            ->orderBy('id')
             ->get();
+
+        // Preserve submission slide order so Carousel / Album order matches the composer
+        $idOrder = array_flip($ids);
+        $tebarOrder = array_flip($tebarIds);
+
+        return $assets->sortBy(function (MediaAsset $a) use ($idOrder, $tebarOrder): int {
+            if (isset($idOrder[$a->id])) {
+                return (int) $idOrder[$a->id];
+            }
+            if ($a->tebar_media_id && isset($tebarOrder[$a->tebar_media_id])) {
+                return 100000 + (int) $tebarOrder[$a->tebar_media_id];
+            }
+
+            return 200000 + (int) $a->id;
+        })->values();
     }
 
     /**

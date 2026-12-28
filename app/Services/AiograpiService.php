@@ -505,7 +505,7 @@ class AiograpiService
     }
 
     /**
-     * Upload and publish a photo, reel (clip), feed video, or story directly via Aiograpi REST upload endpoints.
+     * Upload and publish a single photo, reel (clip), feed video, or story directly via Aiograpi REST upload endpoints.
      *
      * @param  array<string, mixed>  $options
      * @return array{ok: bool, status_code: int, endpoint: string|null, media_id: string|null, permalink: string|null, message: string, comment_error: string|null}
@@ -515,6 +515,26 @@ class AiograpiService
         string $absFilePath,
         string $originalFilename,
         string $mimeType = '',
+        string $caption = '',
+        array $options = []
+    ): array {
+        return $this->publishMediaAssets($conn, [[
+            'path' => $absFilePath,
+            'filename' => $originalFilename,
+            'mime_type' => $mimeType,
+        ]], $caption, $options);
+    }
+
+    /**
+     * Upload and publish 1 media (photo/clip/video/story) or 2-10 media (carousel / album) via Aiograpi.
+     *
+     * @param  array<int, array{path: string, filename: string, mime_type?: string}>  $mediaItems
+     * @param  array<string, mixed>  $options
+     * @return array{ok: bool, status_code: int, endpoint: string|null, media_id: string|null, permalink: string|null, message: string, comment_error: string|null}
+     */
+    public function publishMediaAssets(
+        InstagramConnection $conn,
+        array $mediaItems,
         string $caption = '',
         array $options = []
     ): array {
@@ -563,59 +583,113 @@ class AiograpiService
             ];
         }
 
-        if (! is_file($absFilePath) || ! is_readable($absFilePath)) {
+        $items = array_values($mediaItems);
+        $count = count($items);
+        if ($count < 1) {
             return [
                 'ok' => false,
-                'status_code' => 404,
+                'status_code' => 422,
                 'endpoint' => null,
                 'media_id' => null,
                 'permalink' => null,
-                'message' => 'File media lokal tidak ditemukan untuk diunggah ke Aiograpi.',
+                'message' => 'Instagram via Aiograpi membutuhkan minimal 1 file foto atau video.',
                 'comment_error' => null,
             ];
         }
 
         $format = strtolower(trim((string) ($options['format'] ?? 'feed')));
-        $isVideo = str_starts_with(strtolower($mimeType), 'video/')
-            || preg_match('/\.(mp4|mov|webm|mkv|m4v)$/i', $originalFilename) === 1;
+        if ($format === 'story' && $count !== 1) {
+            return [
+                'ok' => false,
+                'status_code' => 422,
+                'endpoint' => '/api/upload/story',
+                'media_id' => null,
+                'permalink' => null,
+                'message' => 'Instagram Story via Aiograpi wajib tepat 1 foto atau video.',
+                'comment_error' => null,
+            ];
+        }
+
+        if ($count > 10) {
+            return [
+                'ok' => false,
+                'status_code' => 422,
+                'endpoint' => '/api/upload/album',
+                'media_id' => null,
+                'permalink' => null,
+                'message' => 'Instagram Carousel via Aiograpi maksimal 10 file media per post.',
+                'comment_error' => null,
+            ];
+        }
+
+        foreach ($items as $item) {
+            $p = (string) ($item['path'] ?? '');
+            if ($p === '' || ! is_file($p) || ! is_readable($p)) {
+                return [
+                    'ok' => false,
+                    'status_code' => 404,
+                    'endpoint' => null,
+                    'media_id' => null,
+                    'permalink' => null,
+                    'message' => 'Salah satu file media lokal tidak ditemukan untuk diunggah ke Aiograpi.',
+                    'comment_error' => null,
+                ];
+            }
+        }
+
+        $first = $items[0];
+        $firstMime = strtolower(trim((string) ($first['mime_type'] ?? '')));
+        $firstName = (string) ($first['filename'] ?? 'media');
+        $firstIsVideo = str_starts_with($firstMime, 'video/')
+            || preg_match('/\.(mp4|mov|webm|mkv|m4v)$/i', $firstName) === 1;
 
         if ($format === 'story') {
             $endpoint = '/api/upload/story';
-        } elseif ($isVideo) {
+        } elseif ($count >= 2) {
+            $endpoint = '/api/upload/album';
+        } elseif ($firstIsVideo) {
             $videoAs = strtolower(trim((string) ($options['video_as'] ?? 'clip')));
             $endpoint = $videoAs === 'video' ? '/api/upload/video' : '/api/upload/clip';
         } else {
             $endpoint = '/api/upload/photo';
         }
 
-        $safeFilename = basename($originalFilename) ?: ($isVideo ? 'video.mp4' : 'photo.jpg');
         $fields = [
             'caption' => $caption,
             'session_name' => $conn->session_name,
             'extra_kwargs' => '{}',
         ];
         if ($format === 'story') {
-            $fields['kind'] = $isVideo ? 'video' : 'photo';
+            $fields['kind'] = $firstIsVideo ? 'video' : 'photo';
         }
 
-        $stream = @fopen($absFilePath, 'rb');
-        if ($stream === false) {
-            return [
-                'ok' => false,
-                'status_code' => 500,
-                'endpoint' => $endpoint,
-                'media_id' => null,
-                'permalink' => null,
-                'message' => 'Gagal membaca file media lokal untuk upload Aiograpi.',
-                'comment_error' => null,
-            ];
-        }
-
+        $streams = [];
         try {
             $uploadTimeout = max(180, (int) config('services.tebar.upload_timeout', 180), $cfg['timeout']);
-            $res = $this->httpClient($cfg['api_key'], $uploadTimeout)
-                ->attach('file', $stream, $safeFilename)
-                ->post($cfg['base_url'].$endpoint, $fields);
+            $request = $this->httpClient($cfg['api_key'], $uploadTimeout);
+
+            if ($endpoint === '/api/upload/album') {
+                foreach ($items as $idx => $item) {
+                    $p = (string) $item['path'];
+                    $fname = basename((string) ($item['filename'] ?? '')) ?: ('slide_'.($idx + 1).'.jpg');
+                    $s = @fopen($p, 'rb');
+                    if ($s === false) {
+                        throw new RuntimeException("Gagal membaca file {$fname} untuk upload carousel Aiograpi.");
+                    }
+                    $streams[] = $s;
+                    $request = $request->attach('files', $s, $fname);
+                }
+            } else {
+                $safeFilename = basename($firstName) ?: ($firstIsVideo ? 'video.mp4' : 'photo.jpg');
+                $s = @fopen((string) $first['path'], 'rb');
+                if ($s === false) {
+                    throw new RuntimeException('Gagal membaca file media lokal untuk upload Aiograpi.');
+                }
+                $streams[] = $s;
+                $request = $request->attach('file', $s, $safeFilename);
+            }
+
+            $res = $request->post($cfg['base_url'].$endpoint, $fields);
 
             $body = $res->json();
             if (! $res->successful() || empty($body['ok'])) {
@@ -694,8 +768,10 @@ class AiograpiService
                 'comment_error' => null,
             ];
         } finally {
-            if (is_resource($stream)) {
-                @fclose($stream);
+            foreach ($streams as $s) {
+                if (is_resource($s)) {
+                    @fclose($s);
+                }
             }
         }
     }
