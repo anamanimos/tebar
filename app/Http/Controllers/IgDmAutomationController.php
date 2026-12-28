@@ -732,15 +732,21 @@ class IgDmAutomationController extends Controller
             && preg_match('/(^|\.)(cdninstagram\.com|fbcdn\.net|instagram\.com)$/i', $host) === 1;
 
         if ($allowedHost) {
-            $cacheKey = 'ig_dm_avatar_v1:'.sha1($rawUrl);
-            $cached = Cache::get($cacheKey);
-
-            if (is_array($cached) && ! empty($cached['body']) && ! empty($cached['mime'])) {
-                return response($cached['body'], 200, [
-                    'Content-Type' => (string) $cached['mime'],
-                    'Cache-Control' => 'public, max-age=21600',
-                    'Cross-Origin-Resource-Policy' => 'same-origin',
-                ]);
+            $cacheKey = 'ig_dm_avatar_v2:'.sha1($rawUrl);
+            try {
+                $cached = Cache::get($cacheKey);
+                if (is_array($cached) && ! empty($cached['b64']) && ! empty($cached['mime'])) {
+                    $decoded = base64_decode((string) $cached['b64'], true);
+                    if ($decoded !== false && $decoded !== '') {
+                        return response($decoded, 200, [
+                            'Content-Type' => (string) $cached['mime'],
+                            'Cache-Control' => 'public, max-age=21600',
+                            'Cross-Origin-Resource-Policy' => 'same-origin',
+                        ]);
+                    }
+                }
+            } catch (Throwable) {
+                // Continue to fetch live image
             }
 
             try {
@@ -756,7 +762,11 @@ class IgDmAutomationController extends Controller
                 $body = $resp->body();
 
                 if ($resp->successful() && str_starts_with($mime, 'image/') && $body !== '' && strlen($body) <= 5 * 1024 * 1024) {
-                    Cache::put($cacheKey, ['mime' => $mime, 'body' => $body], now()->addHours(6));
+                    try {
+                        Cache::put($cacheKey, ['mime' => $mime, 'b64' => base64_encode($body)], now()->addHours(6));
+                    } catch (Throwable) {
+                        // Do not fail image response if cache write fails
+                    }
 
                     return response($body, 200, [
                         'Content-Type' => $mime,
