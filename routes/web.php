@@ -157,11 +157,21 @@ Route::middleware(['auth', 'active.user'])->group(function () {
     Route::delete('/agents/{agent}', [AgentController::class, 'destroy'])->name('agents.destroy');
     Route::post('/agents/{agent}/test', [AgentController::class, 'testChat'])->name('agents.test');
 
-    // Instagram DM Automation (Aiograpi)
+    // Instagram DM Automation (Aiograpi) — Separate Pages per Flow
     Route::get('/dm-automation', [IgDmAutomationController::class, 'index'])->name('dm.index');
+    Route::get('/dm-automation/targets', [IgDmAutomationController::class, 'targetsIndex'])->name('dm.targets.index');
+    Route::get('/dm-automation/targets/{group}', [IgDmAutomationController::class, 'targetsShow'])->name('dm.targets.show');
+    Route::get('/dm-automation/campaigns/{campaign}', [IgDmAutomationController::class, 'campaignShow'])->name('dm.campaigns.show');
+    Route::get('/dm-automation/results', [IgDmAutomationController::class, 'resultsIndex'])->name('dm.results');
     Route::get('/dm-automation/export', [IgDmAutomationController::class, 'exportCsv'])->name('dm.export');
+
     Route::post('/api/dm-automation/search', [IgDmAutomationController::class, 'search'])->name('api.dm.search');
+    Route::post('/api/dm-automation/targets/groups', [IgDmAutomationController::class, 'storeTargetGroup'])->name('api.dm.groups.store');
+    Route::patch('/api/dm-automation/targets/groups/{group}/items/{item}', [IgDmAutomationController::class, 'toggleTargetGroupItem'])->name('api.dm.groups.items.toggle');
+    Route::delete('/api/dm-automation/targets/groups/{group}/items/{item}', [IgDmAutomationController::class, 'destroyTargetGroupItem'])->name('api.dm.groups.items.destroy');
+    Route::delete('/api/dm-automation/targets/groups/{group}', [IgDmAutomationController::class, 'destroyTargetGroup'])->name('api.dm.groups.destroy');
     Route::post('/api/dm-automation/campaigns', [IgDmAutomationController::class, 'storeCampaign'])->name('api.dm.campaigns.store');
+    Route::get('/api/dm-automation/campaigns/{campaign}', [IgDmAutomationController::class, 'campaignDetailJson'])->name('api.dm.campaigns.show');
     Route::post('/api/dm-automation/campaigns/{campaign}/status', [IgDmAutomationController::class, 'updateStatus'])->name('api.dm.campaigns.status');
     Route::delete('/api/dm-automation/campaigns/{campaign}', [IgDmAutomationController::class, 'destroyCampaign'])->name('api.dm.campaigns.destroy');
     Route::get('/api/dm-automation/stats', [IgDmAutomationController::class, 'stats'])->name('api.dm.stats');

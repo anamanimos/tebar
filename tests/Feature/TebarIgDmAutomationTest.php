@@ -5,6 +5,8 @@ namespace Tests\Feature;
 use App\Models\IgDmCampaign;
 use App\Models\IgDmOptout;
 use App\Models\IgDmTarget;
+use App\Models\IgDmTargetGroup;
+use App\Models\IgDmTargetGroupItem;
 use App\Models\InstagramConnection;
 use App\Models\User;
 use App\Models\WaTemplate;
@@ -233,5 +235,121 @@ class TebarIgDmAutomationTest extends TestCase
         $csvRes = $this->get('/dm-automation/export');
         $csvRes->assertOk();
         $this->assertStringContainsString('text/csv', (string) $csvRes->headers->get('Content-Type'));
+    }
+
+    public function test_target_groups_separate_pages_and_campaign_progress_detail(): void
+    {
+        $user = User::factory()->admin()->create();
+        $this->actingAs($user);
+
+        $ws = Workspace::query()->create(['id' => 'ws-dm-pages', 'name' => 'Grup Pages WS', 'is_default' => true]);
+        $this->session(['tebar_profile_id' => $ws->id]);
+
+        $sender = InstagramConnection::query()->create([
+            'user_id' => $user->id,
+            'workspace_id' => $ws->id,
+            'session_name' => 'ig_pages_sender',
+            'ig_user_id' => '7001',
+            'username' => 'pages_sender',
+            'display_name' => 'Pages Sender',
+            'status' => 'active',
+        ]);
+
+        // 1. Save search results into a reusable Target Group
+        $groupRes = $this->postJson('/api/dm-automation/targets/groups', [
+            'name' => 'Sekolah Malang Batch 1',
+            'keyword' => 'sekolah malang',
+            'search_source' => 'search_users',
+            'search_connection_id' => $sender->id,
+            'targets' => [
+                ['ig_user_id' => '8001', 'username' => 'sma_satu', 'full_name' => 'SMA Satu', 'is_private' => false],
+                ['ig_user_id' => '8002', 'username' => 'smp_dua', 'full_name' => 'SMP Dua', 'is_private' => false],
+                ['ig_user_id' => '8003', 'username' => 'smk_tiga', 'full_name' => 'SMK Tiga', 'is_private' => false],
+            ],
+        ]);
+
+        $groupRes->assertStatus(201)
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('saved_count', 3);
+
+        $groupId = $groupRes->json('group_id');
+        $group = IgDmTargetGroup::query()->findOrFail($groupId);
+        $this->assertNotEmpty($groupRes->json('detail_url'));
+
+        // Separate Target Groups & Detail pages render 200
+        $this->get('/dm-automation/targets')
+            ->assertOk()
+            ->assertSee('Sekolah Malang Batch 1');
+
+        $this->get('/dm-automation/targets/' . $group->id)
+            ->assertOk()
+            ->assertSee('sma_satu')
+            ->assertSee('smp_dua');
+
+        // 2. Curate items inside the Target Group (deselect 8002, delete 8003)
+        $item2 = IgDmTargetGroupItem::query()->where('group_id', $group->id)->where('ig_user_id', '8002')->firstOrFail();
+        $item3 = IgDmTargetGroupItem::query()->where('group_id', $group->id)->where('ig_user_id', '8003')->firstOrFail();
+
+        $this->patchJson("/api/dm-automation/targets/groups/{$group->id}/items/{$item2->id}", [
+            'is_selected' => false,
+        ])->assertOk();
+        $this->assertFalse((bool) $item2->fresh()->is_selected);
+
+        $this->deleteJson("/api/dm-automation/targets/groups/{$group->id}/items/{$item3->id}")
+            ->assertOk();
+        $this->assertNull(IgDmTargetGroupItem::query()->find($item3->id));
+
+        // 3. Create Campaign directly from target_group_id (no inline targets)
+        $campRes = $this->postJson('/api/dm-automation/campaigns', [
+            'name' => 'Promo Seragam SMA',
+            'target_group_id' => $group->id,
+            'sender_connection_id' => $sender->id,
+            'hourly_limit' => 5,
+            'daily_limit' => 25,
+            'delay_min_seconds' => 120,
+            'delay_max_seconds' => 240,
+            'message_variants' => ['Halo @{{username}}, cek katalog seragam terbaru!'],
+            'start_now' => false,
+        ]);
+
+        $campRes->assertStatus(201)
+            ->assertJsonPath('ok', true);
+
+        $campaignId = $campRes->json('campaign_id');
+        $campaign = IgDmCampaign::query()->findOrFail($campaignId);
+        $this->assertSame($group->id, $campaign->target_group_id);
+
+        // Only the selected item (8001) was copied into campaign targets
+        $targets = IgDmTarget::query()->where('campaign_id', $campaign->id)->get();
+        $this->assertCount(1, $targets);
+        $this->assertSame('sma_satu', $targets->first()->username);
+
+        // 4. Separate Campaign Detail/Progress page, JSON endpoint & Results page
+        $this->get('/dm-automation')
+            ->assertOk()
+            ->assertSee('Promo Seragam SMA')
+            ->assertSee('Sekolah Malang Batch 1');
+
+        $this->get('/dm-automation/campaigns/' . $campaign->id)
+            ->assertOk()
+            ->assertSee('Promo Seragam SMA')
+            ->assertSee('sma_satu');
+
+        $this->getJson('/api/dm-automation/campaigns/' . $campaign->id)
+            ->assertOk()
+            ->assertJsonPath('campaign.id', $campaign->id)
+            ->assertJsonPath('campaign.target_group_name', 'Sekolah Malang Batch 1')
+            ->assertJsonCount(1, 'targets');
+
+        $this->get('/dm-automation/results')
+            ->assertOk();
+
+        // 5. Delete target group cleanly (campaign keeps null target_group_id)
+        $this->deleteJson('/api/dm-automation/targets/groups/' . $group->id)
+            ->assertOk()
+            ->assertJsonPath('ok', true);
+
+        $this->assertNull(IgDmTargetGroup::query()->find($group->id));
+        $this->assertNull($campaign->fresh()->target_group_id);
     }
 }

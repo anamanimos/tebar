@@ -13,6 +13,7 @@ class IgDmCampaign extends Model
     protected $fillable = [
         'workspace_id',
         'user_id',
+        'target_group_id',
         'name',
         'keyword',
         'search_source',
@@ -53,6 +54,11 @@ class IgDmCampaign extends Model
     public static function tableReady(): bool
     {
         return Schema::hasTable('ig_dm_campaigns');
+    }
+
+    public function targetGroup(): BelongsTo
+    {
+        return $this->belongsTo(IgDmTargetGroup::class, 'target_group_id');
     }
 
     public function senderConnection(): BelongsTo

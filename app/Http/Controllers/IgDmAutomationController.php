@@ -5,6 +5,8 @@ namespace App\Http\Controllers;
 use App\Models\IgDmCampaign;
 use App\Models\IgDmOptout;
 use App\Models\IgDmTarget;
+use App\Models\IgDmTargetGroup;
+use App\Models\IgDmTargetGroupItem;
 use App\Models\WaTemplate;
 use App\Services\IgDmAutomationService;
 use App\Services\TebarAccountService;
@@ -24,20 +26,17 @@ class IgDmAutomationController extends Controller
         private readonly WorkspaceContextResolver $workspaceResolver,
     ) {}
 
+    /**
+     * Halaman utama Automation DM: Daftar Campaign & Buat Campaign (pilih Grup Target).
+     */
     public function index(Request $request): View
     {
         $workspaceId = $this->activeWorkspaceId($request);
         $user = $request->user();
-
-        $sessionKey = $request->session()->get('tebar_api_key');
-        $sessionProfile = $request->session()->get('tebar_profile_id');
-        $payload = $this->accountService->listAccounts(
-            is_string($sessionKey) && $sessionKey !== '' ? $sessionKey : null,
-            is_string($sessionProfile) && $sessionProfile !== '' ? $sessionProfile : null,
-            false
-        );
+        $payload = $this->accountsPayload($request);
 
         $senders = $this->dmService->listEligibleAiograpiSenders($user, $workspaceId);
+        $targetGroups = $this->dmService->listTargetGroups($user, $workspaceId);
         $templates = WaTemplate::tableReady()
             ? WaTemplate::query()
                 ->accessibleBy($user, $workspaceId)
@@ -46,6 +45,125 @@ class IgDmAutomationController extends Controller
                 ->get()
             : collect();
 
+        $statsData = $this->dmService->getWorkspaceStats($user, $workspaceId);
+
+        return view('dm.index', [
+            'activeNav' => 'dm-automation',
+            'dmTab' => 'campaigns',
+            'payload' => $payload,
+            'senders' => $senders,
+            'targetGroups' => $targetGroups,
+            'templates' => $templates,
+            'statsData' => $statsData,
+            'preselectGroupId' => (int) $request->query('group_id', 0),
+        ]);
+    }
+
+    /**
+     * Halaman Riset Keyword & Daftar Grup Target Tersimpan.
+     */
+    public function targetsIndex(Request $request): View
+    {
+        $workspaceId = $this->activeWorkspaceId($request);
+        $user = $request->user();
+
+        return view('dm.targets', [
+            'activeNav' => 'dm-automation',
+            'dmTab' => 'targets',
+            'payload' => $this->accountsPayload($request),
+            'senders' => $this->dmService->listEligibleAiograpiSenders($user, $workspaceId),
+            'targetGroups' => $this->dmService->listTargetGroups($user, $workspaceId),
+        ]);
+    }
+
+    /**
+     * Halaman Detail Grup Target: kelola kurasi akun dalam grup & tambah dari keyword.
+     */
+    public function targetsShow(Request $request, IgDmTargetGroup $group): View
+    {
+        if (! $this->canAccessGroup($request, $group)) {
+            abort(403);
+        }
+
+        $workspaceId = $this->activeWorkspaceId($request);
+        $user = $request->user();
+        $group->load(['searchConnection', 'items' => fn ($q) => $q->orderByDesc('id')]);
+
+        $sentMap = [];
+        $igIds = $group->items->pluck('ig_user_id')->all();
+        if ($igIds !== [] && IgDmTarget::tableReady()) {
+            $sentRows = IgDmTarget::query()
+                ->when($workspaceId !== null && $workspaceId !== '', fn ($q) => $q->where('workspace_id', $workspaceId))
+                ->whereIn('ig_user_id', $igIds)
+                ->where('status', 'sent')
+                ->orderByDesc('sent_at')
+                ->get(['ig_user_id', 'sent_at']);
+            foreach ($sentRows as $r) {
+                if (! isset($sentMap[$r->ig_user_id])) {
+                    $sentMap[$r->ig_user_id] = optional($r->sent_at)?->setTimezone('Asia/Jakarta')->format('d M Y H:i').' WIB';
+                }
+            }
+        }
+
+        return view('dm.target-show', [
+            'activeNav' => 'dm-automation',
+            'dmTab' => 'targets',
+            'payload' => $this->accountsPayload($request),
+            'group' => $group,
+            'sentMap' => $sentMap,
+            'senders' => $this->dmService->listEligibleAiograpiSenders($user, $workspaceId),
+        ]);
+    }
+
+    /**
+     * Halaman Detail Campaign & Live Progress.
+     */
+    public function campaignShow(Request $request, IgDmCampaign $campaign): View
+    {
+        if (! $this->canAccessCampaign($request, $campaign)) {
+            abort(403);
+        }
+
+        $detail = $this->dmService->getCampaignDetail(
+            $campaign,
+            (string) $request->query('status', 'all'),
+            (string) $request->query('q', '')
+        );
+
+        return view('dm.campaign-show', [
+            'activeNav' => 'dm-automation',
+            'dmTab' => 'campaigns',
+            'payload' => $this->accountsPayload($request),
+            'detail' => $detail,
+        ]);
+    }
+
+    /**
+     * JSON endpoint for polling single campaign progress.
+     */
+    public function campaignDetailJson(Request $request, IgDmCampaign $campaign): JsonResponse
+    {
+        if (! $this->canAccessCampaign($request, $campaign)) {
+            return response()->json(['ok' => false, 'message' => 'Tidak diizinkan.'], 403);
+        }
+
+        $detail = $this->dmService->getCampaignDetail(
+            $campaign,
+            (string) $request->query('status', 'all'),
+            (string) $request->query('q', '')
+        );
+
+        return response()->json(['ok' => true] + $detail);
+    }
+
+    /**
+     * Halaman Statistik & Data Hasil DM lintas semua campaign.
+     */
+    public function resultsIndex(Request $request): View
+    {
+        $workspaceId = $this->activeWorkspaceId($request);
+        $user = $request->user();
+
         $statsData = $this->dmService->getWorkspaceStats($user, $workspaceId, [
             'status' => (string) $request->query('status', 'all'),
             'campaign_id' => $request->query('campaign_id'),
@@ -53,13 +171,12 @@ class IgDmAutomationController extends Controller
             'q' => (string) $request->query('q', ''),
         ]);
 
-        return view('dm-automation', [
+        return view('dm.results', [
             'activeNav' => 'dm-automation',
-            'payload' => $payload,
-            'senders' => $senders,
-            'templates' => $templates,
+            'dmTab' => 'results',
+            'payload' => $this->accountsPayload($request),
+            'senders' => $this->dmService->listEligibleAiograpiSenders($user, $workspaceId),
             'statsData' => $statsData,
-            'workspaceId' => $workspaceId,
         ]);
     }
 
@@ -106,12 +223,157 @@ class IgDmAutomationController extends Controller
     }
 
     /**
-     * Create a curated DM automation campaign + targets, enforcing Aiograpi-only sender.
+     * Save curated search results into a new or existing Target Group without starting a campaign yet.
+     */
+    public function storeTargetGroup(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'group_id' => ['nullable', 'integer', 'min:1'],
+            'name' => ['required_without:group_id', 'nullable', 'string', 'max:180'],
+            'keyword' => ['nullable', 'string', 'max:180'],
+            'search_source' => ['nullable', 'string', 'in:search_users,hashtag_recent,hashtag_top,manual'],
+            'search_connection_id' => ['nullable', 'integer', 'min:1'],
+            'targets' => ['required', 'array', 'min:1'],
+            'targets.*.ig_user_id' => ['required', 'string', 'max:64'],
+            'targets.*.username' => ['required', 'string', 'max:120'],
+            'targets.*.full_name' => ['nullable', 'string', 'max:180'],
+            'targets.*.avatar_url' => ['nullable', 'string', 'max:1000'],
+            'targets.*.biography' => ['nullable', 'string', 'max:1000'],
+            'targets.*.follower_count' => ['nullable', 'integer', 'min:0'],
+            'targets.*.is_private' => ['nullable', 'boolean'],
+            'targets.*.is_verified' => ['nullable', 'boolean'],
+            'targets.*.source_label' => ['nullable', 'string', 'max:80'],
+            'targets.*.is_selected' => ['nullable', 'boolean'],
+        ]);
+
+        $workspaceId = $this->activeWorkspaceId($request);
+        $user = $request->user();
+
+        if (! empty($validated['group_id'])) {
+            $group = IgDmTargetGroup::query()
+                ->accessibleBy($user, $workspaceId)
+                ->whereKey((int) $validated['group_id'])
+                ->first();
+
+            if (! $group) {
+                return response()->json(['ok' => false, 'message' => 'Grup target tidak ditemukan.'], 404);
+            }
+        } else {
+            $searchConnId = null;
+            if (! empty($validated['search_connection_id'])) {
+                try {
+                    $conn = $this->dmService->requireEligibleSender((int) $validated['search_connection_id'], $user, $workspaceId);
+                    $searchConnId = $conn->id;
+                } catch (Throwable $e) {
+                    return response()->json(['ok' => false, 'message' => $e->getMessage()], 422);
+                }
+            }
+
+            $group = IgDmTargetGroup::query()->create([
+                'workspace_id' => $workspaceId,
+                'user_id' => $user?->id,
+                'name' => trim((string) $validated['name']),
+                'keyword' => isset($validated['keyword']) ? trim((string) $validated['keyword']) : null,
+                'search_source' => $validated['search_source'] ?? 'search_users',
+                'search_connection_id' => $searchConnId,
+            ]);
+        }
+
+        $savedCount = 0;
+        $selectedCount = 0;
+        foreach ($validated['targets'] as $t) {
+            $isSelected = (bool) ($t['is_selected'] ?? true);
+            if (! $isSelected) {
+                continue;
+            }
+            $selectedCount++;
+
+            IgDmTargetGroupItem::query()->updateOrCreate(
+                [
+                    'group_id' => $group->id,
+                    'ig_user_id' => (string) $t['ig_user_id'],
+                ],
+                [
+                    'workspace_id' => $workspaceId,
+                    'username' => ltrim(trim((string) $t['username']), '@'),
+                    'full_name' => isset($t['full_name']) ? trim((string) $t['full_name']) : null,
+                    'avatar_url' => $t['avatar_url'] ?? null,
+                    'biography' => $t['biography'] ?? null,
+                    'follower_count' => $t['follower_count'] ?? null,
+                    'is_private' => (bool) ($t['is_private'] ?? false),
+                    'is_verified' => (bool) ($t['is_verified'] ?? false),
+                    'source_label' => $t['source_label'] ?? null,
+                    'is_selected' => true,
+                ]
+            );
+            $savedCount++;
+        }
+
+        if ($selectedCount === 0) {
+            if (empty($validated['group_id'])) {
+                $group->delete();
+            }
+
+            return response()->json([
+                'ok' => false,
+                'message' => 'Pilih minimal 1 target yang ingin disimpan ke grup.',
+            ], 422);
+        }
+
+        return response()->json([
+            'ok' => true,
+            'group_id' => $group->id,
+            'detail_url' => route('dm.targets.show', $group),
+            'saved_count' => $savedCount,
+            'message' => "{$savedCount} target tersimpan ke grup \"{$group->name}\".",
+        ], 201);
+    }
+
+    public function toggleTargetGroupItem(Request $request, IgDmTargetGroup $group, IgDmTargetGroupItem $item): JsonResponse
+    {
+        if (! $this->canAccessGroup($request, $group) || (int) $item->group_id !== (int) $group->id) {
+            return response()->json(['ok' => false, 'message' => 'Tidak diizinkan.'], 403);
+        }
+
+        $validated = $request->validate([
+            'is_selected' => ['required', 'boolean'],
+        ]);
+
+        $item->update(['is_selected' => (bool) $validated['is_selected']]);
+
+        return response()->json(['ok' => true, 'is_selected' => $item->is_selected]);
+    }
+
+    public function destroyTargetGroupItem(Request $request, IgDmTargetGroup $group, IgDmTargetGroupItem $item): JsonResponse
+    {
+        if (! $this->canAccessGroup($request, $group) || (int) $item->group_id !== (int) $group->id) {
+            return response()->json(['ok' => false, 'message' => 'Tidak diizinkan.'], 403);
+        }
+
+        $item->delete();
+
+        return response()->json(['ok' => true, 'message' => 'Target dihapus dari grup.']);
+    }
+
+    public function destroyTargetGroup(Request $request, IgDmTargetGroup $group): JsonResponse
+    {
+        if (! $this->canAccessGroup($request, $group)) {
+            return response()->json(['ok' => false, 'message' => 'Tidak diizinkan.'], 403);
+        }
+
+        $group->delete();
+
+        return response()->json(['ok' => true, 'message' => 'Grup target dihapus.']);
+    }
+
+    /**
+     * Create a DM automation campaign using either a saved Target Group (`target_group_id`) or inline targets.
      */
     public function storeCampaign(Request $request): JsonResponse
     {
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:180'],
+            'target_group_id' => ['required_without:targets', 'nullable', 'integer', 'min:1'],
             'keyword' => ['nullable', 'string', 'max:180'],
             'search_source' => ['nullable', 'string', 'in:search_users,hashtag_recent,hashtag_top,manual'],
             'search_connection_id' => ['nullable', 'integer', 'min:1'],
@@ -127,7 +389,7 @@ class IgDmAutomationController extends Controller
             'active_hours_end' => ['nullable', 'string', 'regex:/^\d{2}:\d{2}$/'],
             'skip_already_dmed' => ['nullable', 'boolean'],
             'start_immediately' => ['nullable', 'boolean'],
-            'targets' => ['required', 'array', 'min:1'],
+            'targets' => ['required_without:target_group_id', 'nullable', 'array', 'min:1'],
             'targets.*.ig_user_id' => ['required', 'string', 'max:64'],
             'targets.*.username' => ['required', 'string', 'max:120'],
             'targets.*.full_name' => ['nullable', 'string', 'max:180'],
@@ -153,7 +415,38 @@ class IgDmAutomationController extends Controller
             return response()->json(['ok' => false, 'message' => $e->getMessage()], 422);
         }
 
-        $searchConnId = null;
+        $group = null;
+        $resolvedTargets = [];
+        if (! empty($validated['target_group_id'])) {
+            $group = IgDmTargetGroup::query()
+                ->accessibleBy($user, $workspaceId)
+                ->whereKey((int) $validated['target_group_id'])
+                ->first();
+
+            if (! $group) {
+                return response()->json(['ok' => false, 'message' => 'Grup target yang dipilih tidak ditemukan.'], 422);
+            }
+
+            $groupItems = $group->items()->where('is_selected', true)->orderBy('id')->get();
+            foreach ($groupItems as $gi) {
+                $resolvedTargets[] = [
+                    'ig_user_id' => $gi->ig_user_id,
+                    'username' => $gi->username,
+                    'full_name' => $gi->full_name,
+                    'avatar_url' => $gi->avatar_url,
+                    'biography' => $gi->biography,
+                    'follower_count' => $gi->follower_count,
+                    'is_private' => $gi->is_private,
+                    'is_verified' => $gi->is_verified,
+                    'source_label' => $gi->source_label,
+                    'is_selected' => true,
+                ];
+            }
+        } else {
+            $resolvedTargets = $validated['targets'] ?? [];
+        }
+
+        $searchConnId = $group?->search_connection_id;
         if (! empty($validated['search_connection_id'])) {
             try {
                 $searchConn = $this->dmService->requireEligibleSender(
@@ -190,11 +483,11 @@ class IgDmAutomationController extends Controller
             ], 422);
         }
 
-        $selectedCount = count(array_filter($validated['targets'], fn ($t) => ! empty($t['is_selected'])));
+        $selectedCount = count(array_filter($resolvedTargets, fn ($t) => ! empty($t['is_selected'])));
         if ($selectedCount === 0) {
             return response()->json([
                 'ok' => false,
-                'message' => 'Pilih minimal 1 target akun Instagram untuk dimasukkan ke campaign DM.',
+                'message' => 'Grup atau daftar target tidak memiliki akun terpilih untuk dikirim.',
             ], 422);
         }
 
@@ -205,9 +498,10 @@ class IgDmAutomationController extends Controller
         $campaign = IgDmCampaign::query()->create([
             'workspace_id' => $workspaceId,
             'user_id' => $user?->id,
+            'target_group_id' => $group?->id,
             'name' => trim($validated['name']),
-            'keyword' => isset($validated['keyword']) ? trim((string) $validated['keyword']) : null,
-            'search_source' => $validated['search_source'] ?? 'search_users',
+            'keyword' => isset($validated['keyword']) ? trim((string) $validated['keyword']) : $group?->keyword,
+            'search_source' => $validated['search_source'] ?? ($group?->search_source ?: 'search_users'),
             'search_connection_id' => $searchConnId,
             'sender_connection_id' => $sender->id,
             'wa_template_id' => $templateId,
@@ -225,7 +519,7 @@ class IgDmAutomationController extends Controller
             'started_at' => $startNow ? now() : null,
         ]);
 
-        foreach ($validated['targets'] as $t) {
+        foreach ($resolvedTargets as $t) {
             $isSelected = (bool) $t['is_selected'];
             IgDmTarget::query()->create([
                 'campaign_id' => $campaign->id,
@@ -248,6 +542,7 @@ class IgDmAutomationController extends Controller
         return response()->json([
             'ok' => true,
             'campaign_id' => $campaign->id,
+            'detail_url' => route('dm.campaigns.show', $campaign),
             'status' => $campaign->status,
             'selected_count' => $selectedCount,
             'message' => $startNow
@@ -278,7 +573,6 @@ class IgDmAutomationController extends Controller
             return response()->json(['ok' => true, 'status' => 'paused', 'message' => 'Campaign dijeda.']);
         }
 
-        // Verify sender is still active Aiograpi account before starting/running
         try {
             $this->dmService->requireEligibleSender(
                 (int) $campaign->sender_connection_id,
@@ -305,7 +599,6 @@ class IgDmAutomationController extends Controller
             return response()->json(['ok' => true, 'status' => 'running', 'message' => 'Campaign dijalankan.']);
         }
 
-        // run_now: process 1 step immediately (respecting hourly/daily/quiet-hour limits)
         if ($campaign->status !== 'running') {
             $campaign->update([
                 'status' => 'running',
@@ -415,6 +708,21 @@ class IgDmAutomationController extends Controller
         ]);
     }
 
+    /**
+     * @return array<string, mixed>
+     */
+    private function accountsPayload(Request $request): array
+    {
+        $sessionKey = $request->session()->get('tebar_api_key');
+        $sessionProfile = $request->session()->get('tebar_profile_id');
+
+        return $this->accountService->listAccounts(
+            is_string($sessionKey) && $sessionKey !== '' ? $sessionKey : null,
+            is_string($sessionProfile) && $sessionProfile !== '' ? $sessionProfile : null,
+            false
+        );
+    }
+
     private function activeWorkspaceId(Request $request): ?string
     {
         $resolved = $this->workspaceResolver->activeWorkspaceId($request, $request->user());
@@ -427,6 +735,14 @@ class IgDmAutomationController extends Controller
         return IgDmCampaign::query()
             ->accessibleBy($request->user(), $this->activeWorkspaceId($request))
             ->whereKey($campaign->id)
+            ->exists();
+    }
+
+    private function canAccessGroup(Request $request, IgDmTargetGroup $group): bool
+    {
+        return IgDmTargetGroup::query()
+            ->accessibleBy($request->user(), $this->activeWorkspaceId($request))
+            ->whereKey($group->id)
             ->exists();
     }
 }

@@ -5,6 +5,8 @@ namespace App\Services;
 use App\Models\IgDmCampaign;
 use App\Models\IgDmOptout;
 use App\Models\IgDmTarget;
+use App\Models\IgDmTargetGroup;
+use App\Models\IgDmTargetGroupItem;
 use App\Models\InstagramConnection;
 use App\Models\User;
 use App\Models\WaTemplate;
@@ -627,7 +629,7 @@ class IgDmAutomationService
 
         $campaigns = IgDmCampaign::query()
             ->accessibleBy($user, $workspaceId)
-            ->with(['senderConnection', 'template'])
+            ->with(['senderConnection', 'template', 'targetGroup'])
             ->withCount([
                 'targets as selected_count' => fn ($q) => $q->where('is_selected', true),
                 'targets as sent_count' => fn ($q) => $q->where('status', 'sent'),
@@ -638,11 +640,18 @@ class IgDmAutomationService
             ->orderByDesc('id')
             ->get()
             ->map(function (IgDmCampaign $c): array {
+                $sel = (int) ($c->selected_count ?? 0);
+                $sent = (int) ($c->sent_count ?? 0);
+                $done = $sent + (int) ($c->skipped_count ?? 0) + (int) ($c->failed_count ?? 0);
+                $pct = $sel > 0 ? min(100, (int) round(($done / $sel) * 100)) : 0;
+
                 return [
                     'id' => $c->id,
                     'name' => $c->name,
                     'keyword' => $c->keyword,
                     'search_source' => $c->search_source,
+                    'target_group_id' => $c->target_group_id,
+                    'target_group_name' => $c->targetGroup?->name,
                     'status' => $c->status,
                     'pause_reason' => $c->pause_reason,
                     'hourly_limit' => $c->hourly_limit,
@@ -656,11 +665,13 @@ class IgDmAutomationService
                         ? '@'.($c->senderConnection->username ?: $c->senderConnection->session_name)
                         : '-',
                     'template_name' => $c->template?->name ?: 'Custom Variant ('.count((array) ($c->message_variants ?? [])).')',
-                    'selected_count' => (int) ($c->selected_count ?? 0),
-                    'sent_count' => (int) ($c->sent_count ?? 0),
+                    'selected_count' => $sel,
+                    'sent_count' => $sent,
                     'queued_count' => (int) ($c->queued_count ?? 0),
                     'skipped_count' => (int) ($c->skipped_count ?? 0),
                     'failed_count' => (int) ($c->failed_count ?? 0),
+                    'progress_pct' => $pct,
+                    'detail_url' => route('dm.campaigns.show', $c),
                     'next_run_wib' => $c->next_run_at ? $c->next_run_at->setTimezone('Asia/Jakarta')->format('d M H:i:s').' WIB' : null,
                     'last_sent_wib' => $c->last_sent_at ? $c->last_sent_at->setTimezone('Asia/Jakarta')->format('d M H:i').' WIB' : null,
                     'created_wib' => optional($c->created_at)?->setTimezone('Asia/Jakarta')->format('d M H:i').' WIB',
@@ -763,6 +774,141 @@ class IgDmAutomationService
         }
 
         return false;
+    }
+
+    /**
+     * List saved target groups in the workspace with item & selected counts.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    public function listTargetGroups(?User $user, ?string $workspaceId = null): array
+    {
+        if (! IgDmTargetGroup::tableReady()) {
+            return [];
+        }
+
+        return IgDmTargetGroup::query()
+            ->accessibleBy($user, $workspaceId)
+            ->with('searchConnection:id,username,session_name')
+            ->withCount([
+                'items as total_count',
+                'items as selected_count' => fn ($q) => $q->where('is_selected', true),
+                'campaigns as campaigns_count',
+            ])
+            ->orderByDesc('id')
+            ->get()
+            ->map(fn (IgDmTargetGroup $g) => [
+                'id' => $g->id,
+                'name' => $g->name,
+                'keyword' => $g->keyword,
+                'search_source' => $g->search_source,
+                'search_account' => $g->searchConnection ? '@'.($g->searchConnection->username ?: $g->searchConnection->session_name) : '-',
+                'total_count' => (int) ($g->total_count ?? 0),
+                'selected_count' => (int) ($g->selected_count ?? 0),
+                'campaigns_count' => (int) ($g->campaigns_count ?? 0),
+                'detail_url' => route('dm.targets.show', $g),
+                'created_wib' => optional($g->created_at)?->setTimezone('Asia/Jakarta')->format('d M Y H:i').' WIB',
+            ])
+            ->values()
+            ->all();
+    }
+
+    /**
+     * Build detailed progress metrics & target log list for a single campaign.
+     *
+     * @return array<string, mixed>
+     */
+    public function getCampaignDetail(IgDmCampaign $campaign, string $statusFilter = 'all', string $search = ''): array
+    {
+        $campaign->load(['senderConnection', 'template', 'targetGroup']);
+
+        $selectedCount = $campaign->targets()->where('is_selected', true)->count();
+        $sentCount = $campaign->targets()->where('status', 'sent')->count();
+        $queuedCount = $campaign->targets()->where('is_selected', true)->whereIn('status', ['pending', 'queued'])->count();
+        $skippedCount = $campaign->targets()->where('status', 'skipped')->count();
+        $failedCount = $campaign->targets()->where('status', 'failed')->count();
+        $processed = $sentCount + $skippedCount + $failedCount;
+        $progressPct = $selectedCount > 0 ? min(100, (int) round(($processed / $selectedCount) * 100)) : 0;
+
+        $sender = $campaign->senderConnection;
+        $rateState = ($sender && $sender->status === 'active')
+            ? $this->calculateSenderRateState($sender, $campaign)
+            : ['sent_last_hour' => 0, 'sent_today' => 0, 'allowed' => false, 'reason' => 'Akun Aiograpi tidak aktif.'];
+
+        $targetsQuery = $campaign->targets()
+            ->with('senderConnection:id,username,session_name')
+            ->where('is_selected', true);
+
+        if ($statusFilter !== '' && $statusFilter !== 'all') {
+            $targetsQuery->where('status', $statusFilter);
+        }
+        if (trim($search) !== '') {
+            $q = trim($search);
+            $targetsQuery->where(function ($sub) use ($q): void {
+                $sub->where('username', 'like', "%{$q}%")
+                    ->orWhere('full_name', 'like', "%{$q}%")
+                    ->orWhere('rendered_message', 'like', "%{$q}%");
+            });
+        }
+
+        $targets = $targetsQuery
+            ->orderByRaw("CASE status WHEN 'sent' THEN 1 WHEN 'failed' THEN 2 WHEN 'queued' THEN 3 WHEN 'pending' THEN 4 ELSE 5 END")
+            ->orderByDesc('sent_at')
+            ->orderBy('id')
+            ->get()
+            ->map(fn (IgDmTarget $t) => [
+                'id' => $t->id,
+                'ig_user_id' => $t->ig_user_id,
+                'username' => $t->username,
+                'full_name' => $t->full_name,
+                'avatar_url' => $t->avatar_url,
+                'status' => $t->status,
+                'rendered_message' => $t->rendered_message,
+                'error_message' => $t->error_message,
+                'sender_label' => $t->senderConnection
+                    ? '@'.($t->senderConnection->username ?: $t->senderConnection->session_name)
+                    : '-',
+                'sent_at_wib' => $t->sent_at ? $t->sent_at->setTimezone('Asia/Jakarta')->format('d M Y H:i:s').' WIB' : null,
+            ])
+            ->values()
+            ->all();
+
+        return [
+            'campaign' => [
+                'id' => $campaign->id,
+                'name' => $campaign->name,
+                'keyword' => $campaign->keyword,
+                'target_group_id' => $campaign->target_group_id,
+                'target_group_name' => $campaign->targetGroup?->name,
+                'target_group_url' => $campaign->targetGroup ? route('dm.targets.show', $campaign->targetGroup) : null,
+                'status' => $campaign->status,
+                'pause_reason' => $campaign->pause_reason,
+                'hourly_limit' => $campaign->hourly_limit,
+                'daily_limit' => $campaign->daily_limit,
+                'delay_min_seconds' => $campaign->delay_min_seconds,
+                'delay_max_seconds' => $campaign->delay_max_seconds,
+                'active_hours_start' => $campaign->active_hours_start,
+                'active_hours_end' => $campaign->active_hours_end,
+                'skip_already_dmed' => $campaign->skip_already_dmed,
+                'sender_label' => $sender ? '@'.($sender->username ?: $sender->session_name) : '-',
+                'sender_display_name' => $sender?->display_name ?? '-',
+                'template_name' => $campaign->template?->name ?: 'Custom Variant ('.count((array) ($campaign->message_variants ?? [])).')',
+                'selected_count' => $selectedCount,
+                'sent_count' => $sentCount,
+                'queued_count' => $queuedCount,
+                'skipped_count' => $skippedCount,
+                'failed_count' => $failedCount,
+                'processed_count' => $processed,
+                'progress_pct' => $progressPct,
+                'sent_last_hour' => (int) ($rateState['sent_last_hour'] ?? 0),
+                'sent_today' => (int) ($rateState['sent_today'] ?? 0),
+                'next_run_wib' => $campaign->next_run_at ? $campaign->next_run_at->setTimezone('Asia/Jakarta')->format('d M Y H:i:s').' WIB' : null,
+                'last_sent_wib' => $campaign->last_sent_at ? $campaign->last_sent_at->setTimezone('Asia/Jakarta')->format('d M Y H:i:s').' WIB' : null,
+                'started_wib' => $campaign->started_at ? $campaign->started_at->setTimezone('Asia/Jakarta')->format('d M Y H:i').' WIB' : null,
+                'completed_wib' => $campaign->completed_at ? $campaign->completed_at->setTimezone('Asia/Jakarta')->format('d M Y H:i').' WIB' : null,
+            ],
+            'targets' => $targets,
+        ];
     }
 
     private function isFatalCircuitBreakerError(string $message): bool
