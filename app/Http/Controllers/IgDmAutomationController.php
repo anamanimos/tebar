@@ -762,6 +762,76 @@ class IgDmAutomationController extends Controller
         return response()->json(['ok' => true, 'message' => 'Campaign DM dihapus.']);
     }
 
+    /**
+     * Send DM manually to a single target immediately via Aiograpi.
+     */
+    public function sendTargetManually(Request $request, IgDmCampaign $campaign, IgDmTarget $target): JsonResponse
+    {
+        if (! $this->canAccessCampaign($request, $campaign)) {
+            return response()->json(['ok' => false, 'message' => 'Tidak diizinkan.'], 403);
+        }
+        if ((int) $target->campaign_id !== (int) $campaign->id) {
+            return response()->json(['ok' => false, 'message' => 'Target tidak ditemukan pada campaign ini.'], 404);
+        }
+
+        $validated = $request->validate([
+            'message' => ['nullable', 'string', 'max:2000'],
+            'follow_before_dm' => ['nullable', 'boolean'],
+        ]);
+
+        try {
+            $res = $this->dmService->sendTargetManually(
+                $campaign,
+                $target,
+                $validated['message'] ?? null,
+                array_key_exists('follow_before_dm', $validated) ? (bool) $validated['follow_before_dm'] : null
+            );
+
+            return response()->json([
+                'ok' => true,
+                'message' => $res['message'],
+                'detail' => $this->dmService->getCampaignDetail($campaign->fresh()),
+            ]);
+        } catch (Throwable $e) {
+            return response()->json([
+                'ok' => false,
+                'message' => $e->getMessage() ?: 'Gagal mengirim DM manual.',
+                'detail' => $this->dmService->getCampaignDetail($campaign->fresh()),
+            ], 422);
+        }
+    }
+
+    /**
+     * Mark a single target as already sent manually (without calling Aiograpi).
+     */
+    public function markTargetSentManually(Request $request, IgDmCampaign $campaign, IgDmTarget $target): JsonResponse
+    {
+        if (! $this->canAccessCampaign($request, $campaign)) {
+            return response()->json(['ok' => false, 'message' => 'Tidak diizinkan.'], 403);
+        }
+        if ((int) $target->campaign_id !== (int) $campaign->id) {
+            return response()->json(['ok' => false, 'message' => 'Target tidak ditemukan pada campaign ini.'], 404);
+        }
+
+        $validated = $request->validate([
+            'message' => ['nullable', 'string', 'max:2000'],
+            'mark_followed' => ['nullable', 'boolean'],
+        ]);
+
+        $res = $this->dmService->markTargetSentManually(
+            $campaign,
+            $target,
+            $validated['message'] ?? null,
+            (bool) ($validated['mark_followed'] ?? false)
+        );
+
+        return response()->json([
+            'ok' => true,
+            'message' => $res['message'],
+            'detail' => $this->dmService->getCampaignDetail($campaign->fresh()),
+        ]);
+    }
+
     public function stats(Request $request): JsonResponse
     {
         $workspaceId = $this->activeWorkspaceId($request);

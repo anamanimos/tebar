@@ -183,6 +183,8 @@ Route::middleware(['auth', 'active.user'])->group(function () {
     Route::post('/api/dm-automation/campaigns', [IgDmAutomationController::class, 'storeCampaign'])->name('api.dm.campaigns.store');
     Route::get('/api/dm-automation/campaigns/{campaign}', [IgDmAutomationController::class, 'campaignDetailJson'])->name('api.dm.campaigns.show');
     Route::post('/api/dm-automation/campaigns/{campaign}/status', [IgDmAutomationController::class, 'updateStatus'])->name('api.dm.campaigns.status');
+    Route::post('/api/dm-automation/campaigns/{campaign}/targets/{target}/send', [IgDmAutomationController::class, 'sendTargetManually'])->name('api.dm.campaigns.targets.send');
+    Route::post('/api/dm-automation/campaigns/{campaign}/targets/{target}/mark-sent', [IgDmAutomationController::class, 'markTargetSentManually'])->name('api.dm.campaigns.targets.mark_sent');
     Route::delete('/api/dm-automation/campaigns/{campaign}', [IgDmAutomationController::class, 'destroyCampaign'])->name('api.dm.campaigns.destroy');
     Route::get('/api/dm-automation/stats', [IgDmAutomationController::class, 'stats'])->name('api.dm.stats');
     Route::post('/api/dm-automation/optout', [IgDmAutomationController::class, 'toggleOptout'])->name('api.dm.optout');

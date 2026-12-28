@@ -515,4 +515,95 @@ class TebarIgDmAutomationTest extends TestCase
             ->assertJsonPath('campaign.follow_before_dm', true)
             ->assertJsonPath('targets.0.follow_status', 'followed');
     }
+
+    public function test_manual_send_and_manual_mark_sent_per_target_on_campaign_detail(): void
+    {
+        $user = User::factory()->admin()->create();
+        $this->actingAs($user);
+
+        $ws = Workspace::query()->create(['id' => 'ws-dm-manual', 'name' => 'Manual DM WS', 'is_default' => true]);
+        $this->session(['tebar_profile_id' => $ws->id]);
+
+        config([
+            'services.aiograpi.base_url' => 'https://aiograpi.nams.my.id',
+            'services.aiograpi.api_key' => 'aio_manual_key',
+        ]);
+
+        $sender = InstagramConnection::query()->create([
+            'user_id' => $user->id,
+            'workspace_id' => $ws->id,
+            'session_name' => 'ig_manual_sender',
+            'ig_user_id' => '9800',
+            'username' => 'manual_sender',
+            'display_name' => 'Manual Sender',
+            'status' => 'active',
+        ]);
+
+        $camp = IgDmCampaign::query()->create([
+            'workspace_id' => $ws->id,
+            'user_id' => $user->id,
+            'name' => 'Manual Target Actions',
+            'keyword' => 'seragam',
+            'sender_connection_id' => $sender->id,
+            'message_variants' => ['Halo @{{username}}, cek katalog {{keyword}}!'],
+            'status' => 'draft',
+        ]);
+
+        $tSend = IgDmTarget::query()->create([
+            'campaign_id' => $camp->id,
+            'workspace_id' => $ws->id,
+            'sender_connection_id' => $sender->id,
+            'ig_user_id' => '9901',
+            'username' => 'target_kirim_manual',
+            'full_name' => 'Target Satu',
+            'is_selected' => true,
+            'status' => 'pending',
+        ]);
+
+        $tMark = IgDmTarget::query()->create([
+            'campaign_id' => $camp->id,
+            'workspace_id' => $ws->id,
+            'sender_connection_id' => $sender->id,
+            'ig_user_id' => '9902',
+            'username' => 'target_tandai_manual',
+            'full_name' => 'Target Dua',
+            'is_selected' => true,
+            'status' => 'pending',
+        ]);
+
+        // Detail page renders manual action modal & suggested_message
+        $this->get("/dm-automation/campaigns/{$camp->id}")
+            ->assertOk()
+            ->assertSee('id="camp-manual-dm-modal"', false)
+            ->assertSee('Halo @target_kirim_manual, cek katalog seragam!');
+
+        Http::fake([
+            'https://aiograpi.nams.my.id/api/call/user_follow' => Http::response(['ok' => true, 'result' => true], 200),
+            'https://aiograpi.nams.my.id/api/call/direct_send' => Http::response(['ok' => true, 'result' => ['id' => 'dm_manual_1']], 200),
+        ]);
+
+        // 1. Send manual DM directly to target 1 with custom message + follow
+        $this->postJson("/api/dm-automation/campaigns/{$camp->id}/targets/{$tSend->id}/send", [
+            'message' => 'Halo khusus Kak @{{username}}, penawaran manual!',
+            'follow_before_dm' => true,
+        ])->assertOk()->assertJsonPath('ok', true);
+
+        $this->assertSame('sent', $tSend->fresh()->status);
+        $this->assertSame('followed', $tSend->fresh()->follow_status);
+        $this->assertSame('Halo khusus Kak @target_kirim_manual, penawaran manual!', $tSend->fresh()->rendered_message);
+        $this->assertSame('draft', $camp->fresh()->status);
+
+        // 2. Mark target 2 as sent manually (outside Aiograpi) -> auto-completes campaign!
+        $this->postJson("/api/dm-automation/campaigns/{$camp->id}/targets/{$tMark->id}/mark-sent", [
+            'message' => 'Sudah dikirim manual via aplikasi IG HP',
+            'mark_followed' => true,
+        ])->assertOk()->assertJsonPath('ok', true);
+
+        $this->assertSame('sent', $tMark->fresh()->status);
+        $this->assertSame('followed', $tMark->fresh()->follow_status);
+        $this->assertSame('Sudah dikirim manual via aplikasi IG HP', $tMark->fresh()->rendered_message);
+        $this->assertSame('completed', $camp->fresh()->status);
+
+        Http::assertSentCount(2);
+    }
 }

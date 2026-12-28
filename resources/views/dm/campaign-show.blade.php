@@ -146,12 +146,45 @@
     </div>
   </section>
 
+  <!-- Modal Static: Kirim DM Manual / Tandai Terkirim Manual -->
+  <div class="modal-backdrop" id="camp-manual-dm-modal" role="dialog" aria-modal="true" aria-labelledby="manual-dm-modal-title" data-backdrop="static">
+    <div class="modal-card" style="max-width:520px;width:100%;">
+      <div class="modal-head">
+        <div>
+          <h3 id="manual-dm-modal-title">Kirim DM Manual</h3>
+          <p style="margin:3px 0 0;font-size:12px;color:var(--muted-text);" id="manual-dm-modal-sub">Target: @username</p>
+        </div>
+        <button type="button" class="btn-icon" style="width:30px;height:30px;flex-shrink:0;" id="btn-close-manual-dm-modal" aria-label="Tutup">&times;</button>
+      </div>
+      <div class="modal-body" style="gap:12px;">
+        <input type="hidden" id="manual-dm-target-id" value="" />
+        <input type="hidden" id="manual-dm-mode" value="send" />
+
+        <div class="field-group">
+          <label for="manual-dm-message" id="manual-dm-message-label">Isi Pesan DM</label>
+          <textarea id="manual-dm-message" class="field-control" style="min-height:110px;padding:10px 12px;resize:vertical;" placeholder="Tulis pesan DM untuk target ini..."></textarea>
+          <span style="font-size:11.5px;color:var(--muted-text);" id="manual-dm-message-hint">Kosongkan bila ingin memakai rolling varian otomatis campaign, atau edit sesuai kebutuhan.</span>
+        </div>
+
+        <label style="display:inline-flex;align-items:center;gap:8px;font-size:12.5px;color:var(--body);cursor:pointer;">
+          <input type="checkbox" id="manual-dm-follow" style="width:16px;height:16px;accent-color:var(--primary);" />
+          <span id="manual-dm-follow-label">Follow target terlebih dahulu sebelum mengirim DM</span>
+        </label>
+      </div>
+      <div class="modal-foot" style="justify-content:space-between;">
+        <button type="button" class="btn-secondary" id="btn-cancel-manual-dm-modal">Batal</button>
+        <button type="button" class="btn-primary" id="btn-submit-manual-dm">Kirim DM Sekarang</button>
+      </div>
+    </div>
+  </div>
+
   <script>
     (() => {
       const csrf = document.querySelector('meta[name="csrf-token"]')?.content || '';
       const jsonUrl = @json(route('api.dm.campaigns.show', $c['id']));
       const statusUrl = @json(route('api.dm.campaigns.status', $c['id']));
       const deleteUrl = @json(route('api.dm.campaigns.destroy', $c['id']));
+      const targetsApiBase = @json(url('/api/dm-automation/campaigns/'.$c['id'].'/targets'));
       const optoutUrl = @json(route('api.dm.optout'));
       const indexUrl = @json(route('dm.index'));
       const swalClass = { popup: 'tebar-swal-popup', title: 'tebar-swal-title', htmlContainer: 'tebar-swal-html', actions: 'tebar-swal-actions', confirmButton: 'btn-primary', cancelButton: 'btn-secondary' };
@@ -227,8 +260,14 @@
                 ${t.follow_status === 'followed' ? `<span class="badge-type" style="margin-left:4px;">Followed</span>` : ''}
                 ${t.sent_at_wib ? `<div style="font-size:11px;color:var(--muted-text);margin-top:3px;">${esc(t.sent_at_wib)}</div>` : ''}
               </td>
-              <td style="text-align:right;">
-                <button type="button" class="btn-secondary js-optout-btn" data-ig="${esc(t.ig_user_id)}" data-user="${esc(t.username)}" style="height:28px;padding:0 9px;font-size:11px;">Jangan DM Lagi</button>
+              <td style="text-align:right;white-space:nowrap;">
+                <div style="display:inline-flex;gap:5px;flex-wrap:wrap;justify-content:flex-end;">
+                  ${t.status !== 'sent' ? `
+                    <button type="button" class="btn-primary js-manual-send-btn" data-id="${esc(t.id)}" style="height:28px;padding:0 10px;font-size:11px;">Kirim DM</button>
+                    <button type="button" class="btn-secondary js-manual-mark-btn" data-id="${esc(t.id)}" style="height:28px;padding:0 9px;font-size:11px;">Tandai Terkirim</button>
+                  ` : ''}
+                  <button type="button" class="btn-secondary js-optout-btn" data-ig="${esc(t.ig_user_id)}" data-user="${esc(t.username)}" style="height:28px;padding:0 9px;font-size:11px;">Jangan DM Lagi</button>
+                </div>
               </td>
             </tr>
           `;
@@ -327,6 +366,114 @@
         if (r.ok) {
           Swal.fire({ toast: true, position: 'top-end', icon: 'success', title: 'Ditambahkan ke daftar abaikan', showConfirmButton: false, timer: 2000, customClass: { popup: 'tebar-swal-popup', title: 'tebar-swal-title' } });
           refreshDetail();
+        }
+      });
+
+      // Manual Send & Manual Mark Sent Modal Controller
+      const manualModal = document.getElementById('camp-manual-dm-modal');
+      const manualModalCard = manualModal?.querySelector('.modal-card');
+      const manualTargetIdEl = document.getElementById('manual-dm-target-id');
+      const manualModeEl = document.getElementById('manual-dm-mode');
+      const manualMsgEl = document.getElementById('manual-dm-message');
+      const manualFollowEl = document.getElementById('manual-dm-follow');
+      const manualSubmitBtn = document.getElementById('btn-submit-manual-dm');
+
+      function openManualModal(targetId, mode) {
+        const target = (currentDetail?.targets || []).find((x) => Number(x.id) === Number(targetId));
+        if (!target || !manualModal) return;
+
+        manualTargetIdEl.value = String(target.id);
+        manualModeEl.value = mode;
+        document.getElementById('manual-dm-modal-sub').textContent = `Target: @${target.username}${target.full_name ? ' (' + target.full_name + ')' : ''}`;
+
+        if (mode === 'send') {
+          document.getElementById('manual-dm-modal-title').textContent = 'Kirim DM Manual via Aiograpi';
+          document.getElementById('manual-dm-message-label').textContent = 'Isi Pesan DM';
+          document.getElementById('manual-dm-message-hint').textContent = 'Pesan otomatis mengambil draf varian campaign, silakan ubah jika perlu sebelum dikirim.';
+          manualMsgEl.value = target.suggested_message || target.rendered_message || '';
+          manualMsgEl.placeholder = 'Tulis pesan DM untuk dikirim...';
+          manualFollowEl.checked = Boolean(currentDetail?.campaign?.follow_before_dm);
+          document.getElementById('manual-dm-follow-label').textContent = 'Follow akun target terlebih dahulu sebelum mengirim DM';
+          manualSubmitBtn.textContent = 'Kirim DM Sekarang';
+        } else {
+          document.getElementById('manual-dm-modal-title').textContent = 'Tandai DM Terkirim Manual';
+          document.getElementById('manual-dm-message-label').textContent = 'Catatan / Pesan yang Sudah Dikirim (Opsional)';
+          document.getElementById('manual-dm-message-hint').textContent = 'Target akan langsung ditandai Terkirim sehingga tidak ikut antrean otomatis campaign.';
+          manualMsgEl.value = target.suggested_message || target.rendered_message || '';
+          manualMsgEl.placeholder = 'Contoh: Sudah DM manual lewat HP / app Instagram...';
+          manualFollowEl.checked = false;
+          document.getElementById('manual-dm-follow-label').textContent = 'Tandai juga akun ini sudah di-follow secara manual';
+          manualSubmitBtn.textContent = 'Tandai Sudah Terkirim';
+        }
+
+        manualModal.classList.add('open');
+        setTimeout(() => manualMsgEl?.focus(), 50);
+      }
+
+      function closeManualModal() { manualModal?.classList.remove('open'); }
+      document.getElementById('btn-close-manual-dm-modal')?.addEventListener('click', closeManualModal);
+      document.getElementById('btn-cancel-manual-dm-modal')?.addEventListener('click', closeManualModal);
+      manualModal?.addEventListener('click', (e) => {
+        if (e.target === manualModal && manualModalCard) {
+          manualModalCard.classList.remove('dm-static-nudge');
+          void manualModalCard.offsetWidth;
+          manualModalCard.classList.add('dm-static-nudge');
+        }
+      });
+
+      document.addEventListener('click', (e) => {
+        const sendBtn = e.target.closest('.js-manual-send-btn');
+        if (sendBtn) {
+          openManualModal(sendBtn.dataset.id, 'send');
+          return;
+        }
+        const markBtn = e.target.closest('.js-manual-mark-btn');
+        if (markBtn) {
+          openManualModal(markBtn.dataset.id, 'mark_sent');
+        }
+      });
+
+      manualSubmitBtn?.addEventListener('click', async () => {
+        const tid = Number(manualTargetIdEl?.value || 0);
+        const mode = manualModeEl?.value || 'send';
+        const message = manualMsgEl?.value.trim() || '';
+        const followFlag = Boolean(manualFollowEl?.checked);
+        if (!tid) return;
+
+        manualSubmitBtn.disabled = true;
+        manualSubmitBtn.textContent = mode === 'send' ? 'Mengirim DM...' : 'Menyimpan...';
+
+        const endpoint = mode === 'send'
+          ? `${targetsApiBase}/${tid}/send`
+          : `${targetsApiBase}/${tid}/mark-sent`;
+        const payload = mode === 'send'
+          ? { message, follow_before_dm: followFlag }
+          : { message, mark_followed: followFlag };
+
+        try {
+          const r = await fetch(endpoint, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-CSRF-TOKEN': csrf },
+            body: JSON.stringify(payload),
+          });
+          const d = await r.json().catch(() => ({}));
+          if (d.detail) {
+            currentDetail = d.detail;
+            renderDetail(currentDetail);
+          }
+          if (!r.ok || !d.ok) {
+            throw new Error(d.message || 'Gagal memproses target.');
+          }
+          closeManualModal();
+          Swal.fire({ toast: true, position: 'top-end', icon: 'success', title: d.message || 'Berhasil diproses', showConfirmButton: false, timer: 2500, customClass: { popup: 'tebar-swal-popup', title: 'tebar-swal-title' } });
+          if ((currentDetail?.campaign?.status || '') === 'completed') {
+            setTimeout(() => window.location.reload(), 600);
+          }
+        } catch (err) {
+          Swal.fire({ icon: 'error', title: mode === 'send' ? 'Gagal Mengirim DM' : 'Gagal Menandai Target', text: err.message, buttonsStyling: false, customClass: swalClass });
+        } finally {
+          manualSubmitBtn.disabled = false;
+          manualSubmitBtn.textContent = mode === 'send' ? 'Kirim DM Sekarang' : 'Tandai Sudah Terkirim';
         }
       });
 

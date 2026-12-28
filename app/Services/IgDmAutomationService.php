@@ -322,7 +322,8 @@ class IgDmAutomationService
         }
 
         $displayName = trim((string) ($target->full_name ?: $target->username));
-        $rendered = WaTemplate::renderText($rawTemplate, [
+        $normalizedTpl = str_ireplace(['@{{username}}', '@{{ username }}'], '{{username}}', $rawTemplate);
+        $rendered = WaTemplate::renderText($normalizedTpl, [
             'nama' => $displayName,
             'name' => $displayName,
             'full_name' => $displayName,
@@ -647,6 +648,201 @@ class IgDmAutomationService
     }
 
     /**
+     * Send one manual DM immediately to a specific target via the campaign's active Aiograpi sender.
+     *
+     * @return array{ok: bool, message: string, target: IgDmTarget}
+     */
+    public function sendTargetManually(
+        IgDmCampaign $campaign,
+        IgDmTarget $target,
+        ?string $customText = null,
+        ?bool $followFirst = null
+    ): array {
+        /** @var InstagramConnection|null $sender */
+        $sender = $campaign->senderConnection()->first();
+        if (! $sender || $sender->status !== 'active') {
+            throw new RuntimeException('Akun Aiograpi pengirim tidak aktif atau terputus.');
+        }
+
+        $text = trim((string) ($customText ?? ''));
+        $variantIdx = 0;
+        if ($text === '') {
+            $rendered = $this->renderNextMessage($campaign, $target);
+            $text = $rendered['text'];
+            $variantIdx = $rendered['index'];
+        } else {
+            $displayName = trim((string) ($target->full_name ?: $target->username));
+            $text = WaTemplate::renderText(str_ireplace(['@{{username}}', '@{{ username }}'], '{{username}}', $text), [
+                'nama' => $displayName,
+                'name' => $displayName,
+                'full_name' => $displayName,
+                'username' => '@'.ltrim((string) $target->username, '@'),
+                'handle' => ltrim((string) $target->username, '@'),
+                'keyword' => (string) ($campaign->keyword ?? ''),
+            ]);
+        }
+
+        $shouldFollow = $followFirst ?? (bool) $campaign->follow_before_dm;
+        if ($shouldFollow && $target->followed_at === null) {
+            $followRes = $this->aiograpi->callMethod(
+                'user_follow',
+                $sender->session_name,
+                [],
+                ['user_id' => (string) $target->ig_user_id],
+                true
+            );
+
+            if ($followRes['ok'] ?? false) {
+                $target->update([
+                    'follow_status' => 'followed',
+                    'followed_at' => now(),
+                ]);
+
+                $followDelay = max(0, min(30, (int) ($campaign->follow_delay_seconds ?? 0)));
+                if ($followDelay > 0 && ! app()->runningUnitTests()) {
+                    sleep($followDelay);
+                }
+            } else {
+                $followErr = (string) ($followRes['message'] ?? 'Gagal follow target sebelum DM.');
+                $target->update(['follow_status' => 'failed']);
+
+                if ($this->isFatalCircuitBreakerError($followErr)) {
+                    $campaign->update([
+                        'status' => 'error_paused',
+                        'pause_reason' => 'Auto-pause demi keamanan akun (saat follow manual): '.$followErr,
+                        'next_run_at' => null,
+                    ]);
+                    if (stripos($followErr, 'LoginRequired') !== false || stripos($followErr, 'ChallengeRequired') !== false) {
+                        $sender->update(['status' => 'expired', 'last_error' => $followErr]);
+                    }
+                    throw new RuntimeException($followErr);
+                }
+            }
+        }
+
+        $sendRes = $this->aiograpi->callMethod(
+            'direct_send',
+            $sender->session_name,
+            [],
+            [
+                'text' => $text,
+                'user_ids' => [(int) $target->ig_user_id],
+            ],
+            true
+        );
+
+        if ($sendRes['ok'] ?? false) {
+            $target->update([
+                'is_selected' => true,
+                'status' => 'sent',
+                'sender_connection_id' => $sender->id,
+                'rendered_message' => $text,
+                'variant_index' => $variantIdx,
+                'error_message' => null,
+                'sent_at' => now(),
+            ]);
+
+            $remaining = $campaign->targets()
+                ->where('is_selected', true)
+                ->whereIn('status', ['pending', 'queued'])
+                ->count();
+
+            if ($remaining === 0) {
+                $campaign->update([
+                    'status' => 'completed',
+                    'last_sent_at' => now(),
+                    'completed_at' => now(),
+                    'next_run_at' => null,
+                    'pause_reason' => null,
+                ]);
+            } else {
+                $campaign->update(['last_sent_at' => now()]);
+            }
+
+            return [
+                'ok' => true,
+                'message' => 'DM manual berhasil dikirim ke @'.$target->username.' via @'.($sender->username ?: $sender->session_name).'.',
+                'target' => $target->fresh(),
+            ];
+        }
+
+        $errMsg = (string) ($sendRes['message'] ?? 'Gagal mengirim DM manual via Aiograpi.');
+        $target->update([
+            'status' => 'failed',
+            'sender_connection_id' => $sender->id,
+            'rendered_message' => $text,
+            'variant_index' => $variantIdx,
+            'error_message' => $errMsg,
+        ]);
+
+        if ($this->isFatalCircuitBreakerError($errMsg)) {
+            $campaign->update([
+                'status' => 'error_paused',
+                'pause_reason' => 'Auto-pause demi keamanan akun: '.$errMsg,
+                'next_run_at' => null,
+            ]);
+            if (stripos($errMsg, 'LoginRequired') !== false || stripos($errMsg, 'ChallengeRequired') !== false) {
+                $sender->update(['status' => 'expired', 'last_error' => $errMsg]);
+            }
+        }
+
+        throw new RuntimeException($errMsg);
+    }
+
+    /**
+     * Mark a specific campaign target as already sent manually outside automated queue.
+     *
+     * @return array{ok: bool, message: string, target: IgDmTarget}
+     */
+    public function markTargetSentManually(
+        IgDmCampaign $campaign,
+        IgDmTarget $target,
+        ?string $messageNote = null,
+        bool $markFollowed = false
+    ): array {
+        $note = trim((string) ($messageNote ?? ''));
+        $savedMessage = $note !== ''
+            ? $note
+            : (trim((string) ($target->rendered_message ?? '')) !== '' ? $target->rendered_message : '[Tandai terkirim manual]');
+
+        $updates = [
+            'is_selected' => true,
+            'status' => 'sent',
+            'sender_connection_id' => $target->sender_connection_id ?: $campaign->sender_connection_id,
+            'rendered_message' => $savedMessage,
+            'error_message' => null,
+            'sent_at' => $target->sent_at ?? now(),
+        ];
+
+        if ($markFollowed && $target->followed_at === null) {
+            $updates['follow_status'] = 'followed';
+            $updates['followed_at'] = now();
+        }
+
+        $target->update($updates);
+
+        $remaining = $campaign->targets()
+            ->where('is_selected', true)
+            ->whereIn('status', ['pending', 'queued'])
+            ->count();
+
+        if ($remaining === 0) {
+            $campaign->update([
+                'status' => 'completed',
+                'completed_at' => $campaign->completed_at ?? now(),
+                'next_run_at' => null,
+                'pause_reason' => null,
+            ]);
+        }
+
+        return [
+            'ok' => true,
+            'message' => 'Target @'.$target->username.' ditandai sudah terkirim manual.',
+            'target' => $target->fresh(),
+        ];
+    }
+
+    /**
      * Build statistics and recent DM result rows for the active workspace.
      *
      * @param  array<string, mixed>  $filters
@@ -914,27 +1110,52 @@ class IgDmAutomationService
             });
         }
 
+        $rawVariants = [];
+        if ($campaign->template && is_array($campaign->template->variants)) {
+            $rawVariants = array_values(array_filter($campaign->template->variants, fn ($v) => is_string($v) && trim($v) !== ''));
+        }
+        if ($rawVariants === [] && is_array($campaign->message_variants)) {
+            $rawVariants = array_values(array_filter($campaign->message_variants, fn ($v) => is_string($v) && trim($v) !== ''));
+        }
+
         $targets = $targetsQuery
             ->orderByRaw("CASE status WHEN 'sent' THEN 1 WHEN 'failed' THEN 2 WHEN 'queued' THEN 3 WHEN 'pending' THEN 4 ELSE 5 END")
             ->orderByDesc('sent_at')
             ->orderBy('id')
             ->get()
-            ->map(fn (IgDmTarget $t) => [
-                'id' => $t->id,
-                'ig_user_id' => $t->ig_user_id,
-                'username' => $t->username,
-                'full_name' => $t->full_name,
-                'avatar_url' => $t->avatar_url,
-                'status' => $t->status,
-                'follow_status' => $t->follow_status,
-                'followed_at_wib' => $t->followed_at ? $t->followed_at->setTimezone('Asia/Jakarta')->format('d M Y H:i:s').' WIB' : null,
-                'rendered_message' => $t->rendered_message,
-                'error_message' => $t->error_message,
-                'sender_label' => $t->senderConnection
-                    ? '@'.($t->senderConnection->username ?: $t->senderConnection->session_name)
-                    : '-',
-                'sent_at_wib' => $t->sent_at ? $t->sent_at->setTimezone('Asia/Jakarta')->format('d M Y H:i:s').' WIB' : null,
-            ])
+            ->map(function (IgDmTarget $t) use ($rawVariants, $campaign): array {
+                $previewMsg = $t->rendered_message;
+                if (($previewMsg === null || trim((string) $previewMsg) === '') && $rawVariants !== []) {
+                    $tplText = $rawVariants[$t->id % count($rawVariants)];
+                    $displayName = trim((string) ($t->full_name ?: $t->username));
+                    $previewMsg = WaTemplate::renderText(str_ireplace(['@{{username}}', '@{{ username }}'], '{{username}}', $tplText), [
+                        'nama' => $displayName,
+                        'name' => $displayName,
+                        'full_name' => $displayName,
+                        'username' => '@'.ltrim((string) $t->username, '@'),
+                        'handle' => ltrim((string) $t->username, '@'),
+                        'keyword' => (string) ($campaign->keyword ?? ''),
+                    ]);
+                }
+
+                return [
+                    'id' => $t->id,
+                    'ig_user_id' => $t->ig_user_id,
+                    'username' => $t->username,
+                    'full_name' => $t->full_name,
+                    'avatar_url' => $t->avatar_url,
+                    'status' => $t->status,
+                    'follow_status' => $t->follow_status,
+                    'followed_at_wib' => $t->followed_at ? $t->followed_at->setTimezone('Asia/Jakarta')->format('d M Y H:i:s').' WIB' : null,
+                    'rendered_message' => $t->rendered_message,
+                    'suggested_message' => $previewMsg,
+                    'error_message' => $t->error_message,
+                    'sender_label' => $t->senderConnection
+                        ? '@'.($t->senderConnection->username ?: $t->senderConnection->session_name)
+                        : '-',
+                    'sent_at_wib' => $t->sent_at ? $t->sent_at->setTimezone('Asia/Jakarta')->format('d M Y H:i:s').' WIB' : null,
+                ];
+            })
             ->values()
             ->all();
 
