@@ -571,10 +571,13 @@ class TebarIgDmAutomationTest extends TestCase
             'status' => 'pending',
         ]);
 
-        // Detail page renders manual action modal & suggested_message
+        // Detail page renders manual action modal, IG profile link helper & suggested_message
         $this->get("/dm-automation/campaigns/{$camp->id}")
             ->assertOk()
             ->assertSee('id="camp-manual-dm-modal"', false)
+            ->assertSee('id="manual-dm-ig-url"', false)
+            ->assertSee('id="manual-dm-open-ig"', false)
+            ->assertSee('id="btn-copy-and-open-ig"', false)
             ->assertSee('Halo @target_kirim_manual, cek katalog seragam!');
 
         Http::fake([

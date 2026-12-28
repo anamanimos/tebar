@@ -159,9 +159,9 @@
     </div>
   </section>
 
-  <!-- Modal Static: Kirim DM Manual / Tandai Terkirim Manual -->
+  <!-- Modal Static: Panduan Kirim DM Manual (Teks Siap Salin + Link Profil IG) -->
   <div class="modal-backdrop" id="camp-manual-dm-modal" role="dialog" aria-modal="true" aria-labelledby="manual-dm-modal-title" data-backdrop="static">
-    <div class="modal-card" style="max-width:520px;width:100%;">
+    <div class="modal-card" style="max-width:560px;width:100%;">
       <div class="modal-head">
         <div>
           <h3 id="manual-dm-modal-title">Kirim DM Manual</h3>
@@ -171,22 +171,43 @@
       </div>
       <div class="modal-body" style="gap:12px;">
         <input type="hidden" id="manual-dm-target-id" value="" />
-        <input type="hidden" id="manual-dm-mode" value="send" />
+        <input type="hidden" id="manual-dm-mode" value="manual" />
 
         <div class="field-group">
-          <label for="manual-dm-message" id="manual-dm-message-label">Isi Pesan DM</label>
-          <textarea id="manual-dm-message" class="field-control" style="min-height:110px;padding:10px 12px;resize:vertical;" placeholder="Tulis pesan DM untuk target ini..."></textarea>
-          <span style="font-size:11.5px;color:var(--muted-text);" id="manual-dm-message-hint">Kosongkan bila ingin memakai rolling varian otomatis campaign, atau edit sesuai kebutuhan.</span>
+          <label for="manual-dm-ig-url">Link Profil Instagram Target</label>
+          <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+            <input type="text" id="manual-dm-ig-url" class="field-control font-mono" readonly value="https://www.instagram.com/" style="flex:1;min-width:190px;height:36px;font-size:12px;background:var(--surface-subtle);" />
+            <button type="button" class="btn-secondary" id="btn-copy-manual-ig-url" style="height:36px;padding:0 11px;font-size:12px;">Salin Link</button>
+            <a id="manual-dm-open-ig" href="https://www.instagram.com/" target="_blank" rel="noopener noreferrer" class="btn-secondary" style="height:36px;padding:0 12px;font-size:12px;text-decoration:none;display:inline-flex;align-items:center;gap:5px;color:var(--primary);border-color:var(--border-blue-tint);background:var(--surface-blue-tint);">
+              <span>Buka Profil IG</span>
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
+            </a>
+          </div>
+        </div>
+
+        <div class="field-group">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+            <label for="manual-dm-message" id="manual-dm-message-label" style="margin:0;">Teks Pesan DM Siap Salin</label>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <button type="button" class="btn-secondary" id="btn-copy-manual-dm-text" style="height:28px;padding:0 10px;font-size:11.5px;">Salin Teks DM</button>
+              <button type="button" class="btn-primary" id="btn-copy-and-open-ig" style="height:28px;padding:0 11px;font-size:11.5px;">Salin Teks &amp; Buka Profil IG</button>
+            </div>
+          </div>
+          <textarea id="manual-dm-message" class="field-control" style="min-height:115px;padding:10px 12px;resize:vertical;" placeholder="Tulis atau sesuaikan pesan DM untuk disalin ke Instagram..."></textarea>
+          <span style="font-size:11.5px;color:var(--muted-text);" id="manual-dm-message-hint">Klik <strong>Salin Teks &amp; Buka Profil IG</strong>, kirim DM langsung dari aplikasi/web Instagram Anda, lalu klik <strong>Tandai Terkirim Manual</strong> agar target ini tercatat selesai.</span>
         </div>
 
         <label style="display:inline-flex;align-items:center;gap:8px;font-size:12.5px;color:var(--body);cursor:pointer;">
           <input type="checkbox" id="manual-dm-follow" style="width:16px;height:16px;accent-color:var(--primary);" />
-          <span id="manual-dm-follow-label">Follow target terlebih dahulu sebelum mengirim DM</span>
+          <span id="manual-dm-follow-label">Tandai juga akun ini sudah di-follow</span>
         </label>
       </div>
-      <div class="modal-foot" style="justify-content:space-between;">
-        <button type="button" class="btn-secondary" id="btn-cancel-manual-dm-modal">Batal</button>
-        <button type="button" class="btn-primary" id="btn-submit-manual-dm">Kirim DM Sekarang</button>
+      <div class="modal-foot" style="justify-content:space-between;gap:8px;flex-wrap:wrap;">
+        <button type="button" class="btn-secondary" id="btn-cancel-manual-dm-modal">Tutup</button>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button type="button" class="btn-secondary" id="btn-submit-manual-aiograpi" title="Kirim otomatis lewat API Aiograpi (opsional)" style="font-size:12px;">Kirim via Aiograpi</button>
+          <button type="button" class="btn-primary" id="btn-submit-manual-dm">Tandai Terkirim Manual</button>
+        </div>
       </div>
     </div>
   </div>
@@ -254,6 +275,8 @@
         if (!tbody) return;
 
         tbody.innerHTML = rows.map((t) => {
+          const cleanUsername = String(t.username || '').replace(/^@+/, '');
+          const igProfileUrl = `https://www.instagram.com/${encodeURIComponent(cleanUsername)}/`;
           const badge = t.status === 'sent'
             ? '<span class="badge-status connected"><span class="dot"></span><span>Terkirim</span></span>'
             : t.status === 'failed'
@@ -262,14 +285,22 @@
                 ? '<span class="badge-type">Dilewati</span>'
                 : '<span class="badge-type" style="background:var(--surface-blue-tint);color:var(--primary);">Antre</span>';
 
+          const displayMsg = t.rendered_message || t.suggested_message || 'Menunggu giliran kirim...';
+          const isDraftMsg = !t.rendered_message && Boolean(t.suggested_message);
+
           return `
             <tr>
               <td>
-                <div style="font-weight:700;color:var(--heading);">@${esc(t.username)}</div>
+                <div style="display:flex;align-items:center;gap:5px;">
+                  <a href="${esc(igProfileUrl)}" target="_blank" rel="noopener noreferrer" style="font-weight:700;color:var(--heading);text-decoration:none;" title="Buka profil @${esc(cleanUsername)} di Instagram">@${esc(cleanUsername)}</a>
+                  <a href="${esc(igProfileUrl)}" target="_blank" rel="noopener noreferrer" style="color:var(--primary);display:inline-flex;align-items:center;" title="Buka profil @${esc(cleanUsername)}">
+                    <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
+                  </a>
+                </div>
                 <div style="font-size:11.5px;color:var(--muted-text);">${esc(t.full_name || '')}</div>
               </td>
               <td style="max-width:340px;">
-                <div style="font-size:12px;color:var(--body);white-space:normal;">${esc(t.rendered_message || 'Menunggu giliran kirim...')}</div>
+                <div style="font-size:12px;color:var(--body);white-space:normal;">${isDraftMsg ? '<span style="font-size:10.5px;color:var(--primary);font-weight:700;">[Draf] </span>' : ''}${esc(displayMsg)}</div>
                 ${t.error_message ? `<div style="font-size:11px;color:#b91c1c;margin-top:2px;">${esc(t.error_message)}</div>` : ''}
               </td>
               <td>
@@ -280,7 +311,7 @@
               <td style="text-align:right;white-space:nowrap;">
                 <div style="display:inline-flex;gap:5px;flex-wrap:wrap;justify-content:flex-end;">
                   ${t.status !== 'sent' ? `
-                    <button type="button" class="btn-primary js-manual-send-btn" data-id="${esc(t.id)}" style="height:28px;padding:0 10px;font-size:11px;">Kirim DM</button>
+                    <button type="button" class="btn-primary js-manual-send-btn" data-id="${esc(t.id)}" style="height:28px;padding:0 10px;font-size:11px;">Kirim DM Manual</button>
                     <button type="button" class="btn-secondary js-manual-mark-btn" data-id="${esc(t.id)}" style="height:28px;padding:0 9px;font-size:11px;">Tandai Terkirim</button>
                   ` : ''}
                   <button type="button" class="btn-secondary js-optout-btn" data-ig="${esc(t.ig_user_id)}" data-user="${esc(t.username)}" style="height:28px;padding:0 9px;font-size:11px;">Jangan DM Lagi</button>
@@ -386,41 +417,62 @@
         }
       });
 
-      // Manual Send & Manual Mark Sent Modal Controller
+      // Manual Send (Text + IG Profile Link + Mark Sent / Optional Aiograpi) Controller
       const manualModal = document.getElementById('camp-manual-dm-modal');
       const manualModalCard = manualModal?.querySelector('.modal-card');
       const manualTargetIdEl = document.getElementById('manual-dm-target-id');
       const manualModeEl = document.getElementById('manual-dm-mode');
+      const manualIgUrlEl = document.getElementById('manual-dm-ig-url');
+      const manualOpenIgEl = document.getElementById('manual-dm-open-ig');
       const manualMsgEl = document.getElementById('manual-dm-message');
       const manualFollowEl = document.getElementById('manual-dm-follow');
-      const manualSubmitBtn = document.getElementById('btn-submit-manual-dm');
+      const manualMarkBtn = document.getElementById('btn-submit-manual-dm');
+      const manualAiograpiBtn = document.getElementById('btn-submit-manual-aiograpi');
+
+      async function copyToClipboard(text, okLabel) {
+        try {
+          if (navigator.clipboard && window.isSecureContext) {
+            await navigator.clipboard.writeText(text);
+          } else {
+            const tmp = document.createElement('textarea');
+            tmp.value = text;
+            tmp.style.position = 'fixed';
+            tmp.style.left = '-9999px';
+            document.body.appendChild(tmp);
+            tmp.select();
+            document.execCommand('copy');
+            tmp.remove();
+          }
+          Swal.fire({ toast: true, position: 'top-end', icon: 'success', title: okLabel, showConfirmButton: false, timer: 1800, customClass: { popup: 'tebar-swal-popup', title: 'tebar-swal-title' } });
+          return true;
+        } catch (err) {
+          Swal.fire({ icon: 'warning', title: 'Salin Manual', text: 'Browser menolak salin otomatis, silakan salin teks dari kotak yang tersedia.', buttonsStyling: false, customClass: swalClass });
+          return false;
+        }
+      }
 
       function openManualModal(targetId, mode) {
         const target = (currentDetail?.targets || []).find((x) => Number(x.id) === Number(targetId));
         if (!target || !manualModal) return;
 
+        const cleanUser = String(target.username || '').replace(/^@+/, '');
+        const igUrl = `https://www.instagram.com/${encodeURIComponent(cleanUser)}/`;
+
         manualTargetIdEl.value = String(target.id);
         manualModeEl.value = mode;
-        document.getElementById('manual-dm-modal-sub').textContent = `Target: @${target.username}${target.full_name ? ' (' + target.full_name + ')' : ''}`;
+        document.getElementById('manual-dm-modal-sub').textContent = `Target: @${cleanUser}${target.full_name ? ' (' + target.full_name + ')' : ''}`;
+        if (manualIgUrlEl) manualIgUrlEl.value = igUrl;
+        if (manualOpenIgEl) manualOpenIgEl.href = igUrl;
 
-        if (mode === 'send') {
-          document.getElementById('manual-dm-modal-title').textContent = 'Kirim DM Manual via Aiograpi';
-          document.getElementById('manual-dm-message-label').textContent = 'Isi Pesan DM';
-          document.getElementById('manual-dm-message-hint').textContent = 'Pesan otomatis mengambil draf varian campaign, silakan ubah jika perlu sebelum dikirim.';
-          manualMsgEl.value = target.suggested_message || target.rendered_message || '';
-          manualMsgEl.placeholder = 'Tulis pesan DM untuk dikirim...';
-          manualFollowEl.checked = Boolean(currentDetail?.campaign?.follow_before_dm);
-          document.getElementById('manual-dm-follow-label').textContent = 'Follow akun target terlebih dahulu sebelum mengirim DM';
-          manualSubmitBtn.textContent = 'Kirim DM Sekarang';
-        } else {
+        manualMsgEl.value = target.rendered_message || target.suggested_message || '';
+        manualFollowEl.checked = mode === 'send' ? Boolean(currentDetail?.campaign?.follow_before_dm) : false;
+
+        if (mode === 'mark_sent') {
           document.getElementById('manual-dm-modal-title').textContent = 'Tandai DM Terkirim Manual';
-          document.getElementById('manual-dm-message-label').textContent = 'Catatan / Pesan yang Sudah Dikirim (Opsional)';
-          document.getElementById('manual-dm-message-hint').textContent = 'Target akan langsung ditandai Terkirim sehingga tidak ikut antrean otomatis campaign.';
-          manualMsgEl.value = target.suggested_message || target.rendered_message || '';
-          manualMsgEl.placeholder = 'Contoh: Sudah DM manual lewat HP / app Instagram...';
-          manualFollowEl.checked = false;
-          document.getElementById('manual-dm-follow-label').textContent = 'Tandai juga akun ini sudah di-follow secara manual';
-          manualSubmitBtn.textContent = 'Tandai Sudah Terkirim';
+          if (manualAiograpiBtn) manualAiograpiBtn.style.display = 'none';
+        } else {
+          document.getElementById('manual-dm-modal-title').textContent = 'Kirim DM Manual (Salin Teks & Buka IG)';
+          if (manualAiograpiBtn) manualAiograpiBtn.style.display = 'inline-flex';
         }
 
         manualModal.classList.add('open');
@@ -438,10 +490,32 @@
         }
       });
 
+      document.getElementById('btn-copy-manual-ig-url')?.addEventListener('click', () => {
+        const u = manualIgUrlEl?.value || '';
+        if (u) copyToClipboard(u, 'Link profil IG disalin');
+      });
+
+      document.getElementById('btn-copy-manual-dm-text')?.addEventListener('click', () => {
+        const txt = manualMsgEl?.value || '';
+        if (!txt.trim()) return;
+        copyToClipboard(txt, 'Teks pesan DM disalin');
+      });
+
+      document.getElementById('btn-copy-and-open-ig')?.addEventListener('click', async () => {
+        const txt = manualMsgEl?.value || '';
+        const igUrl = manualOpenIgEl?.href || manualIgUrlEl?.value || '';
+        if (txt.trim()) {
+          await copyToClipboard(txt, 'Teks disalin — membuka profil IG');
+        }
+        if (igUrl) {
+          window.open(igUrl, '_blank', 'noopener,noreferrer');
+        }
+      });
+
       document.addEventListener('click', (e) => {
         const sendBtn = e.target.closest('.js-manual-send-btn');
         if (sendBtn) {
-          openManualModal(sendBtn.dataset.id, 'send');
+          openManualModal(sendBtn.dataset.id, 'manual');
           return;
         }
         const markBtn = e.target.closest('.js-manual-mark-btn');
@@ -450,20 +524,19 @@
         }
       });
 
-      manualSubmitBtn?.addEventListener('click', async () => {
+      async function submitManualAction(actionType) {
         const tid = Number(manualTargetIdEl?.value || 0);
-        const mode = manualModeEl?.value || 'send';
         const message = manualMsgEl?.value.trim() || '';
         const followFlag = Boolean(manualFollowEl?.checked);
         if (!tid) return;
 
-        manualSubmitBtn.disabled = true;
-        manualSubmitBtn.textContent = mode === 'send' ? 'Mengirim DM...' : 'Menyimpan...';
+        if (manualMarkBtn) manualMarkBtn.disabled = true;
+        if (manualAiograpiBtn) manualAiograpiBtn.disabled = true;
 
-        const endpoint = mode === 'send'
+        const endpoint = actionType === 'aiograpi_send'
           ? `${targetsApiBase}/${tid}/send`
           : `${targetsApiBase}/${tid}/mark-sent`;
-        const payload = mode === 'send'
+        const payload = actionType === 'aiograpi_send'
           ? { message, follow_before_dm: followFlag }
           : { message, mark_followed: followFlag };
 
@@ -482,17 +555,20 @@
             throw new Error(d.message || 'Gagal memproses target.');
           }
           closeManualModal();
-          Swal.fire({ toast: true, position: 'top-end', icon: 'success', title: d.message || 'Berhasil diproses', showConfirmButton: false, timer: 2500, customClass: { popup: 'tebar-swal-popup', title: 'tebar-swal-title' } });
+          Swal.fire({ toast: true, position: 'top-end', icon: 'success', title: d.message || 'Berhasil disimpan', showConfirmButton: false, timer: 2500, customClass: { popup: 'tebar-swal-popup', title: 'tebar-swal-title' } });
           if ((currentDetail?.campaign?.status || '') === 'completed') {
             setTimeout(() => window.location.reload(), 600);
           }
         } catch (err) {
-          Swal.fire({ icon: 'error', title: mode === 'send' ? 'Gagal Mengirim DM' : 'Gagal Menandai Target', text: err.message, buttonsStyling: false, customClass: swalClass });
+          Swal.fire({ icon: 'error', title: actionType === 'aiograpi_send' ? 'Gagal Kirim via Aiograpi' : 'Gagal Menandai Target', text: err.message, buttonsStyling: false, customClass: swalClass });
         } finally {
-          manualSubmitBtn.disabled = false;
-          manualSubmitBtn.textContent = mode === 'send' ? 'Kirim DM Sekarang' : 'Tandai Sudah Terkirim';
+          if (manualMarkBtn) manualMarkBtn.disabled = false;
+          if (manualAiograpiBtn) manualAiograpiBtn.disabled = false;
         }
-      });
+      }
+
+      manualMarkBtn?.addEventListener('click', () => submitManualAction('mark_sent'));
+      manualAiograpiBtn?.addEventListener('click', () => submitManualAction('aiograpi_send'));
 
       renderDetail(currentDetail);
       if ((currentDetail?.campaign?.status || '') === 'running') {
