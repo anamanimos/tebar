@@ -390,4 +390,60 @@ class SettingsController extends Controller
 
         return response()->json($status, ($status['ok'] ?? false) ? 200 : 502);
     }
+
+    public function adminInstagram(): View
+    {
+        $aiograpi = app(\App\Services\AiograpiService::class);
+        $cfg = $aiograpi->resolveConfig();
+        $serverStatus = $aiograpi->checkServerStatus();
+
+        return view('admin.instagram', [
+            'activeNav' => 'admin.instagram',
+            'payload' => ['source' => 'local'],
+            'igSettings' => [
+                'base_url' => $cfg['base_url'],
+                'has_api_key' => $cfg['api_key'] !== '',
+                'masked_api_key' => $this->maskSecret($cfg['api_key']),
+            ],
+            'serverStatus' => $serverStatus,
+        ]);
+    }
+
+    public function saveAdminInstagram(Request $request): RedirectResponse|JsonResponse
+    {
+        $validated = $request->validate([
+            'aiograpi_base_url' => ['required', 'url'],
+            'aiograpi_api_key' => ['nullable', 'string', 'max:255'],
+            'clear_aiograpi_api_key' => ['nullable', 'boolean'],
+        ]);
+
+        $pairs = [
+            'instagram.aiograpi.base_url' => rtrim($validated['aiograpi_base_url'], '/'),
+        ];
+        if ($request->boolean('clear_aiograpi_api_key')) {
+            $pairs['instagram.aiograpi.api_key'] = '';
+        } elseif (isset($validated['aiograpi_api_key']) && trim((string) $validated['aiograpi_api_key']) !== '') {
+            $pairs['instagram.aiograpi.api_key'] = trim((string) $validated['aiograpi_api_key']);
+        }
+
+        Setting::setMany($pairs, 0);
+
+        if ($request->expectsJson()) {
+            return response()->json(['ok' => true, 'message' => 'Konfigurasi Instagram (Aiograpi) berhasil disimpan.']);
+        }
+
+        return back()->with('status', 'Konfigurasi Instagram (Aiograpi) berhasil disimpan.');
+    }
+
+    public function testAdminInstagram(Request $request): JsonResponse
+    {
+        $baseUrl = trim((string) $request->input('aiograpi_base_url', ''));
+        $apiKey = trim((string) $request->input('aiograpi_api_key', ''));
+        $status = app(\App\Services\AiograpiService::class)->checkServerStatus(
+            $baseUrl !== '' ? $baseUrl : null,
+            $apiKey !== '' ? $apiKey : null
+        );
+
+        return response()->json($status, ($status['ok'] ?? false) ? 200 : 502);
+    }
 }

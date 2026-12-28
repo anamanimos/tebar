@@ -74,10 +74,11 @@ class TebarAccountService
 
         if ($apiKey === '') {
             $waAccounts = $this->safeGowaAccounts($profileId, $forceRefresh);
+            $merged = $this->safeMergeAiograpiAccounts($waAccounts, $profileId);
 
             return [
-                'accounts' => $waAccounts,
-                'source' => $waAccounts !== [] ? 'local' : 'unconfigured',
+                'accounts' => $merged,
+                'source' => $merged !== [] ? 'local' : 'unconfigured',
                 'endpoint' => $endpoint,
                 'error' => null,
                 'fetched_at' => $fetchedAt,
@@ -98,9 +99,10 @@ class TebarAccountService
         if (! $result['ok']) {
             Cache::forget($cacheKey);
             $waAccounts = $this->safeGowaAccounts($profileId, $forceRefresh);
+            $merged = $this->safeMergeAiograpiAccounts($waAccounts, $profileId);
 
             return [
-                'accounts' => $waAccounts,
+                'accounts' => $merged,
                 'source' => 'live_error',
                 'endpoint' => $endpoint,
                 'error' => $result['error'],
@@ -119,7 +121,7 @@ class TebarAccountService
             ));
         }
         $waAccounts = $this->safeGowaAccounts($profileId, $forceRefresh);
-        $merged = array_values(array_merge($waAccounts, $tebarAccounts));
+        $merged = $this->safeMergeAiograpiAccounts(array_values(array_merge($waAccounts, $tebarAccounts)), $profileId);
         usort($merged, fn (array $a, array $b) => ($b['connected_ts'] ?? 0) <=> ($a['connected_ts'] ?? 0));
 
         return [
@@ -147,6 +149,23 @@ class TebarAccountService
             return app(GowaService::class)->listNormalizedAccounts($profileId !== '' ? $profileId : null);
         } catch (\Throwable) {
             return [];
+        }
+    }
+
+    /**
+     * @param  array<int, array<string, mixed>>  $accounts
+     * @return array<int, array<string, mixed>>
+     */
+    private function safeMergeAiograpiAccounts(array $accounts, string $profileId): array
+    {
+        try {
+            return app(AiograpiService::class)->mergeAccountsWithTebar(
+                $accounts,
+                $profileId !== '' ? $profileId : null,
+                Auth::user()
+            );
+        } catch (\Throwable) {
+            return $accounts;
         }
     }
 

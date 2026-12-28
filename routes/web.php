@@ -9,6 +9,7 @@ use App\Http\Controllers\ContactController;
 use App\Http\Controllers\DraftController;
 use App\Http\Controllers\GalleryController;
 use App\Http\Controllers\InboxController;
+use App\Http\Controllers\InstagramController;
 use App\Http\Controllers\PostController;
 use App\Http\Controllers\SettingsController;
 use App\Http\Controllers\SsoController;
@@ -112,6 +113,15 @@ Route::middleware(['auth', 'active.user'])->group(function () {
     Route::delete('/api/whatsapp/newsletters/{newsletter}', [WhatsappController::class, 'destroyNewsletter'])->name('api.whatsapp.newsletters.destroy');
     Route::post('/api/connect-invites', [WhatsappController::class, 'createInvite'])->name('api.connect-invites.store');
 
+    // Instagram Private API (Aiograpi) Routes
+    Route::get('/api/instagram/sessions', [InstagramController::class, 'sessions'])->name('api.instagram.sessions');
+    Route::post('/api/instagram/connect', [InstagramController::class, 'connect'])->name('api.instagram.connect');
+    Route::post('/api/instagram/{connection}/sync', [InstagramController::class, 'sync'])->name('api.instagram.sync');
+    Route::get('/api/instagram/{connection}/export', [InstagramController::class, 'exportSession'])->name('api.instagram.export');
+    Route::post('/api/instagram/{connection}/link-tebar', [InstagramController::class, 'linkTebar'])->name('api.instagram.link-tebar');
+    Route::post('/api/instagram/{connection}/move', [InstagramController::class, 'moveWorkspace'])->name('api.instagram.move');
+    Route::delete('/instagram/connections/{connection}', [InstagramController::class, 'destroy'])->name('instagram.destroy');
+
     Route::get('/inbox', [InboxController::class, 'index'])->name('inbox.index');
     Route::get('/api/inbox/conversations', [InboxController::class, 'conversations'])->name('api.inbox.conversations');
     Route::get('/api/inbox/conversations/{conversation}', [InboxController::class, 'show'])->name('api.inbox.show');
@@ -150,6 +160,10 @@ Route::middleware(['auth', 'active.user'])->group(function () {
         Route::get('/admin/whatsapp', [SettingsController::class, 'adminWhatsapp'])->name('admin.whatsapp');
         Route::post('/admin/whatsapp', [SettingsController::class, 'saveAdminWhatsapp'])->name('admin.whatsapp.update');
         Route::post('/admin/whatsapp/test', [SettingsController::class, 'testAdminWhatsapp'])->name('admin.whatsapp.test');
+
+        Route::get('/admin/instagram', [SettingsController::class, 'adminInstagram'])->name('admin.instagram');
+        Route::post('/admin/instagram', [SettingsController::class, 'saveAdminInstagram'])->name('admin.instagram.update');
+        Route::post('/admin/instagram/test', [SettingsController::class, 'testAdminInstagram'])->name('admin.instagram.test');
 
         Route::get('/admin/users', [AdminUserController::class, 'index'])->name('admin.users');
         Route::post('/admin/users', [AdminUserController::class, 'store'])->name('admin.users.store');

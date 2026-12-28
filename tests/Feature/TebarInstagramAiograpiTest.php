@@ -1,0 +1,242 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\InstagramConnection;
+use App\Models\Setting;
+use App\Models\User;
+use App\Models\Workspace;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Http;
+use Tests\TestCase;
+
+class TebarInstagramAiograpiTest extends TestCase
+{
+    use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        Cache::flush();
+    }
+
+    public function test_admin_can_configure_and_test_aiograpi_server(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $this->actingAs($admin);
+
+        Http::fake([
+            'https://aiograpi.nams.my.id/api/session/list' => Http::response([
+                'sessions' => ['default', 'ig_seragam'],
+                'loaded' => ['default'],
+            ], 200),
+        ]);
+
+        $this->get('/admin/instagram')
+            ->assertOk()
+            ->assertSee('Server Instagram (Aiograpi)');
+
+        $this->postJson('/admin/instagram', [
+            'aiograpi_base_url' => 'https://aiograpi.nams.my.id',
+            'aiograpi_api_key' => 'aio_secret_123456',
+        ])->assertOk()
+            ->assertJsonPath('ok', true);
+
+        $this->assertSame('https://aiograpi.nams.my.id', Setting::getValue('instagram.aiograpi.base_url', '', 0));
+        $this->assertSame('aio_secret_123456', Setting::getValue('instagram.aiograpi.api_key', '', 0));
+
+        $this->postJson('/admin/instagram/test')
+            ->assertOk()
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('sessions_count', 2);
+    }
+
+    public function test_akun_connects_instagram_via_sessionid_and_creates_dual_connection_with_tebar(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $this->actingAs($admin);
+
+        $ws = Workspace::query()->create([
+            'id' => 'ws-ig-1',
+            'name' => 'Seragam Malang',
+            'is_default' => true,
+        ]);
+        $this->session(['tebar_profile_id' => $ws->id]);
+
+        config([
+            'services.tebar.base_url' => 'https://api.tebar.app/v1',
+            'services.tebar.api_key' => 'tb_live_key',
+            'services.tebar.profile_id' => $ws->id,
+            'services.aiograpi.base_url' => 'https://aiograpi.nams.my.id',
+            'services.aiograpi.api_key' => 'aio_test_key',
+        ]);
+
+        Http::fake([
+            'https://api.tebar.app/v1/accounts' => Http::response([
+                'data' => [
+                    [
+                        'id' => 'tebar-ig-acc-1',
+                        'profile_id' => $ws->id,
+                        'platform' => 'instagram',
+                        'username' => 'seragammalang',
+                        'display_name' => 'Seragam Malang Official',
+                        'avatar_url' => 'https://cdn.example.com/tebar-ig.jpg',
+                        'status' => 'active',
+                        'connected_at' => '2026-12-20T10:00:00Z',
+                    ],
+                ],
+            ], 200),
+            'https://aiograpi.nams.my.id/api/auth/login_by_sessionid' => Http::response([
+                'ok' => true,
+                'session_name' => 'ig_seragammalang',
+                'user_id' => 987654321,
+            ], 200),
+            'https://aiograpi.nams.my.id/api/session/export*' => Http::response([
+                'session_name' => 'ig_seragammalang',
+                'settings' => [
+                    'uuids' => ['uuid' => 'u-1'],
+                    'cookies' => ['sessionid' => 'cookie-xyz'],
+                ],
+            ], 200),
+            'https://aiograpi.nams.my.id/api/call/account_info' => Http::response([
+                'ok' => true,
+                'method' => 'account_info',
+                'result' => [
+                    'pk' => '987654321',
+                    'username' => 'seragammalang',
+                    'full_name' => 'Seragam Malang Official',
+                    'profile_pic_url' => 'https://cdn.example.com/aio-ig.jpg',
+                ],
+            ], 200),
+        ]);
+
+        // Modal option is present on /akun
+        $this->get('/akun')
+            ->assertOk()
+            ->assertSee('btn-choose-ig-aiograpi', false)
+            ->assertSee('ig-tebar-link-select', false);
+
+        // Connect Aiograpi linked to the existing Tebar IG account
+        $this->postJson('/api/instagram/connect', [
+            'mode' => 'sessionid',
+            'sessionid' => '987654321%3Asecret%3A1',
+            'tebar_account_id' => 'tebar-ig-acc-1',
+            'tebar_username' => 'seragammalang',
+            'workspace_id' => $ws->id,
+        ])->assertCreated()
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('session_name', 'ig_seragammalang')
+            ->assertJsonPath('tebar_account_id', 'tebar-ig-acc-1');
+
+        $conn = InstagramConnection::query()->where('session_name', 'ig_seragammalang')->firstOrFail();
+        $this->assertSame('tebar-ig-acc-1', $conn->tebar_account_id);
+        $this->assertSame('cookie-xyz', $conn->session_settings['cookies']['sessionid'] ?? null);
+
+        // /api/accounts unifies Tebar + Aiograpi into 1 account with 2 connections
+        $this->getJson('/api/accounts?refresh=1')
+            ->assertOk()
+            ->assertJsonCount(1, 'accounts')
+            ->assertJsonPath('accounts.0.provider', 'dual_instagram')
+            ->assertJsonPath('accounts.0.connections_count', 2)
+            ->assertJsonPath('accounts.0.connections.0.label', 'Tebar API')
+            ->assertJsonPath('accounts.0.connections.1.label', 'Aiograpi')
+            ->assertJsonPath('accounts.0.status_label', 'Terhubung (2 Koneksi)');
+
+        // Export & sync work properly
+        $this->getJson("/api/instagram/{$conn->id}/export")
+            ->assertOk()
+            ->assertJsonPath('session_name', 'ig_seragammalang')
+            ->assertJsonPath('settings.cookies.sessionid', 'cookie-xyz');
+
+        $this->postJson("/api/instagram/{$conn->id}/sync")
+            ->assertOk()
+            ->assertJsonPath('ok', true);
+
+        // Disconnecting Aiograpi leaves Tebar account intact
+        Http::fake([
+            'https://api.tebar.app/v1/accounts' => Http::response([
+                'data' => [[
+                    'id' => 'tebar-ig-acc-1',
+                    'profile_id' => $ws->id,
+                    'platform' => 'instagram',
+                    'username' => 'seragammalang',
+                    'display_name' => 'Seragam Malang Official',
+                    'status' => 'active',
+                ]],
+            ], 200),
+            'https://aiograpi.nams.my.id/api/session/ig_seragammalang' => Http::response(['ok' => true], 200),
+        ]);
+
+        $this->deleteJson("/instagram/connections/{$conn->id}?delete_remote=1")
+            ->assertOk()
+            ->assertJsonPath('ok', true);
+
+        $this->assertDatabaseMissing('instagram_connections', ['id' => $conn->id]);
+
+        $this->getJson('/api/accounts?refresh=1')
+            ->assertOk()
+            ->assertJsonCount(1, 'accounts')
+            ->assertJsonPath('accounts.0.connections_count', 1)
+            ->assertJsonPath('accounts.0.has_aiograpi_connection', false);
+    }
+
+    public function test_standalone_instagram_and_client_needs_upgrade_fallback_hint(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $this->actingAs($admin);
+
+        config([
+            'services.tebar.api_key' => null,
+            'services.aiograpi.base_url' => 'https://aiograpi.nams.my.id',
+            'services.aiograpi.api_key' => 'aio_test_key',
+        ]);
+
+        Http::fake([
+            'https://aiograpi.nams.my.id/api/auth/login' => Http::response([
+                'detail' => 'ClientNeedsUpgradeError: Please upgrade app',
+            ], 400),
+            'https://aiograpi.nams.my.id/api/session/import' => Http::response([
+                'ok' => true,
+                'session_name' => 'ig_baru',
+                'user_id' => 555111,
+            ], 200),
+            'https://aiograpi.nams.my.id/api/session/export*' => Http::response([
+                'session_name' => 'ig_baru',
+                'settings' => ['cookies' => ['sessionid' => 'imported-1']],
+            ], 200),
+            'https://aiograpi.nams.my.id/api/call/account_info' => Http::response([
+                'ok' => true,
+                'result' => [
+                    'pk' => '555111',
+                    'username' => 'toko_baru',
+                    'full_name' => 'Toko Baru IG',
+                ],
+            ], 200),
+        ]);
+
+        $this->postJson('/api/instagram/connect', [
+            'mode' => 'password',
+            'username' => 'toko_baru',
+            'password' => 'secret',
+        ])->assertStatus(422)
+            ->assertJsonPath('suggest_sessionid', true);
+
+        $this->postJson('/api/instagram/connect', [
+            'mode' => 'import_json',
+            'session_name' => 'ig_baru',
+            'settings_json' => json_encode(['uuids' => ['a' => 1], 'cookies' => ['sessionid' => 'imported-1']]),
+        ])->assertCreated()
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('username', 'toko_baru');
+
+        $this->getJson('/api/accounts?refresh=1')
+            ->assertOk()
+            ->assertJsonPath('source', 'local')
+            ->assertJsonCount(1, 'accounts')
+            ->assertJsonPath('accounts.0.provider', 'aiograpi_instagram')
+            ->assertJsonPath('accounts.0.connections_count', 1)
+            ->assertJsonPath('accounts.0.connections.0.label', 'Aiograpi')
+            ->assertJsonPath('accounts.0.username', '@toko_baru');
+    }
+}

@@ -1,0 +1,741 @@
+<?php
+
+namespace App\Services;
+
+use App\Models\InstagramConnection;
+use App\Models\Setting;
+use App\Models\User;
+use Illuminate\Http\Client\PendingRequest;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Str;
+use RuntimeException;
+use Throwable;
+
+class AiograpiService
+{
+    public function __construct(
+        private readonly TebarApiClient $client,
+    ) {}
+
+    /**
+     * Resolve global Aiograpi REST wrapper configuration (stored under user_id=0, fallback to config/.env).
+     *
+     * @return array{base_url: string, api_key: string, is_configured: bool, timeout: int}
+     */
+    public function resolveConfig(): array
+    {
+        $baseUrl = '';
+        $apiKey = '';
+
+        if (Schema::hasTable('settings')) {
+            $baseUrl = trim((string) Setting::getValue('instagram.aiograpi.base_url', '', 0));
+            $apiKey = trim((string) Setting::getValue('instagram.aiograpi.api_key', '', 0));
+        }
+
+        if ($baseUrl === '') {
+            $baseUrl = trim((string) config('services.aiograpi.base_url', 'https://aiograpi.nams.my.id'));
+        }
+        if ($apiKey === '') {
+            $apiKey = trim((string) config('services.aiograpi.api_key', ''));
+        }
+
+        $cleanUrl = rtrim($baseUrl ?: 'https://aiograpi.nams.my.id', '/');
+
+        return [
+            'base_url' => $cleanUrl,
+            'api_key' => $apiKey,
+            'is_configured' => $cleanUrl !== '' && $apiKey !== '',
+            'timeout' => max(10, (int) config('services.aiograpi.timeout', 25)),
+        ];
+    }
+
+    /**
+     * Test connectivity and API key auth against GET /api/session/list.
+     *
+     * @return array{
+     *   ok: bool,
+     *   status_code: int,
+     *   message: string,
+     *   sessions_count: int,
+     *   sessions: array<int, string>,
+     *   loaded: array<int, string>
+     * }
+     */
+    public function checkServerStatus(?string $overrideBaseUrl = null, ?string $overrideApiKey = null): array
+    {
+        $cfg = $this->resolveConfig();
+        $baseUrl = rtrim(trim((string) ($overrideBaseUrl ?: $cfg['base_url'])), '/');
+        $apiKey = trim((string) ($overrideApiKey !== null && $overrideApiKey !== '' ? $overrideApiKey : $cfg['api_key']));
+
+        if ($apiKey === '') {
+            return [
+                'ok' => false,
+                'status_code' => 401,
+                'message' => 'API Key Aiograpi belum dikonfigurasi.',
+                'sessions_count' => 0,
+                'sessions' => [],
+                'loaded' => [],
+            ];
+        }
+
+        try {
+            $res = $this->httpClient($apiKey, 12)->get($baseUrl.'/api/session/list');
+            $body = $res->json();
+
+            if ($res->status() === 401 || $res->status() === 403) {
+                return [
+                    'ok' => false,
+                    'status_code' => $res->status(),
+                    'message' => 'API Key ditolak oleh server Aiograpi (HTTP '.$res->status().').',
+                    'sessions_count' => 0,
+                    'sessions' => [],
+                    'loaded' => [],
+                ];
+            }
+
+            if (! $res->successful()) {
+                return [
+                    'ok' => false,
+                    'status_code' => $res->status(),
+                    'message' => $this->extractError($body, 'Server Aiograpi merespons HTTP '.$res->status().'.'),
+                    'sessions_count' => 0,
+                    'sessions' => [],
+                    'loaded' => [],
+                ];
+            }
+
+            $sessions = is_array($body['sessions'] ?? null) ? array_values(array_map('strval', $body['sessions'])) : [];
+            $loaded = is_array($body['loaded'] ?? null) ? array_values(array_map('strval', $body['loaded'])) : [];
+
+            return [
+                'ok' => true,
+                'status_code' => $res->status(),
+                'message' => 'Terhubung ke server Aiograpi ('.$baseUrl.') · '.count($sessions).' session tersimpan.',
+                'sessions_count' => count($sessions),
+                'sessions' => $sessions,
+                'loaded' => $loaded,
+            ];
+        } catch (Throwable $e) {
+            return [
+                'ok' => false,
+                'status_code' => 0,
+                'message' => 'Gagal menghubungi server Aiograpi: '.$e->getMessage(),
+                'sessions_count' => 0,
+                'sessions' => [],
+                'loaded' => [],
+            ];
+        }
+    }
+
+    /**
+     * List all sessions stored on the Aiograpi server annotated with local workspace linkage.
+     *
+     * @return array{ok: bool, sessions: array<int, array<string, mixed>>, message?: string}
+     */
+    public function listServerSessions(): array
+    {
+        $cfg = $this->resolveConfig();
+        if (! $cfg['is_configured']) {
+            return [
+                'ok' => false,
+                'sessions' => [],
+                'message' => 'Server Aiograpi belum dikonfigurasi oleh Administrator.',
+            ];
+        }
+
+        $status = $this->checkServerStatus();
+        if (! $status['ok']) {
+            return [
+                'ok' => false,
+                'sessions' => [],
+                'message' => $status['message'],
+            ];
+        }
+
+        $localBySession = InstagramConnection::tableReady()
+            ? InstagramConnection::query()->get()->keyBy('session_name')
+            : collect();
+
+        $loadedSet = array_flip($status['loaded']);
+        $items = [];
+        foreach ($status['sessions'] as $name) {
+            /** @var InstagramConnection|null $local */
+            $local = $localBySession->get($name);
+            $items[] = [
+                'session_name' => $name,
+                'is_loaded' => isset($loadedSet[$name]),
+                'linked_connection_id' => $local?->id,
+                'linked_username' => $local?->username,
+                'linked_workspace_id' => $local?->workspace_id,
+                'linked_tebar_account_id' => $local?->tebar_account_id,
+            ];
+        }
+
+        return [
+            'ok' => true,
+            'sessions' => $items,
+        ];
+    }
+
+    /**
+     * Authenticate via Instagram sessionid cookie (recommended) and return exported session + account profile.
+     *
+     * @return array{
+     *   session_name: string,
+     *   ig_user_id: string|null,
+     *   username: string|null,
+     *   display_name: string,
+     *   avatar_url: string|null,
+     *   session_settings: array<string, mixed>|null
+     * }
+     */
+    public function loginBySessionId(string $sessionId, string $sessionName, ?string $proxy = null): array
+    {
+        $cfg = $this->requireConfigured();
+        $cleanSessionName = $this->sanitizeSessionName($sessionName);
+
+        $payload = [
+            'sessionid' => trim($sessionId),
+            'session_name' => $cleanSessionName,
+        ];
+        if ($proxy !== null && trim($proxy) !== '') {
+            $payload['proxy'] = trim($proxy);
+        }
+
+        $res = $this->httpClient($cfg['api_key'], $cfg['timeout'])
+            ->post($cfg['base_url'].'/api/auth/login_by_sessionid', $payload);
+
+        $body = $res->json();
+        if (! $res->successful() || empty($body['ok'])) {
+            throw new RuntimeException($this->extractError($body, 'Login menggunakan sessionid gagal (HTTP '.$res->status().').'));
+        }
+
+        $igUserId = isset($body['user_id']) ? (string) $body['user_id'] : null;
+
+        return $this->hydrateAfterAuth($cleanSessionName, $igUserId);
+    }
+
+    /**
+     * Authenticate via Instagram username/password (alternative method).
+     *
+     * @return array{
+     *   session_name: string,
+     *   ig_user_id: string|null,
+     *   username: string|null,
+     *   display_name: string,
+     *   avatar_url: string|null,
+     *   session_settings: array<string, mixed>|null
+     * }
+     */
+    public function loginByCredentials(
+        string $username,
+        string $password,
+        string $verificationCode = '',
+        string $sessionName = 'default',
+        bool $relogin = false,
+        ?string $proxy = null
+    ): array {
+        $cfg = $this->requireConfigured();
+        $cleanSessionName = $this->sanitizeSessionName($sessionName);
+
+        $payload = [
+            'username' => ltrim(trim($username), '@'),
+            'password' => $password,
+            'verification_code' => trim($verificationCode),
+            'relogin' => $relogin,
+            'session_name' => $cleanSessionName,
+        ];
+        if ($proxy !== null && trim($proxy) !== '') {
+            $payload['proxy'] = trim($proxy);
+        }
+
+        $res = $this->httpClient($cfg['api_key'], max(30, $cfg['timeout']))
+            ->post($cfg['base_url'].'/api/auth/login', $payload);
+
+        $body = $res->json();
+        if (! $res->successful() || empty($body['ok'])) {
+            $err = $this->extractError($body, 'Login username/password gagal (HTTP '.$res->status().').');
+            if (str_contains($err, 'ClientNeedsUpgradeError')) {
+                $err = 'Instagram menolak login username/password (ClientNeedsUpgradeError). Gunakan metode Session ID agar lebih stabil. (Detail: '.$err.')';
+            }
+            throw new RuntimeException($err);
+        }
+
+        $igUserId = isset($body['user_id']) ? (string) $body['user_id'] : null;
+
+        return $this->hydrateAfterAuth($cleanSessionName, $igUserId, ltrim(trim($username), '@'));
+    }
+
+    /**
+     * Import raw settings JSON (or exported `{session_name, settings}` JSON) via POST /api/session/import.
+     *
+     * @param  array<string, mixed>  $rawPayload
+     * @return array{
+     *   session_name: string,
+     *   ig_user_id: string|null,
+     *   username: string|null,
+     *   display_name: string,
+     *   avatar_url: string|null,
+     *   session_settings: array<string, mixed>|null
+     * }
+     */
+    public function importSessionJson(string $sessionName, array $rawPayload, bool $overrideAppVersion = false): array
+    {
+        $cfg = $this->requireConfigured();
+        $cleanSessionName = $this->sanitizeSessionName($sessionName);
+        $settings = is_array($rawPayload['settings'] ?? null) ? $rawPayload['settings'] : $rawPayload;
+
+        $res = $this->httpClient($cfg['api_key'], $cfg['timeout'])
+            ->post($cfg['base_url'].'/api/session/import', [
+                'session_name' => $cleanSessionName,
+                'settings' => $settings,
+                'override_app_version' => $overrideAppVersion,
+            ]);
+
+        $body = $res->json();
+        if (! $res->successful() || empty($body['ok'])) {
+            throw new RuntimeException($this->extractError($body, 'Import JSON session gagal (HTTP '.$res->status().').'));
+        }
+
+        $igUserId = isset($body['user_id']) ? (string) $body['user_id'] : null;
+
+        return $this->hydrateAfterAuth($cleanSessionName, $igUserId);
+    }
+
+    /**
+     * Import a `.json` session file via multipart POST /api/session/import-file.
+     *
+     * @return array{
+     *   session_name: string,
+     *   ig_user_id: string|null,
+     *   username: string|null,
+     *   display_name: string,
+     *   avatar_url: string|null,
+     *   session_settings: array<string, mixed>|null
+     * }
+     */
+    public function importSessionFile(
+        string $sessionName,
+        string $fileContents,
+        string $filename = 'session.json',
+        bool $overrideAppVersion = false
+    ): array {
+        $cfg = $this->requireConfigured();
+        $cleanSessionName = $this->sanitizeSessionName($sessionName);
+
+        $res = $this->httpClient($cfg['api_key'], $cfg['timeout'])
+            ->attach('file', $fileContents, $filename ?: 'session.json')
+            ->post($cfg['base_url'].'/api/session/import-file', [
+                'session_name' => $cleanSessionName,
+                'override_app_version' => $overrideAppVersion ? 'true' : 'false',
+            ]);
+
+        $body = $res->json();
+        if (! $res->successful() || empty($body['ok'])) {
+            throw new RuntimeException($this->extractError($body, 'Import file session gagal (HTTP '.$res->status().').'));
+        }
+
+        $igUserId = isset($body['user_id']) ? (string) $body['user_id'] : null;
+
+        return $this->hydrateAfterAuth($cleanSessionName, $igUserId);
+    }
+
+    /**
+     * Hydrate profile info and exported session from an already-saved session on the Aiograpi server.
+     *
+     * @return array{
+     *   session_name: string,
+     *   ig_user_id: string|null,
+     *   username: string|null,
+     *   display_name: string,
+     *   avatar_url: string|null,
+     *   session_settings: array<string, mixed>|null
+     * }
+     */
+    public function attachServerSession(string $sessionName): array
+    {
+        $this->requireConfigured();
+        $cleanSessionName = $this->sanitizeSessionName($sessionName);
+
+        return $this->hydrateAfterAuth($cleanSessionName);
+    }
+
+    /**
+     * Fetch exported session settings via GET /api/session/export?session_name=...
+     *
+     * @return array<string, mixed>|null
+     */
+    public function exportSession(string $sessionName): ?array
+    {
+        $cfg = $this->resolveConfig();
+        if (! $cfg['is_configured']) {
+            return null;
+        }
+
+        try {
+            $res = $this->httpClient($cfg['api_key'], $cfg['timeout'])
+                ->get($cfg['base_url'].'/api/session/export', [
+                    'session_name' => $sessionName,
+                ]);
+            if (! $res->successful()) {
+                return null;
+            }
+
+            $body = $res->json();
+            $settings = $body['settings'] ?? null;
+
+            return is_array($settings) ? $settings : null;
+        } catch (Throwable) {
+            return null;
+        }
+    }
+
+    /**
+     * Fetch authenticated Instagram account metadata via POST /api/call/account_info.
+     *
+     * @return array{user_id: string|null, username: string|null, full_name: string|null, avatar_url: string|null}
+     */
+    public function fetchAccountInfo(string $sessionName): array
+    {
+        $res = $this->callMethod('account_info', $sessionName);
+        if (! $res['ok']) {
+            throw new RuntimeException($res['message'] ?? 'Gagal mengambil info akun Instagram.');
+        }
+
+        $info = is_array($res['result'] ?? null) ? $res['result'] : [];
+        $userId = isset($info['pk']) ? (string) $info['pk'] : (isset($info['id']) ? (string) $info['id'] : null);
+        $username = isset($info['username']) ? ltrim(trim((string) $info['username']), '@') : null;
+        $fullName = isset($info['full_name']) && trim((string) $info['full_name']) !== ''
+            ? trim((string) $info['full_name'])
+            : null;
+        $avatar = isset($info['profile_pic_url_hd']) && trim((string) $info['profile_pic_url_hd']) !== ''
+            ? trim((string) $info['profile_pic_url_hd'])
+            : (isset($info['profile_pic_url']) && trim((string) $info['profile_pic_url']) !== ''
+                ? trim((string) $info['profile_pic_url'])
+                : null);
+
+        return [
+            'user_id' => $userId !== '' ? $userId : null,
+            'username' => $username !== '' ? $username : null,
+            'full_name' => $fullName,
+            'avatar_url' => $avatar,
+        ];
+    }
+
+    /**
+     * Execute any public aiograpi.Client method via POST /api/call/{methodName}.
+     *
+     * @param  array<int, mixed>  $args
+     * @param  array<string, mixed>  $kwargs
+     * @return array{ok: bool, status_code: int, result: mixed, message: string|null}
+     */
+    public function callMethod(
+        string $methodName,
+        string $sessionName = 'default',
+        array $args = [],
+        array $kwargs = [],
+        bool $autoSaveSession = true
+    ): array {
+        $cfg = $this->resolveConfig();
+        if (! $cfg['is_configured']) {
+            return [
+                'ok' => false,
+                'status_code' => 401,
+                'result' => null,
+                'message' => 'Server Aiograpi belum dikonfigurasi.',
+            ];
+        }
+
+        try {
+            $res = $this->httpClient($cfg['api_key'], $cfg['timeout'])
+                ->post($cfg['base_url'].'/api/call/'.urlencode($methodName), [
+                    'session_name' => $sessionName,
+                    'proxy' => null,
+                    'args' => array_values($args),
+                    'kwargs' => (object) $kwargs,
+                    'auto_save_session' => $autoSaveSession,
+                ]);
+
+            $body = $res->json();
+            if (! $res->successful() || empty($body['ok'])) {
+                return [
+                    'ok' => false,
+                    'status_code' => $res->status(),
+                    'result' => null,
+                    'message' => $this->extractError($body, 'Method '.$methodName.' gagal (HTTP '.$res->status().').'),
+                ];
+            }
+
+            return [
+                'ok' => true,
+                'status_code' => $res->status(),
+                'result' => $body['result'] ?? null,
+                'message' => null,
+            ];
+        } catch (Throwable $e) {
+            return [
+                'ok' => false,
+                'status_code' => 503,
+                'result' => null,
+                'message' => 'Gagal menghubungi server Aiograpi: '.$e->getMessage(),
+            ];
+        }
+    }
+
+    public function deleteSession(string $sessionName): bool
+    {
+        $cfg = $this->resolveConfig();
+        if (! $cfg['is_configured'] || trim($sessionName) === '') {
+            return false;
+        }
+
+        try {
+            $res = $this->httpClient($cfg['api_key'], 12)
+                ->delete($cfg['base_url'].'/api/session/'.urlencode($sessionName));
+
+            return $res->successful();
+        } catch (Throwable) {
+            return false;
+        }
+    }
+
+    /**
+     * Merge local Aiograpi InstagramConnection rows with normalized Tebar /v1/accounts items.
+     * Existing Tebar Instagram accounts matched by `tebar_account_id` or normalized `@username`
+     * become Dual-Connection entries (Tebar API + Aiograpi), while unlinked Aiograpi sessions appear as standalone Instagram rows.
+     *
+     * @param  array<int, array<string, mixed>>  $tebarAccounts
+     * @return array<int, array<string, mixed>>
+     */
+    public function mergeAccountsWithTebar(array $tebarAccounts, ?string $workspaceId = null, ?User $authUser = null): array
+    {
+        $connections = collect();
+        if (InstagramConnection::tableReady()) {
+            $connections = InstagramConnection::query()
+                ->accessibleBy($authUser ?? Auth::user(), $workspaceId)
+                ->orderByDesc('connected_at')
+                ->orderByDesc('id')
+                ->get();
+        }
+
+        /** @var array<string, InstagramConnection> $byTebarId */
+        $byTebarId = [];
+        /** @var array<string, InstagramConnection> $unlinkedByHandle */
+        $unlinkedByHandle = [];
+
+        foreach ($connections as $conn) {
+            $tebarId = trim((string) $conn->tebar_account_id);
+            if ($tebarId !== '' && ! isset($byTebarId[$tebarId])) {
+                $byTebarId[$tebarId] = $conn;
+            }
+            $handle = ltrim(strtolower(trim((string) $conn->username)), '@');
+            if ($tebarId === '' && $handle !== '' && ! isset($unlinkedByHandle[$handle])) {
+                $unlinkedByHandle[$handle] = $conn;
+            }
+        }
+
+        $consumedIds = [];
+        $enriched = [];
+
+        foreach ($tebarAccounts as $acc) {
+            $accId = (string) ($acc['id'] ?? '');
+            $platform = strtolower((string) ($acc['platform'] ?? ''));
+            $accHandle = ltrim(strtolower(trim((string) ($acc['username'] ?? ''))), '@');
+
+            $matchedConn = null;
+            if ($platform === 'instagram') {
+                if ($accId !== '' && isset($byTebarId[$accId])) {
+                    $matchedConn = $byTebarId[$accId];
+                } elseif ($accHandle !== '' && isset($unlinkedByHandle[$accHandle]) && ! isset($consumedIds[$unlinkedByHandle[$accHandle]->id])) {
+                    $matchedConn = $unlinkedByHandle[$accHandle];
+                }
+            }
+
+            $tebarStatus = (string) ($acc['status'] ?? 'active');
+            $tebarConnBadge = [
+                'key' => 'tebar',
+                'label' => 'Tebar API',
+                'status' => $tebarStatus === 'active' ? 'active' : 'expired',
+            ];
+
+            if ($matchedConn instanceof InstagramConnection) {
+                $consumedIds[$matchedConn->id] = true;
+                $aiStatus = $matchedConn->status === 'active' ? 'active' : 'expired';
+                $acc['provider'] = 'dual_instagram';
+                $acc['aiograpi_connection_id'] = (int) $matchedConn->id;
+                $acc['aiograpi_session_name'] = (string) $matchedConn->session_name;
+                $acc['aiograpi_status'] = (string) $matchedConn->status;
+                $acc['has_tebar_connection'] = true;
+                $acc['has_aiograpi_connection'] = true;
+                $acc['connections_count'] = 2;
+                $acc['connections'] = [
+                    $tebarConnBadge,
+                    [
+                        'key' => 'aiograpi',
+                        'label' => 'Aiograpi',
+                        'status' => $aiStatus,
+                    ],
+                ];
+                if ($tebarStatus !== 'active' && $aiStatus === 'active') {
+                    $acc['status_label'] = 'Aiograpi Aktif · Tebar Perlu Reauth';
+                } elseif ($tebarStatus === 'active' && $aiStatus === 'active') {
+                    $acc['status_label'] = 'Terhubung (2 Koneksi)';
+                }
+            } else {
+                $acc['has_tebar_connection'] = ! in_array($acc['provider'] ?? '', ['gowa_whatsapp', 'gowa_whatsapp_newsletter', 'aiograpi_instagram'], true);
+                $acc['has_aiograpi_connection'] = false;
+                $acc['connections_count'] = 1;
+                if (($acc['provider'] ?? '') === '') {
+                    $acc['provider'] = 'tebar';
+                    $acc['connections'] = [$tebarConnBadge];
+                }
+            }
+
+            $enriched[] = $acc;
+        }
+
+        $platformInfo = $this->client->platformInfo('instagram');
+        foreach ($connections as $conn) {
+            if (isset($consumedIds[$conn->id])) {
+                continue;
+            }
+
+            $isActive = $conn->status === 'active';
+            $handle = ltrim(trim((string) $conn->username), '@');
+            $displayName = trim((string) $conn->display_name) ?: ($handle !== '' ? $handle : 'Instagram');
+            $usernameDisplay = $handle !== '' ? '@'.$handle : $conn->session_name;
+            $fallbackAvatar = $this->client->buildFallbackAvatar($displayName, 'instagram');
+            $avatarUrl = is_string($conn->avatar_url) && trim($conn->avatar_url) !== ''
+                ? trim($conn->avatar_url)
+                : $fallbackAvatar;
+
+            $connectedIso = optional($conn->connected_at ?? $conn->created_at)?->toIso8601String() ?? '';
+            [$connectedFormatted, $connectedRelative, $connectedTs] = $this->client->formatWib($connectedIso);
+
+            $enriched[] = [
+                'id' => $conn->syntheticAccountId(),
+                'profile_id' => (string) ($conn->workspace_id ?? ''),
+                'provider' => 'aiograpi_instagram',
+                'aiograpi_connection_id' => (int) $conn->id,
+                'aiograpi_session_name' => (string) $conn->session_name,
+                'aiograpi_status' => (string) $conn->status,
+                'tebar_account_id' => $conn->tebar_account_id,
+                'has_tebar_connection' => false,
+                'has_aiograpi_connection' => true,
+                'connections_count' => 1,
+                'connections' => [
+                    [
+                        'key' => 'aiograpi',
+                        'label' => 'Aiograpi',
+                        'status' => $isActive ? 'active' : 'expired',
+                    ],
+                ],
+                'display_name' => $displayName,
+                'username' => $usernameDisplay,
+                'avatar_url' => $avatarUrl,
+                'fallback_avatar' => $fallbackAvatar,
+                'platform' => 'instagram',
+                'platform_label' => $platformInfo['label'],
+                'platform_css' => $platformInfo['css'],
+                'connected_at' => $connectedIso,
+                'connected_at_formatted' => $connectedFormatted,
+                'connected_at_relative' => $connectedRelative,
+                'connected_ts' => $connectedTs,
+                'status' => $isActive ? 'active' : 'expired',
+                'raw_status' => $conn->status,
+                'status_label' => $isActive ? 'Terhubung (Aiograpi)' : 'Perlu Cek Sesi',
+                'badge_class' => $isActive ? 'connected' : 'warning',
+                'square_class' => $isActive ? 'ok' : 'warn',
+                'status_order' => $isActive ? 1 : 2,
+                'plan_suspended' => false,
+                'expired_reason' => $conn->last_error,
+                'permission_issues_count' => 0,
+                'followers_count' => null,
+            ];
+        }
+
+        return $enriched;
+    }
+
+    public function sanitizeSessionName(string $raw): string
+    {
+        $slug = preg_replace('/[^a-zA-Z0-9_-]+/', '_', trim($raw)) ?? '';
+        $slug = trim($slug, '_-');
+
+        return $slug !== '' ? Str::limit($slug, 100, '') : 'ig_'.Str::lower(Str::random(8));
+    }
+
+    /**
+     * @return array{
+     *   session_name: string,
+     *   ig_user_id: string|null,
+     *   username: string|null,
+     *   display_name: string,
+     *   avatar_url: string|null,
+     *   session_settings: array<string, mixed>|null
+     * }
+     */
+    private function hydrateAfterAuth(string $sessionName, ?string $fallbackUserId = null, ?string $fallbackUsername = null): array
+    {
+        $settings = $this->exportSession($sessionName);
+
+        $info = [
+            'user_id' => $fallbackUserId,
+            'username' => $fallbackUsername,
+            'full_name' => null,
+            'avatar_url' => null,
+        ];
+        try {
+            $fetched = $this->fetchAccountInfo($sessionName);
+            $info['user_id'] = $fetched['user_id'] ?: $info['user_id'];
+            $info['username'] = $fetched['username'] ?: $info['username'];
+            $info['full_name'] = $fetched['full_name'] ?: $info['full_name'];
+            $info['avatar_url'] = $fetched['avatar_url'] ?: $info['avatar_url'];
+        } catch (Throwable) {
+            // Non-fatal: session login/import still succeeded and exported settings were retrieved.
+        }
+
+        $displayName = $info['full_name']
+            ?: ($info['username'] ? '@'.$info['username'] : $sessionName);
+
+        return [
+            'session_name' => $sessionName,
+            'ig_user_id' => $info['user_id'],
+            'username' => $info['username'],
+            'display_name' => $displayName,
+            'avatar_url' => $info['avatar_url'],
+            'session_settings' => $settings,
+        ];
+    }
+
+    /**
+     * @return array{base_url: string, api_key: string, is_configured: bool, timeout: int}
+     */
+    private function requireConfigured(): array
+    {
+        $cfg = $this->resolveConfig();
+        if (! $cfg['is_configured']) {
+            throw new RuntimeException('Server Instagram (Aiograpi) belum dikonfigurasi oleh Administrator.');
+        }
+
+        return $cfg;
+    }
+
+    private function httpClient(string $apiKey, int $timeout = 25): PendingRequest
+    {
+        return Http::timeout($timeout)
+            ->acceptJson()
+            ->withHeaders(['X-API-Key' => $apiKey]);
+    }
+
+    private function extractError(mixed $body, string $fallback): string
+    {
+        if (! is_array($body)) {
+            return $fallback;
+        }
+
+        return (string) ($body['detail'] ?? $body['message'] ?? $body['error'] ?? $fallback);
+    }
+}

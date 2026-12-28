@@ -1,0 +1,409 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\InstagramConnection;
+use App\Models\User;
+use App\Services\AiograpiService;
+use App\Services\WorkspaceContextResolver;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Str;
+use Throwable;
+
+class InstagramController extends Controller
+{
+    public function __construct(
+        private readonly AiograpiService $aiograpi,
+    ) {}
+
+    /**
+     * List existing sessions on the configured Aiograpi server.
+     */
+    public function sessions(Request $request): JsonResponse
+    {
+        $cfg = $this->aiograpi->resolveConfig();
+        if (! $cfg['is_configured']) {
+            return response()->json([
+                'ok' => false,
+                'configured' => false,
+                'sessions' => [],
+                'message' => 'Server Instagram (Aiograpi) belum dikonfigurasi oleh Administrator.',
+            ], 422);
+        }
+
+        $res = $this->aiograpi->listServerSessions();
+
+        return response()->json([
+            'ok' => $res['ok'],
+            'configured' => true,
+            'sessions' => $res['sessions'] ?? [],
+            'message' => $res['message'] ?? null,
+        ], ($res['ok'] ?? false) ? 200 : 422);
+    }
+
+    /**
+     * Connect an Instagram account via Aiograpi (`sessionid`, `password`, `import_json`, `import_file`, or `server_session`).
+     * Supports linking with an existing Tebar account (`tebar_account_id`) so the account has 2 connections.
+     */
+    public function connect(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'mode' => ['required', 'string', 'in:sessionid,password,import_json,import_file,server_session'],
+            'session_name' => ['nullable', 'string', 'max:120'],
+            'workspace_id' => ['nullable', 'string', 'max:120'],
+            'tebar_account_id' => ['nullable', 'string', 'max:120'],
+            'tebar_username' => ['nullable', 'string', 'max:120'],
+            'sessionid' => ['nullable', 'string', 'max:1000'],
+            'username' => ['nullable', 'string', 'max:120'],
+            'password' => ['nullable', 'string', 'max:255'],
+            'verification_code' => ['nullable', 'string', 'max:32'],
+            'relogin' => ['nullable', 'boolean'],
+            'proxy' => ['nullable', 'string', 'max:255'],
+            'settings_json' => ['nullable', 'string', 'max:250000'],
+            'session_file' => ['nullable', 'file', 'max:2048'],
+            'override_app_version' => ['nullable', 'boolean'],
+        ]);
+
+        $user = $request->user();
+        $resolver = app(WorkspaceContextResolver::class);
+        $workspaceId = trim((string) ($validated['workspace_id'] ?? $resolver->activeWorkspaceId($request, $user)));
+        if ($workspaceId !== '' && $user && ! $user->canAccessWorkspaceId($workspaceId)) {
+            return response()->json(['ok' => false, 'message' => 'Anda tidak memiliki akses ke workspace ini.'], 403);
+        }
+
+        $tebarAccountId = trim((string) ($validated['tebar_account_id'] ?? ''));
+        $tebarHandle = ltrim(trim((string) ($validated['tebar_username'] ?? '')), '@');
+        $mode = $validated['mode'];
+
+        $rawSessionName = trim((string) ($validated['session_name'] ?? ''));
+        if ($rawSessionName === '' && $mode !== 'server_session') {
+            $seed = $tebarHandle !== ''
+                ? $tebarHandle
+                : (trim((string) ($validated['username'] ?? '')) !== ''
+                    ? ltrim(trim((string) $validated['username']), '@')
+                    : Str::lower(Str::random(6)));
+            $rawSessionName = 'ig_'.$seed;
+        }
+
+        $sessionName = $this->aiograpi->sanitizeSessionName($rawSessionName);
+        if ($mode === 'server_session' && trim((string) ($validated['session_name'] ?? '')) === '') {
+            return response()->json(['ok' => false, 'message' => 'Pilih session yang tersedia di server Aiograpi.'], 422);
+        }
+
+        try {
+            $authResult = match ($mode) {
+                'sessionid' => $this->handleSessionIdConnect($validated, $sessionName),
+                'password' => $this->handlePasswordConnect($validated, $sessionName),
+                'import_json' => $this->handleImportJsonConnect($validated, $sessionName),
+                'import_file' => $this->handleImportFileConnect($request, $validated, $sessionName),
+                'server_session' => $this->aiograpi->attachServerSession($sessionName),
+            };
+        } catch (Throwable $e) {
+            return response()->json([
+                'ok' => false,
+                'message' => $e->getMessage(),
+                'suggest_sessionid' => str_contains($e->getMessage(), 'ClientNeedsUpgradeError'),
+            ], 422);
+        }
+
+        // Persist connection locally; reuse existing row if session_name or tebar_account_id already exists
+        $conn = InstagramConnection::query()
+            ->where('session_name', $authResult['session_name'])
+            ->first();
+
+        if (! $conn && $tebarAccountId !== '') {
+            $conn = InstagramConnection::query()
+                ->where('tebar_account_id', $tebarAccountId)
+                ->when($workspaceId !== '', fn ($q) => $q->where('workspace_id', $workspaceId))
+                ->first();
+        }
+
+        $attrs = [
+            'user_id' => $user ? (int) $user->id : null,
+            'workspace_id' => $workspaceId !== '' ? $workspaceId : null,
+            'tebar_account_id' => $tebarAccountId !== '' ? $tebarAccountId : ($conn?->tebar_account_id),
+            'session_name' => $authResult['session_name'],
+            'ig_user_id' => $authResult['ig_user_id'],
+            'username' => $authResult['username'] ?: ($tebarHandle !== '' ? $tebarHandle : $conn?->username),
+            'display_name' => $authResult['display_name'],
+            'avatar_url' => $authResult['avatar_url'],
+            'login_method' => $mode,
+            'session_settings' => $authResult['session_settings'],
+            'status' => 'active',
+            'last_error' => null,
+            'connected_at' => now(),
+        ];
+
+        if ($conn) {
+            $conn->update($attrs);
+        } else {
+            $conn = InstagramConnection::query()->create($attrs);
+        }
+
+        Cache::flush();
+
+        return response()->json([
+            'ok' => true,
+            'connection_id' => $conn->id,
+            'session_name' => $conn->session_name,
+            'username' => $conn->username,
+            'display_name' => $conn->display_name,
+            'tebar_account_id' => $conn->tebar_account_id,
+            'message' => $conn->tebar_account_id
+                ? 'Koneksi Aiograpi berhasil ditautkan (sekarang memiliki 2 koneksi: Tebar API & Aiograpi).'
+                : 'Akun Instagram berhasil dihubungkan via Aiograpi.',
+        ], 201);
+    }
+
+    /**
+     * Refresh Instagram profile & exported session settings from Aiograpi server.
+     */
+    public function sync(Request $request, InstagramConnection $connection): JsonResponse
+    {
+        if (! $this->canManage($request, $connection)) {
+            return response()->json(['ok' => false, 'message' => 'Tidak diizinkan.'], 403);
+        }
+
+        try {
+            $data = $this->aiograpi->attachServerSession($connection->session_name);
+            $connection->update([
+                'ig_user_id' => $data['ig_user_id'] ?: $connection->ig_user_id,
+                'username' => $data['username'] ?: $connection->username,
+                'display_name' => $data['display_name'] ?: $connection->display_name,
+                'avatar_url' => $data['avatar_url'] ?: $connection->avatar_url,
+                'session_settings' => $data['session_settings'] ?: $connection->session_settings,
+                'status' => 'active',
+                'last_error' => null,
+            ]);
+            Cache::flush();
+
+            return response()->json([
+                'ok' => true,
+                'status' => 'active',
+                'message' => 'Sesi Instagram (@'.($connection->username ?: $connection->session_name).') aktif dan berhasil disinkronkan.',
+            ]);
+        } catch (Throwable $e) {
+            $connection->update([
+                'status' => 'expired',
+                'last_error' => $e->getMessage(),
+            ]);
+            Cache::flush();
+
+            return response()->json([
+                'ok' => false,
+                'message' => 'Sesi Aiograpi bermasalah: '.$e->getMessage(),
+            ], 422);
+        }
+    }
+
+    /**
+     * Export session settings JSON for download/backup or forwarding.
+     */
+    public function exportSession(Request $request, InstagramConnection $connection): JsonResponse
+    {
+        if (! $this->canManage($request, $connection)) {
+            return response()->json(['ok' => false, 'message' => 'Tidak diizinkan.'], 403);
+        }
+
+        $liveSettings = $this->aiograpi->exportSession($connection->session_name);
+        if (is_array($liveSettings)) {
+            $connection->update(['session_settings' => $liveSettings]);
+        }
+
+        $settings = $liveSettings ?: $connection->session_settings;
+        if (! is_array($settings)) {
+            return response()->json([
+                'ok' => false,
+                'message' => 'Data session belum tersedia dari server Aiograpi.',
+            ], 404);
+        }
+
+        return response()->json([
+            'ok' => true,
+            'session_name' => $connection->session_name,
+            'settings' => $settings,
+        ]);
+    }
+
+    /**
+     * Link or unlink a standalone Aiograpi connection to a Tebar Instagram account ID.
+     */
+    public function linkTebar(Request $request, InstagramConnection $connection): JsonResponse
+    {
+        if (! $this->canManage($request, $connection)) {
+            return response()->json(['ok' => false, 'message' => 'Tidak diizinkan.'], 403);
+        }
+
+        $validated = $request->validate([
+            'tebar_account_id' => ['nullable', 'string', 'max:120'],
+        ]);
+
+        $tebarId = trim((string) ($validated['tebar_account_id'] ?? ''));
+        $connection->update([
+            'tebar_account_id' => $tebarId !== '' ? $tebarId : null,
+        ]);
+        Cache::flush();
+
+        return response()->json([
+            'ok' => true,
+            'message' => $tebarId !== ''
+                ? 'Berhasil ditautkan dengan akun Tebar (2 koneksi aktif).'
+                : 'Tautan akun Tebar dilepas.',
+        ]);
+    }
+
+    /**
+     * Move an Aiograpi connection to another workspace.
+     */
+    public function moveWorkspace(Request $request, InstagramConnection $connection): JsonResponse
+    {
+        if (! $this->canManage($request, $connection)) {
+            return response()->json(['ok' => false, 'message' => 'Tidak diizinkan.'], 403);
+        }
+
+        $validated = $request->validate([
+            'workspace_id' => ['required', 'string', 'max:120'],
+        ]);
+
+        $targetWs = trim((string) $validated['workspace_id']);
+        $user = $request->user();
+        if ($user && ! $user->canAccessWorkspaceId($targetWs)) {
+            return response()->json(['ok' => false, 'message' => 'Anda tidak memiliki akses ke workspace tujuan.'], 403);
+        }
+
+        $connection->update(['workspace_id' => $targetWs]);
+        Cache::flush();
+
+        return response()->json(['ok' => true, 'message' => 'Akun Instagram berhasil dipindahkan.']);
+    }
+
+    /**
+     * Disconnect an Aiograpi Instagram connection (optionally deletes the remote session file when `?delete_remote=1`).
+     */
+    public function destroy(Request $request, InstagramConnection $connection): JsonResponse
+    {
+        if (! $this->canManage($request, $connection)) {
+            return response()->json(['ok' => false, 'message' => 'Tidak diizinkan.'], 403);
+        }
+
+        $label = $connection->display_name ?: ($connection->username ? '@'.$connection->username : $connection->session_name);
+        if ($request->boolean('delete_remote')) {
+            $this->aiograpi->deleteSession($connection->session_name);
+        }
+        $connection->delete();
+        Cache::flush();
+
+        return response()->json([
+            'ok' => true,
+            'message' => "Koneksi Aiograpi untuk {$label} diputuskan.",
+        ]);
+    }
+
+    /**
+     * @param  array<string, mixed>  $validated
+     * @return array<string, mixed>
+     */
+    private function handleSessionIdConnect(array $validated, string $sessionName): array
+    {
+        $sessionId = trim((string) ($validated['sessionid'] ?? ''));
+        if ($sessionId === '') {
+            throw new \InvalidArgumentException('Cookie sessionid Instagram wajib diisi.');
+        }
+
+        return $this->aiograpi->loginBySessionId($sessionId, $sessionName, $validated['proxy'] ?? null);
+    }
+
+    /**
+     * @param  array<string, mixed>  $validated
+     * @return array<string, mixed>
+     */
+    private function handlePasswordConnect(array $validated, string $sessionName): array
+    {
+        $username = trim((string) ($validated['username'] ?? ''));
+        $password = (string) ($validated['password'] ?? '');
+        if ($username === '' || $password === '') {
+            throw new \InvalidArgumentException('Username dan password Instagram wajib diisi.');
+        }
+
+        return $this->aiograpi->loginByCredentials(
+            $username,
+            $password,
+            (string) ($validated['verification_code'] ?? ''),
+            $sessionName,
+            (bool) ($validated['relogin'] ?? false),
+            $validated['proxy'] ?? null
+        );
+    }
+
+    /**
+     * @param  array<string, mixed>  $validated
+     * @return array<string, mixed>
+     */
+    private function handleImportJsonConnect(array $validated, string $sessionName): array
+    {
+        $raw = trim((string) ($validated['settings_json'] ?? ''));
+        if ($raw === '') {
+            throw new \InvalidArgumentException('Tempel isi JSON session terlebih dahulu.');
+        }
+
+        $decoded = json_decode($raw, true);
+        if (! is_array($decoded)) {
+            throw new \InvalidArgumentException('Format JSON session tidak valid.');
+        }
+
+        $targetSession = isset($decoded['session_name']) && is_string($decoded['session_name']) && trim($decoded['session_name']) !== ''
+            ? $this->aiograpi->sanitizeSessionName($decoded['session_name'])
+            : $sessionName;
+
+        return $this->aiograpi->importSessionJson(
+            $targetSession,
+            $decoded,
+            (bool) ($validated['override_app_version'] ?? false)
+        );
+    }
+
+    /**
+     * @param  array<string, mixed>  $validated
+     * @return array<string, mixed>
+     */
+    private function handleImportFileConnect(Request $request, array $validated, string $sessionName): array
+    {
+        $file = $request->file('session_file');
+        if (! $file || ! $file->isValid()) {
+            throw new \InvalidArgumentException('Pilih file .json session yang valid.');
+        }
+
+        $contents = (string) file_get_contents($file->getRealPath() ?: $file->getPathname());
+        $decoded = json_decode($contents, true);
+        if (! is_array($decoded)) {
+            throw new \InvalidArgumentException('Isi file bukan JSON session yang valid.');
+        }
+
+        return $this->aiograpi->importSessionFile(
+            $sessionName,
+            $contents,
+            $file->getClientOriginalName() ?: 'session.json',
+            (bool) ($validated['override_app_version'] ?? false)
+        );
+    }
+
+    private function canManage(Request $request, InstagramConnection $connection): bool
+    {
+        /** @var User|null $user */
+        $user = $request->user();
+        if (! $user) {
+            return false;
+        }
+        if ($user->isAdmin()) {
+            return true;
+        }
+        $ws = trim((string) ($connection->workspace_id ?? ''));
+        if ($ws !== '' && $user->canAccessWorkspaceId($ws)) {
+            return true;
+        }
+
+        return $connection->user_id !== null && (int) $connection->user_id === (int) $user->id;
+    }
+}

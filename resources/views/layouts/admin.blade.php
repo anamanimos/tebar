@@ -79,6 +79,13 @@
                 <span class="sidebar-link-arrow">&rarr;</span>
               @endif
             </a>
+            <a href="{{ route('admin.instagram') }}" class="sidebar-link {{ ($activeNav ?? '') === 'admin.instagram' ? 'active' : '' }}">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2" width="20" height="20" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r="1" fill="currentColor" stroke="none"/></svg>
+              <span>Instagram (Aiograpi)</span>
+              @if (($activeNav ?? '') === 'admin.instagram')
+                <span class="sidebar-link-arrow">&rarr;</span>
+              @endif
+            </a>
           </div>
         </div>
       </nav>

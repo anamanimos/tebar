@@ -43,6 +43,12 @@ return [
         'upload_timeout' => (int) env('TEBAR_API_UPLOAD_TIMEOUT', 180),
     ],
 
+    'aiograpi' => [
+        'base_url' => env('AIOGRAPI_BASE_URL', 'https://aiograpi.nams.my.id'),
+        'api_key' => env('AIOGRAPI_API_KEY', ''),
+        'timeout' => (int) env('AIOGRAPI_TIMEOUT', 25),
+    ],
+
     'ai' => [
         'default_provider' => env('AI_PROVIDER', 'openai'),
         'openai' => [

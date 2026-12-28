@@ -45,6 +45,7 @@
     });
     $wsActiveName = $workspaceContext['active_name'] ?? 'Workspace Utama';
     $isAdminUser = auth()->user()?->isAdmin() ?? false;
+    $aiograpiConfigured = app(\App\Services\AiograpiService::class)->resolveConfig()['is_configured'];
   @endphp
 
   <div class="section-header-bar">
@@ -155,6 +156,17 @@
                 <span class="platform-badge">
                   <span>{{ $acc['platform_label'] }}</span>
                 </span>
+                @if (! empty($acc['connections']) && is_array($acc['connections']))
+                  <div class="akun-conn-pills">
+                    @foreach ($acc['connections'] as $cIdx => $connBadge)
+                      @php
+                        $cCls = ($connBadge['status'] ?? '') === 'active' ? 'is-ok' : 'is-warn';
+                        $cPrefix = count($acc['connections']) > 1 ? ($cIdx + 1).'. ' : '';
+                      @endphp
+                      <span class="akun-conn-pill {{ $cCls }}">{{ $cPrefix }}{{ $connBadge['label'] ?? ($connBadge['key'] ?? '') }}</span>
+                    @endforeach
+                  </div>
+                @endif
               </td>
               <td>
                 <div class="connected-date">{{ $acc['connected_at_formatted'] }}</div>
@@ -202,8 +214,8 @@
 
       <!-- Step 1: Pilih Platform / Opsi Link -->
       <div class="modal-body" id="connect-step-1" style="gap:14px;">
-        <div style="display:grid;grid-template-columns:repeat(auto-fill, minmax(150px, 1fr));gap:10px;">
-          <button type="button" id="btn-choose-wa-direct" style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:18px 14px;border:1px solid var(--border);border-radius:12px;background:var(--surface, #fff);cursor:pointer;text-align:center;">
+        <div style="display:grid;grid-template-columns:repeat(auto-fill, minmax(135px, 1fr));gap:10px;">
+          <button type="button" id="btn-choose-wa-direct" style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:18px 12px;border:1px solid var(--border);border-radius:12px;background:var(--surface, #fff);cursor:pointer;text-align:center;">
             <img src="{{ asset('assets/images/whatsapp-logo.avif') }}" alt="WhatsApp" style="width:38px;height:38px;border-radius:9999px;object-fit:cover;box-shadow:0 2px 6px rgba(0,0,0,0.08);" />
             <div>
               <strong style="display:block;font-size:13.5px;color:var(--heading);">WhatsApp</strong>
@@ -211,11 +223,21 @@
             </div>
           </button>
 
-          <button type="button" id="btn-choose-wa-newsletter" {{ $hasActiveWaForNewsletter ? '' : 'disabled' }} title="{{ $hasActiveWaForNewsletter ? 'Pilih WA Newsletter' : 'Hubungkan akun WhatsApp terlebih dahulu' }}" style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:18px 14px;border:1px solid var(--border);border-radius:12px;background:var(--surface, #fff);cursor:{{ $hasActiveWaForNewsletter ? 'pointer' : 'not-allowed' }};opacity:{{ $hasActiveWaForNewsletter ? '1' : '0.45' }};text-align:center;">
+          <button type="button" id="btn-choose-wa-newsletter" {{ $hasActiveWaForNewsletter ? '' : 'disabled' }} title="{{ $hasActiveWaForNewsletter ? 'Pilih WA Newsletter' : 'Hubungkan akun WhatsApp terlebih dahulu' }}" style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:18px 12px;border:1px solid var(--border);border-radius:12px;background:var(--surface, #fff);cursor:{{ $hasActiveWaForNewsletter ? 'pointer' : 'not-allowed' }};opacity:{{ $hasActiveWaForNewsletter ? '1' : '0.45' }};text-align:center;">
             <img src="{{ asset('assets/images/whatsapp-logo.avif') }}" alt="WA Newsletter" style="width:38px;height:38px;border-radius:9999px;object-fit:cover;box-shadow:0 2px 6px rgba(0,0,0,0.08);" />
             <div>
               <strong style="display:block;font-size:13.5px;color:var(--heading);">WA Newsletter</strong>
               <span style="font-size:11.5px;color:var(--muted-text);">{{ $hasActiveWaForNewsletter ? 'Channel Admin' : 'Butuh WA Terhubung' }}</span>
+            </div>
+          </button>
+
+          <button type="button" id="btn-choose-ig-aiograpi" style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:18px 12px;border:1px solid var(--border);border-radius:12px;background:var(--surface, #fff);cursor:pointer;text-align:center;">
+            <span style="width:38px;height:38px;border-radius:11px;background:linear-gradient(135deg,#F58529,#DD2A7B,#8134AF);display:flex;align-items:center;justify-content:center;color:#fff;box-shadow:0 2px 6px rgba(221,42,123,0.28);">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2" width="20" height="20" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r="1" fill="currentColor" stroke="none"/></svg>
+            </span>
+            <div>
+              <strong style="display:block;font-size:13.5px;color:var(--heading);">Instagram</strong>
+              <span style="font-size:11.5px;color:var(--muted-text);">Aiograpi · 2 Koneksi</span>
             </div>
           </button>
         </div>
@@ -232,6 +254,108 @@
           </div>
           <span style="color:var(--muted-text);font-size:16px;">&rsaquo;</span>
         </button>
+      </div>
+
+      <!-- Step 2: Instagram (Aiograpi) + Tautkan ke Akun Tebar (Dual Connection) -->
+      <div class="modal-body" id="connect-step-instagram" style="display:none;gap:12px;">
+        @if (! $aiograpiConfigured)
+          <div style="padding:10px 12px;border-radius:10px;background:#fffbeb;border:1px solid #fde68a;color:#92400e;font-size:12.5px;line-height:1.5;">
+            Server Instagram (Aiograpi) belum dikonfigurasi.
+            @if ($isAdminUser)
+              <a href="{{ route('admin.instagram') }}" style="color:#b45309;font-weight:700;text-decoration:underline;margin-left:4px;">Atur di Panel Admin &rarr;</a>
+            @else
+              Hubungi Administrator untuk mengisi API Key Aiograpi.
+            @endif
+          </div>
+        @endif
+
+        <div style="display:flex;flex-direction:column;gap:5px;">
+          <label for="ig-tebar-link-select" style="font-size:12px;font-weight:600;color:var(--heading);">Tautkan ke Akun Tebar (Opsional &rarr; 2 Koneksi)</label>
+          <select id="ig-tebar-link-select" class="field-control" style="height:36px;font-size:12.5px;">
+            <option value="">Akun Instagram Baru (Aiograpi saja)</option>
+          </select>
+          <span style="font-size:11px;color:var(--muted-text);">Pilih akun Instagram yang sudah terhubung di Tebar API jika ingin memberinya koneksi ke-2 via Aiograpi.</span>
+        </div>
+
+        <div style="display:flex;flex-direction:column;gap:5px;">
+          <label for="ig-session-name" style="font-size:12px;font-weight:600;color:var(--heading);">Nama Session <span style="font-weight:400;color:var(--muted-text);">(opsional, otomatis jika kosong)</span></label>
+          <input type="text" id="ig-session-name" class="field-control font-mono" style="height:36px;font-size:12.5px;" placeholder="cth: ig_seragammalang" />
+        </div>
+
+        <div class="ig-auth-tabs" role="tablist" aria-label="Metode Login Instagram">
+          <button type="button" class="ig-auth-tab is-active" data-ig-tab="sessionid">Session ID</button>
+          <button type="button" class="ig-auth-tab" data-ig-tab="import">Import JSON</button>
+          <button type="button" class="ig-auth-tab" data-ig-tab="password">Password</button>
+          <button type="button" class="ig-auth-tab" data-ig-tab="server">Sesi Server</button>
+        </div>
+
+        <!-- Tab 1: Session ID (Direkomendasikan) -->
+        <div id="ig-panel-sessionid" style="display:flex;flex-direction:column;gap:8px;">
+          <div style="font-size:11.5px;color:#047857;background:#ecfdf5;border:1px solid #a7f3d0;padding:8px 10px;border-radius:8px;line-height:1.45;">
+            <strong>Direkomendasikan:</strong> Login menggunakan cookie <code>sessionid</code> dari browser Instagram yang sudah login (paling stabil &amp; terhindar dari <code>ClientNeedsUpgradeError</code>).
+          </div>
+          <div>
+            <label for="ig-sessionid" style="display:block;font-size:12px;font-weight:600;color:var(--heading);margin-bottom:4px;">Cookie <code>sessionid</code></label>
+            <input type="text" id="ig-sessionid" class="field-control font-mono" style="width:100%;height:36px;font-size:12px;" placeholder="Tempel nilai cookie sessionid Instagram..." />
+          </div>
+          <div>
+            <label for="ig-proxy-sid" style="display:block;font-size:12px;font-weight:600;color:var(--heading);margin-bottom:4px;">Proxy <span style="font-weight:400;color:var(--muted-text);">(opsional)</span></label>
+            <input type="text" id="ig-proxy-sid" class="field-control font-mono" style="width:100%;height:34px;font-size:12px;" placeholder="http://user:pass@host:port" />
+          </div>
+        </div>
+
+        <!-- Tab 2: Import JSON / File -->
+        <div id="ig-panel-import" style="display:none;flex-direction:column;gap:8px;">
+          <div>
+            <label for="ig-import-file" style="display:block;font-size:12px;font-weight:600;color:var(--heading);margin-bottom:4px;">Upload File <code>.json</code> Session</label>
+            <input type="file" id="ig-import-file" accept=".json,application/json" class="field-control" style="width:100%;padding:6px 8px;font-size:12px;" />
+          </div>
+          <div>
+            <label for="ig-import-json" style="display:block;font-size:12px;font-weight:600;color:var(--heading);margin-bottom:4px;">Atau Tempel JSON Settings Session</label>
+            <textarea id="ig-import-json" class="field-control font-mono" style="width:100%;height:88px;padding:8px 10px;font-size:11.5px;resize:vertical;" placeholder='{"uuids": {...}, "cookies": {...}}'></textarea>
+          </div>
+          <label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--muted-text);cursor:pointer;">
+            <input type="checkbox" id="ig-override-app-ver" />
+            <span>Override versi aplikasi (<code>override_app_version</code>)</span>
+          </label>
+        </div>
+
+        <!-- Tab 3: Username & Password (Alternatif) -->
+        <div id="ig-panel-password" style="display:none;flex-direction:column;gap:8px;">
+          <div style="font-size:11.5px;color:var(--muted-text);background:#f8fafc;border:1px solid var(--border);padding:8px 10px;border-radius:8px;line-height:1.45;">
+            Metode alternatif. Jika Instagram menolak dengan <code>ClientNeedsUpgradeError</code>, alihkan ke tab <strong>Session ID</strong>.
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+            <div>
+              <label for="ig-login-username" style="display:block;font-size:12px;font-weight:600;color:var(--heading);margin-bottom:4px;">Username</label>
+              <input type="text" id="ig-login-username" class="field-control" style="width:100%;height:34px;font-size:12.5px;" placeholder="seragammalang" />
+            </div>
+            <div>
+              <label for="ig-login-2fa" style="display:block;font-size:12px;font-weight:600;color:var(--heading);margin-bottom:4px;">Kode 2FA (opsional)</label>
+              <input type="text" id="ig-login-2fa" class="field-control font-mono" style="width:100%;height:34px;font-size:12.5px;" placeholder="123456" />
+            </div>
+          </div>
+          <div>
+            <label for="ig-login-password" style="display:block;font-size:12px;font-weight:600;color:var(--heading);margin-bottom:4px;">Password Instagram</label>
+            <input type="password" id="ig-login-password" class="field-control" style="width:100%;height:34px;font-size:12.5px;" placeholder="Password akun Instagram" />
+          </div>
+        </div>
+
+        <!-- Tab 4: Pilih Session Tersimpan di Server -->
+        <div id="ig-panel-server" style="display:none;flex-direction:column;gap:8px;">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+            <span style="font-size:12px;color:var(--muted-text);">Session yang sudah tersimpan di server Aiograpi:</span>
+            <button type="button" class="filter-clear-link" id="btn-ig-refresh-sessions" style="font-size:12px;">Muat Ulang</button>
+          </div>
+          <div id="ig-server-sessions-list" style="display:flex;flex-direction:column;gap:8px;max-height:210px;overflow-y:auto;"></div>
+        </div>
+
+        <div id="ig-connect-error" style="display:none;padding:9px 11px;border-radius:8px;background:#fef2f2;border:1px solid #fecaca;color:#b91c1c;font-size:12px;line-height:1.45;"></div>
+
+        <div style="display:flex;justify-content:flex-end;gap:8px;border-top:1px solid var(--border-subtle);padding-top:10px;">
+          <button type="button" class="btn-secondary" id="btn-ig-back">Kembali</button>
+          <button type="button" class="btn-primary" id="btn-ig-submit" {{ $aiograpiConfigured ? '' : 'disabled' }}>Hubungkan Instagram</button>
+        </div>
       </div>
 
       <!-- Step 2 (Admin): Pilih Ambil dari GOWA atau Tambah Baru -->
@@ -334,6 +458,10 @@
     window.__TEBAR_ACTIVE_WORKSPACE_ID__ = @json($payload['profile_id'] ?? ($workspaceContext['active_id'] ?? ''));
     window.__TEBAR_IS_ADMIN__ = @json($isAdminUser);
     window.__TEBAR_ACTIVE_WS_NAME__ = @json($wsActiveName);
+    window.__TEBAR_IG_SESSIONS_URL__ = @json(route('api.instagram.sessions'));
+    window.__TEBAR_IG_CONNECT_URL__ = @json(route('api.instagram.connect'));
+    window.__TEBAR_IG_BASE__ = @json(url('/api/instagram'));
+    window.__TEBAR_IG_DELETE_BASE__ = @json(url('/instagram/connections'));
 
     (() => {
       const modal = document.getElementById('connect-account-modal');
@@ -341,6 +469,7 @@
       const openMobileBtn = document.getElementById('btn-open-connect-modal-mobile');
       const closeBtn = document.getElementById('btn-close-connect-modal');
       const step1 = document.getElementById('connect-step-1');
+      const stepIg = document.getElementById('connect-step-instagram');
       const stepWaChoice = document.getElementById('connect-step-wa-choice');
       const stepGowaList = document.getElementById('connect-step-gowa-list');
       const stepWaQr = document.getElementById('connect-step-wa-qr');
@@ -350,9 +479,10 @@
 
       let pollTimer = null;
       let currentConnId = null;
+      let igActiveTab = 'sessionid';
 
       function hideAllSteps() {
-        [step1, stepWaChoice, stepGowaList, stepWaQr, stepRemote, stepNl].forEach((el) => {
+        [step1, stepIg, stepWaChoice, stepGowaList, stepWaQr, stepRemote, stepNl].forEach((el) => {
           if (el) el.style.display = 'none';
         });
       }
@@ -634,6 +764,250 @@
       });
       document.getElementById('btn-nl-back')?.addEventListener('click', () => showStep(step1));
       document.getElementById('btn-nl-done')?.addEventListener('click', () => window.location.reload());
+
+      // Instagram (Aiograpi) Connect & Dual-Connection Linker
+      const igTebarSelect = document.getElementById('ig-tebar-link-select');
+      const igSessionNameEl = document.getElementById('ig-session-name');
+      const igErrorEl = document.getElementById('ig-connect-error');
+      const igSubmitBtn = document.getElementById('btn-ig-submit');
+      const igTabs = Array.from(document.querySelectorAll('[data-ig-tab]'));
+      const igPanels = {
+        sessionid: document.getElementById('ig-panel-sessionid'),
+        import: document.getElementById('ig-panel-import'),
+        password: document.getElementById('ig-panel-password'),
+        server: document.getElementById('ig-panel-server'),
+      };
+
+      function showIgError(msg) {
+        if (!igErrorEl) return;
+        if (!msg) {
+          igErrorEl.style.display = 'none';
+          igErrorEl.textContent = '';
+        } else {
+          igErrorEl.style.display = 'block';
+          igErrorEl.textContent = msg;
+        }
+      }
+
+      function populateTebarIgOptions(preselectId = '') {
+        if (!igTebarSelect) return;
+        const rawList = Array.isArray(window.__TEBAR_DATA__?.accounts) ? window.__TEBAR_DATA__.accounts : [];
+        const igTebarAccounts = rawList.filter((a) => a.platform === 'instagram' && a.has_tebar_connection);
+
+        igTebarSelect.innerHTML = '<option value="">Akun Instagram Baru (Aiograpi saja)</option>';
+        igTebarAccounts.forEach((acc) => {
+          const opt = document.createElement('option');
+          opt.value = String(acc.id);
+          opt.dataset.username = String(acc.username || '').replace(/^@/, '');
+          const linkedNote = acc.has_aiograpi_connection ? ' · Sudah ada Aiograpi' : ' · Belum ada Aiograpi';
+          opt.textContent = `${acc.username || acc.display_name} (${acc.display_name})${linkedNote}`;
+          igTebarSelect.appendChild(opt);
+        });
+
+        if (preselectId) {
+          igTebarSelect.value = String(preselectId);
+        }
+        syncSuggestedSessionName();
+      }
+
+      function syncSuggestedSessionName() {
+        if (!igTebarSelect || !igSessionNameEl) return;
+        const selectedOpt = igTebarSelect.options[igTebarSelect.selectedIndex];
+        const handle = (selectedOpt?.dataset?.username || '').replace(/[^a-zA-Z0-9_-]+/g, '_').replace(/^_+|_+$/g, '');
+        if (handle && (!igSessionNameEl.value.trim() || igSessionNameEl.dataset.auto === '1')) {
+          igSessionNameEl.value = 'ig_' + handle.toLowerCase();
+          igSessionNameEl.dataset.auto = '1';
+        } else if (!igTebarSelect.value && igSessionNameEl.dataset.auto === '1') {
+          igSessionNameEl.value = '';
+        }
+      }
+
+      igTebarSelect?.addEventListener('change', syncSuggestedSessionName);
+      igSessionNameEl?.addEventListener('input', () => {
+        igSessionNameEl.dataset.auto = '0';
+      });
+
+      function switchIgTab(tab) {
+        igActiveTab = tab;
+        showIgError('');
+        igTabs.forEach((b) => b.classList.toggle('is-active', b.getAttribute('data-ig-tab') === tab));
+        Object.entries(igPanels).forEach(([k, el]) => {
+          if (el) el.style.display = k === tab ? 'flex' : 'none';
+        });
+        if (igSubmitBtn) {
+          igSubmitBtn.style.display = tab === 'server' ? 'none' : '';
+        }
+        if (tab === 'server') {
+          loadIgServerSessions();
+        }
+      }
+
+      igTabs.forEach((b) => {
+        b.addEventListener('click', () => switchIgTab(b.getAttribute('data-ig-tab') || 'sessionid'));
+      });
+
+      async function loadIgServerSessions() {
+        const listEl = document.getElementById('ig-server-sessions-list');
+        if (!listEl) return;
+        listEl.innerHTML = '<div style="font-size:12.5px;color:var(--muted-text);padding:10px 0;">Memuat daftar session dari Aiograpi...</div>';
+        try {
+          const res = await fetch(window.__TEBAR_IG_SESSIONS_URL__, { headers: { Accept: 'application/json' } });
+          const data = await res.json().catch(() => ({}));
+          const sessions = data.sessions || [];
+          if (!res.ok || !data.ok) {
+            listEl.innerHTML = `<div style="font-size:12.5px;color:#b91c1c;">${data.message || 'Gagal memuat daftar session.'}</div>`;
+            return;
+          }
+          if (!sessions.length) {
+            listEl.innerHTML = '<div style="font-size:12.5px;color:var(--muted-text);">Belum ada session tersimpan di server Aiograpi.</div>';
+            return;
+          }
+
+          listEl.innerHTML = sessions.map((s, idx) => {
+            const badges = [
+              s.is_loaded ? '<span style="color:#047857;">Loaded</span>' : '<span>Idle</span>',
+              s.linked_username ? '@' + s.linked_username : '',
+              s.linked_tebar_account_id ? 'Tertaut Tebar' : '',
+            ].filter(Boolean).join(' · ');
+            return `
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 11px;border:1px solid var(--border);border-radius:10px;">
+                <div style="min-width:0;">
+                  <div class="font-mono" style="font-size:12.5px;font-weight:700;color:var(--heading);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${s.session_name}</div>
+                  <div style="font-size:11px;color:var(--muted-text);">${badges}</div>
+                </div>
+                <button type="button" class="btn-primary" data-ig-srv-idx="${idx}" style="height:30px;padding:0 11px;font-size:12px;flex-shrink:0;">Hubungkan</button>
+              </div>
+            `;
+          }).join('');
+
+          listEl.querySelectorAll('[data-ig-srv-idx]').forEach((btn) => {
+            btn.addEventListener('click', async () => {
+              const s = sessions[Number(btn.dataset.igSrvIdx)];
+              if (!s) return;
+              btn.disabled = true;
+              btn.textContent = 'Menghubungkan...';
+              showIgError('');
+              try {
+                await submitIgConnect({
+                  mode: 'server_session',
+                  session_name: s.session_name,
+                });
+              } catch (err) {
+                showIgError(err.message || 'Gagal menghubungkan session.');
+                btn.disabled = false;
+                btn.textContent = 'Hubungkan';
+              }
+            });
+          });
+        } catch {
+          listEl.innerHTML = '<div style="font-size:12.5px;color:#b91c1c;">Gagal menghubungi server.</div>';
+        }
+      }
+
+      document.getElementById('btn-ig-refresh-sessions')?.addEventListener('click', loadIgServerSessions);
+
+      async function submitIgConnect(extraPayload) {
+        const tebarId = igTebarSelect?.value || '';
+        const selectedOpt = igTebarSelect?.options[igTebarSelect.selectedIndex];
+        const tebarUsername = selectedOpt?.dataset?.username || '';
+        const sessionName = igSessionNameEl?.value.trim() || '';
+
+        let res;
+        if (extraPayload instanceof FormData) {
+          extraPayload.append('workspace_id', window.__TEBAR_ACTIVE_WORKSPACE_ID__ || '');
+          if (tebarId) extraPayload.append('tebar_account_id', tebarId);
+          if (tebarUsername) extraPayload.append('tebar_username', tebarUsername);
+          if (sessionName) extraPayload.append('session_name', sessionName);
+
+          res = await fetch(window.__TEBAR_IG_CONNECT_URL__, {
+            method: 'POST',
+            headers: { Accept: 'application/json', 'X-CSRF-TOKEN': csrf },
+            body: extraPayload,
+          });
+        } else {
+          res = await fetch(window.__TEBAR_IG_CONNECT_URL__, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-CSRF-TOKEN': csrf },
+            body: JSON.stringify({
+              ...extraPayload,
+              workspace_id: window.__TEBAR_ACTIVE_WORKSPACE_ID__ || '',
+              tebar_account_id: tebarId || null,
+              tebar_username: tebarUsername || null,
+              session_name: extraPayload.session_name || sessionName || null,
+            }),
+          });
+        }
+
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.ok) {
+          if (data.suggest_sessionid) {
+            switchIgTab('sessionid');
+          }
+          throw new Error(data.message || 'Gagal menghubungkan akun Instagram.');
+        }
+
+        window.location.reload();
+      }
+
+      igSubmitBtn?.addEventListener('click', async () => {
+        showIgError('');
+        igSubmitBtn.disabled = true;
+        const origText = igSubmitBtn.textContent;
+        igSubmitBtn.textContent = 'Menghubungkan...';
+
+        try {
+          if (igActiveTab === 'sessionid') {
+            const sessionid = document.getElementById('ig-sessionid')?.value.trim() || '';
+            const proxy = document.getElementById('ig-proxy-sid')?.value.trim() || '';
+            await submitIgConnect({ mode: 'sessionid', sessionid, proxy: proxy || null });
+          } else if (igActiveTab === 'import') {
+            const fileInput = document.getElementById('ig-import-file');
+            const file = fileInput?.files?.[0] || null;
+            const rawJson = document.getElementById('ig-import-json')?.value.trim() || '';
+            const overrideVer = Boolean(document.getElementById('ig-override-app-ver')?.checked);
+
+            if (file) {
+              const fd = new FormData();
+              fd.append('mode', 'import_file');
+              fd.append('session_file', file);
+              fd.append('override_app_version', overrideVer ? '1' : '0');
+              await submitIgConnect(fd);
+            } else {
+              await submitIgConnect({
+                mode: 'import_json',
+                settings_json: rawJson,
+                override_app_version: overrideVer,
+              });
+            }
+          } else if (igActiveTab === 'password') {
+            const username = document.getElementById('ig-login-username')?.value.trim() || '';
+            const password = document.getElementById('ig-login-password')?.value || '';
+            const verificationCode = document.getElementById('ig-login-2fa')?.value.trim() || '';
+            await submitIgConnect({
+              mode: 'password',
+              username,
+              password,
+              verification_code: verificationCode,
+            });
+          }
+        } catch (err) {
+          showIgError(err.message || 'Gagal menghubungkan akun Instagram.');
+        } finally {
+          igSubmitBtn.disabled = false;
+          igSubmitBtn.textContent = origText;
+        }
+      });
+
+      function openIgStep(preselectTebarId = '') {
+        populateTebarIgOptions(preselectTebarId);
+        switchIgTab('sessionid');
+        showStep(stepIg);
+        modal?.classList.add('open');
+      }
+
+      document.getElementById('btn-choose-ig-aiograpi')?.addEventListener('click', () => openIgStep(''));
+      document.getElementById('btn-ig-back')?.addEventListener('click', () => showStep(step1));
+      window.__TEBAR_OPEN_IG_LINK__ = (tebarAccountId) => openIgStep(tebarAccountId || '');
     })();
   </script>
 @endsection

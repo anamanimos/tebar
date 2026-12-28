@@ -297,7 +297,8 @@
       : "";
     const isWa = acc.provider === "gowa_whatsapp" && acc.wa_connection_id;
     const isWaNl = acc.provider === "gowa_whatsapp_newsletter" && acc.wa_newsletter_id;
-    const actionCell = (isWa || isWaNl)
+    const isIg = acc.platform === "instagram";
+    const actionCell = (isWa || isWaNl || isIg)
       ? `<td style="text-align:right;width:48px;">
           <button
             type="button"
@@ -311,6 +312,15 @@
           </button>
         </td>`
       : `<td style="width:48px;"></td>`;
+
+    const connList = Array.isArray(acc.connections) ? acc.connections : [];
+    const connPillsHtml = connList.length > 0
+      ? `<div class="akun-conn-pills">${connList.map((c, idx) => {
+          const cls = c.status === "active" ? "is-ok" : "is-warn";
+          const prefix = connList.length > 1 ? `${idx + 1}. ` : "";
+          return `<span class="akun-conn-pill ${cls}">${escapeHtml(prefix + (c.label || c.key))}</span>`;
+        }).join("")}</div>`
+      : "";
 
     return `
       <tr>
@@ -334,6 +344,7 @@
             <span class="platform-icon ${escapeHtml(acc.platform_css)}">${platformIcon(acc.platform)}</span>
             <span>${escapeHtml(acc.platform_label)}</span>
           </span>
+          ${connPillsHtml}
         </td>
         <td>
           <div class="connected-date">${escapeHtml(acc.connected_at_formatted)}</div>
@@ -584,6 +595,7 @@
 
       const isWa = acc.provider === "gowa_whatsapp" && acc.wa_connection_id;
       const isWaNl = acc.provider === "gowa_whatsapp_newsletter" && acc.wa_newsletter_id;
+      const isIg = acc.platform === "instagram";
 
       if (isWaNl) {
         akunMenu.innerHTML = `<button type="button" class="action-dropdown-item" role="menuitem" data-akun-disconnect-nl="${acc.wa_newsletter_id}" style="color:#b91c1c;"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/><line x1="12" y1="2" x2="12" y2="12"/></svg><span>Putuskan</span></button>`;
@@ -598,15 +610,189 @@
             <span>Putuskan</span>
           </button>
         `;
+      } else if (isIg) {
+        let igHtml = "";
+        if (!acc.has_aiograpi_connection) {
+          igHtml += `<button type="button" class="action-dropdown-item" role="menuitem" data-akun-ig="link-new">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+            <span>Hubungkan Aiograpi (Koneksi 2)</span>
+          </button>`;
+        } else {
+          igHtml += `
+            <button type="button" class="action-dropdown-item" role="menuitem" data-akun-ig="sync">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg>
+              <span>Sync Sesi Aiograpi</span>
+            </button>
+            <button type="button" class="action-dropdown-item" role="menuitem" data-akun-ig="export">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+              <span>Ekspor Session JSON</span>
+            </button>`;
+          if (!acc.has_tebar_connection) {
+            igHtml += `
+              <button type="button" class="action-dropdown-item" role="menuitem" data-akun-ig="pair-tebar">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+                <span>Tautkan ke Akun Tebar</span>
+              </button>
+              <button type="button" class="action-dropdown-item" role="menuitem" data-akun-ig="move">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
+                <span>Pindahkan</span>
+              </button>`;
+          }
+          igHtml += `
+            <button type="button" class="action-dropdown-item" role="menuitem" data-akun-ig="disconnect" style="color:#b91c1c;">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/><line x1="12" y1="2" x2="12" y2="12"/></svg>
+              <span>Putuskan Aiograpi</span>
+            </button>`;
+        }
+        akunMenu.innerHTML = igHtml;
       }
 
       const rect = trigger.getBoundingClientRect();
       akunMenu.classList.add("open");
-      const menuWidth = akunMenu.offsetWidth || 168;
+      const menuWidth = akunMenu.offsetWidth || 190;
       const left = Math.min(window.innerWidth - menuWidth - 10, Math.max(10, rect.right - menuWidth));
       const top = Math.min(window.innerHeight - (akunMenu.offsetHeight || 90) - 10, rect.bottom + 6);
       akunMenu.style.left = `${left}px`;
       akunMenu.style.top = `${top}px`;
+
+      akunMenu.querySelector('[data-akun-ig="link-new"]')?.addEventListener("click", () => {
+        closeAkunMenu();
+        window.__TEBAR_OPEN_IG_LINK__?.(acc.id);
+      });
+
+      akunMenu.querySelector('[data-akun-ig="sync"]')?.addEventListener("click", async () => {
+        closeAkunMenu();
+        Swal.fire({ title: "Memeriksa Sesi...", text: "Menyinkronkan sesi Aiograpi...", allowOutsideClick: false, showConfirmButton: false, customClass: swalClass, didOpen: () => Swal.showLoading() });
+        const r = await fetch(`${window.__TEBAR_IG_BASE__ || "/api/instagram"}/${acc.aiograpi_connection_id}/sync`, {
+          method: "POST",
+          headers: { Accept: "application/json", "X-CSRF-TOKEN": csrfToken() },
+        });
+        const d = await r.json().catch(() => ({}));
+        await Swal.fire({ icon: r.ok && d.ok ? "success" : "error", title: r.ok && d.ok ? "Sesi Aktif" : "Sinkronisasi Gagal", text: d.message || "Selesai.", buttonsStyling: false, customClass: swalClass });
+        window.location.reload();
+      });
+
+      akunMenu.querySelector('[data-akun-ig="export"]')?.addEventListener("click", async () => {
+        closeAkunMenu();
+        const r = await fetch(`${window.__TEBAR_IG_BASE__ || "/api/instagram"}/${acc.aiograpi_connection_id}/export`, {
+          headers: { Accept: "application/json" },
+        });
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok || !d.ok) {
+          Swal.fire({ icon: "error", title: "Gagal Ekspor", text: d.message || "Session JSON tidak tersedia.", buttonsStyling: false, customClass: swalClass });
+          return;
+        }
+        const jsonStr = JSON.stringify({ session_name: d.session_name, settings: d.settings }, null, 2);
+        const res = await Swal.fire({
+          title: `Session JSON (${d.session_name})`,
+          html: `<textarea id="swal-ig-export-box" readonly style="width:100%;height:170px;padding:8px 10px;border:1px solid #cbd5e1;border-radius:8px;font-family:'JetBrains Mono',monospace;font-size:11px;">${escapeHtml(jsonStr)}</textarea>`,
+          showCancelButton: true,
+          confirmButtonText: "Unduh .json",
+          cancelButtonText: "Salin & Tutup",
+          buttonsStyling: false,
+          customClass: swalClass,
+        });
+        if (res.isConfirmed) {
+          const blob = new Blob([jsonStr], { type: "application/json" });
+          const a = document.createElement("a");
+          a.href = URL.createObjectURL(blob);
+          a.download = `${d.session_name || "instagram-session"}.json`;
+          a.click();
+          URL.revokeObjectURL(a.href);
+        } else {
+          navigator.clipboard?.writeText(jsonStr);
+        }
+      });
+
+      akunMenu.querySelector('[data-akun-ig="pair-tebar"]')?.addEventListener("click", async () => {
+        closeAkunMenu();
+        const tebarIg = accounts.filter((a) => a.platform === "instagram" && a.has_tebar_connection);
+        if (tebarIg.length === 0) {
+          Swal.fire({ icon: "info", title: "Tidak Ada Akun Tebar", text: "Belum ada akun Instagram dari Tebar API di workspace ini.", buttonsStyling: false, customClass: swalClass });
+          return;
+        }
+        const opts = tebarIg.map((a) => `<option value="${escapeHtml(a.id)}">${escapeHtml(a.username)} (${escapeHtml(a.display_name)})</option>`).join("");
+        const pick = await Swal.fire({
+          title: `Tautkan ${acc.display_name} ke Akun Tebar`,
+          html: `<select id="swal-link-tebar-select" style="width:100%;height:38px;padding:0 10px;border:1px solid #cbd5e1;border-radius:8px;">${opts}</select>`,
+          showCancelButton: true,
+          confirmButtonText: "Tautkan (2 Koneksi)",
+          cancelButtonText: "Batal",
+          buttonsStyling: false,
+          customClass: swalClass,
+          preConfirm: () => document.getElementById("swal-link-tebar-select")?.value || "",
+        });
+        if (!pick.isConfirmed || !pick.value) return;
+        const r = await fetch(`${window.__TEBAR_IG_BASE__ || "/api/instagram"}/${acc.aiograpi_connection_id}/link-tebar`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Accept: "application/json", "X-CSRF-TOKEN": csrfToken() },
+          body: JSON.stringify({ tebar_account_id: pick.value }),
+        });
+        const d = await r.json().catch(() => ({}));
+        if (r.ok && d.ok) {
+          await Swal.fire({ icon: "success", title: "Berhasil Ditautkan", text: d.message, buttonsStyling: false, customClass: swalClass });
+          window.location.reload();
+        } else {
+          Swal.fire({ icon: "error", title: "Gagal Menautkan", text: d.message || "Terjadi kesalahan.", buttonsStyling: false, customClass: swalClass });
+        }
+      });
+
+      akunMenu.querySelector('[data-akun-ig="move"]')?.addEventListener("click", async () => {
+        closeAkunMenu();
+        const wsList = Array.isArray(window.__TEBAR_WORKSPACES_LIST__) ? window.__TEBAR_WORKSPACES_LIST__ : [];
+        const activeWs = String(window.__TEBAR_ACTIVE_WORKSPACE_ID__ || "");
+        const choices = wsList.filter((w) => String(w.id) !== activeWs);
+        if (choices.length === 0) {
+          await Swal.fire({ icon: "info", title: "Tidak Ada Workspace Tujuan", text: "Buat workspace lain terlebih dahulu di Kelola Workspace.", buttonsStyling: false, customClass: swalClass });
+          return;
+        }
+        const optionsHtml = choices.map((w) => `<option value="${escapeHtml(w.id)}">${escapeHtml(w.name)}</option>`).join("");
+        const resSwal = await Swal.fire({
+          title: `Pindahkan ${acc.display_name}`,
+          html: `<select id="swal-move-ig-ws" style="width:100%;height:38px;padding:0 10px;border:1px solid #cbd5e1;border-radius:8px;">${optionsHtml}</select>`,
+          showCancelButton: true,
+          confirmButtonText: "Pindahkan",
+          cancelButtonText: "Batal",
+          buttonsStyling: false,
+          customClass: swalClass,
+          preConfirm: () => document.getElementById("swal-move-ig-ws")?.value || "",
+        });
+        if (!resSwal.isConfirmed || !resSwal.value) return;
+        const r = await fetch(`${window.__TEBAR_IG_BASE__ || "/api/instagram"}/${acc.aiograpi_connection_id}/move`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Accept: "application/json", "X-CSRF-TOKEN": csrfToken() },
+          body: JSON.stringify({ workspace_id: resSwal.value }),
+        });
+        const d = await r.json().catch(() => ({}));
+        if (r.ok && d.ok) window.location.reload();
+        else Swal.fire({ icon: "error", title: "Gagal Memindahkan", text: d.message || "Terjadi kesalahan.", buttonsStyling: false, customClass: swalClass });
+      });
+
+      akunMenu.querySelector('[data-akun-ig="disconnect"]')?.addEventListener("click", async () => {
+        closeAkunMenu();
+        const c = await Swal.fire({
+          icon: "warning",
+          title: "Putuskan Koneksi Aiograpi?",
+          html: `<div style="font-size:13px;color:#475569;margin-bottom:10px;">Putuskan koneksi Aiograpi untuk <strong>${escapeHtml(acc.display_name)}</strong>? ${acc.has_tebar_connection ? "Koneksi Tebar API tetap dipertahankan." : ""}</div>
+            <label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;color:#b91c1c;cursor:pointer;">
+              <input type="checkbox" id="swal-ig-delete-remote" />
+              <span>Hapus juga file session di server Aiograpi</span>
+            </label>`,
+          showCancelButton: true,
+          confirmButtonText: "Ya, Putuskan",
+          cancelButtonText: "Batal",
+          buttonsStyling: false,
+          customClass: swalClass,
+          preConfirm: () => Boolean(document.getElementById("swal-ig-delete-remote")?.checked),
+        });
+        if (!c.isConfirmed) return;
+        const qs = c.value ? "?delete_remote=1" : "";
+        const r = await fetch(`${window.__TEBAR_IG_DELETE_BASE__ || "/instagram/connections"}/${acc.aiograpi_connection_id}${qs}`, {
+          method: "DELETE",
+          headers: { Accept: "application/json", "X-CSRF-TOKEN": csrfToken() },
+        });
+        if (r.ok) window.location.reload();
+      });
 
       akunMenu.querySelector("[data-akun-disconnect-nl]")?.addEventListener("click", async () => {
         closeAkunMenu();
