@@ -130,13 +130,20 @@
             <label for="dm-camp-sender">Akun Pengirim (Aiograpi Only)</label>
             <select id="dm-camp-sender" class="field-control">
               @forelse ($senders as $s)
-                <option value="{{ $s->id }}" data-sender-label="{{ '@'.($s->username ?: $s->session_name) }}">
-                  {{ '@'.($s->username ?: $s->session_name) }} &middot; {{ $s->display_name }} (Aiograpi)
+                <option value="{{ $s->id }}" data-sender-label="{{ '@'.($s->username ?: $s->session_name) }}" data-has-proxy="{{ !empty($s->proxy) ? '1' : '0' }}">
+                  {{ '@'.($s->username ?: $s->session_name) }} &middot; {{ $s->display_name }} ({{ !empty($s->proxy) ? 'Proxy OK' : 'Tanpa Proxy!' }})
                 </option>
               @empty
                 <option value="">Belum ada akun Aiograpi aktif</option>
               @endforelse
             </select>
+          </div>
+        </div>
+
+        <div id="dm-sender-proxy-warning" class="api-notice" style="display:none;background:var(--warning-bg);border-color:#fde68a;color:var(--warning-text);padding:10px 12px;">
+          <div class="api-notice-left" style="align-items:flex-start;">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="flex-shrink:0;margin-top:2px;"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+            <span style="font-size:12px;line-height:1.5;"><strong>Peringatan Keamanan IP:</strong> Akun pengirim terpilih belum memakai proxy residential/mobile khusus. Mengirim DM dari IP server datacenter jauh lebih rentan terkena <code>AccountSuspended / challenge_required</code>. Pasang proxy per akun di <a href="{{ route('akun.index') }}" style="color:inherit;text-decoration:underline;font-weight:700;">halaman Akun</a> &rarr; menu titik tiga &rarr; <em>Atur Proxy</em>.</span>
           </div>
         </div>
       </section>
@@ -200,23 +207,29 @@
 
       <!-- Card 3: Keamanan Akun & Jadwal Aktif -->
       <section class="card" style="padding:18px 20px;display:flex;flex-direction:column;gap:14px;">
-        <div style="border-bottom:1px solid var(--border-subtle);padding-bottom:10px;">
-          <h3 style="margin:0;font-size:15px;font-weight:700;color:var(--heading);">3. Batas Keamanan &amp; Jam Aktif</h3>
-          <p style="margin:2px 0 0;font-size:12px;color:var(--muted-text);">Atur kecepatan kirim per jam/hari dan jeda acak antar-DM untuk menjaga kesehatan akun Instagram.</p>
+        <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:10px;border-bottom:1px solid var(--border-subtle);padding-bottom:10px;flex-wrap:wrap;">
+          <div>
+            <h3 style="margin:0;font-size:15px;font-weight:700;color:var(--heading);">3. Batas Keamanan &amp; Jam Aktif</h3>
+            <p style="margin:2px 0 0;font-size:12px;color:var(--muted-text);">Atur kecepatan kirim per jam/hari dan jeda acak antar-DM untuk mencegah pembatasan atau <code>challenge_required</code>.</p>
+          </div>
+          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+            <button type="button" class="btn-secondary js-dm-preset" data-hourly="3" data-daily="12" data-min="180" data-max="360" style="height:28px;padding:0 10px;font-size:11.5px;">Mode Sangat Aman (Warm-Up)</button>
+            <button type="button" class="btn-secondary js-dm-preset" data-hourly="5" data-daily="20" data-min="120" data-max="240" style="height:28px;padding:0 10px;font-size:11.5px;">Mode Normal</button>
+          </div>
         </div>
 
         <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(175px, 1fr));gap:12px;">
           <div class="field-group">
             <label for="dm-camp-hourly">Batas DM / Jam</label>
-            <input type="number" id="dm-camp-hourly" class="field-control" value="8" min="1" max="40" />
+            <input type="number" id="dm-camp-hourly" class="field-control" value="5" min="1" max="40" />
           </div>
           <div class="field-group">
             <label for="dm-camp-daily">Batas DM / Hari</label>
-            <input type="number" id="dm-camp-daily" class="field-control" value="30" min="1" max="150" />
+            <input type="number" id="dm-camp-daily" class="field-control" value="20" min="1" max="150" />
           </div>
           <div class="field-group">
             <label for="dm-camp-delay-min">Jeda Acak Min (detik)</label>
-            <input type="number" id="dm-camp-delay-min" class="field-control" value="90" min="15" max="3600" />
+            <input type="number" id="dm-camp-delay-min" class="field-control" value="120" min="15" max="3600" />
           </div>
           <div class="field-group">
             <label for="dm-camp-delay-max">Jeda Acak Max (detik)</label>
@@ -275,11 +288,11 @@
         </div>
         <div class="dm-summary-row">
           <span style="color:var(--muted-text);">Batas Kirim</span>
-          <strong id="sum-rate" style="color:var(--heading);">8/jam &middot; 30/hari</strong>
+          <strong id="sum-rate" style="color:var(--heading);">5/jam &middot; 20/hari</strong>
         </div>
         <div class="dm-summary-row">
           <span style="color:var(--muted-text);">Jeda Acak &amp; Jam WIB</span>
-          <strong id="sum-delay" style="color:var(--heading);">90&ndash;240 dtk &middot; 08:00&ndash;21:00</strong>
+          <strong id="sum-delay" style="color:var(--heading);">120&ndash;240 dtk &middot; 08:00&ndash;21:00</strong>
         </div>
         <div class="dm-summary-row">
           <span style="color:var(--muted-text);">Follow Sebelum DM</span>
@@ -381,10 +394,15 @@
 
         const sOpt = senderSel?.selectedOptions?.[0];
         document.getElementById('sum-sender').textContent = sOpt?.dataset?.senderLabel || '-';
+        const proxyWarn = document.getElementById('dm-sender-proxy-warning');
+        if (proxyWarn) {
+          const hasSenderVal = Boolean(senderSel?.value);
+          proxyWarn.style.display = hasSenderVal && sOpt?.dataset?.hasProxy === '0' ? 'flex' : 'none';
+        }
 
-        const hourly = document.getElementById('dm-camp-hourly')?.value || '8';
-        const daily = document.getElementById('dm-camp-daily')?.value || '30';
-        const dmin = document.getElementById('dm-camp-delay-min')?.value || '90';
+        const hourly = document.getElementById('dm-camp-hourly')?.value || '5';
+        const daily = document.getElementById('dm-camp-daily')?.value || '20';
+        const dmin = document.getElementById('dm-camp-delay-min')?.value || '120';
         const dmax = document.getElementById('dm-camp-delay-max')?.value || '240';
         const st = document.getElementById('dm-camp-start-time')?.value || '08:00';
         const en = document.getElementById('dm-camp-end-time')?.value || '21:00';
@@ -563,6 +581,20 @@
         document.getElementById(id)?.addEventListener('input', refreshSummary);
       });
 
+      document.querySelectorAll('.js-dm-preset').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const hourlyEl = document.getElementById('dm-camp-hourly');
+          const dailyEl = document.getElementById('dm-camp-daily');
+          const minEl = document.getElementById('dm-camp-delay-min');
+          const maxEl = document.getElementById('dm-camp-delay-max');
+          if (hourlyEl) hourlyEl.value = btn.dataset.hourly || '5';
+          if (dailyEl) dailyEl.value = btn.dataset.daily || '20';
+          if (minEl) minEl.value = btn.dataset.min || '120';
+          if (maxEl) maxEl.value = btn.dataset.max || '240';
+          refreshSummary();
+        });
+      });
+
       async function submitCampaign(startNow) {
         const name = document.getElementById('dm-camp-name')?.value.trim() || '';
         const groupId = Number(groupSel?.value || 0);
@@ -588,9 +620,9 @@
           sender_connection_id: senderId,
           wa_template_id: tplId,
           message_variants: tplId ? [] : variants,
-          hourly_limit: Number(document.getElementById('dm-camp-hourly')?.value || 8),
-          daily_limit: Number(document.getElementById('dm-camp-daily')?.value || 30),
-          delay_min_seconds: Number(document.getElementById('dm-camp-delay-min')?.value || 90),
+          hourly_limit: Number(document.getElementById('dm-camp-hourly')?.value || 5),
+          daily_limit: Number(document.getElementById('dm-camp-daily')?.value || 20),
+          delay_min_seconds: Number(document.getElementById('dm-camp-delay-min')?.value || 120),
           delay_max_seconds: Number(document.getElementById('dm-camp-delay-max')?.value || 240),
           active_hours_start: document.getElementById('dm-camp-start-time')?.value || '08:00',
           active_hours_end: document.getElementById('dm-camp-end-time')?.value || '21:00',

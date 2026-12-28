@@ -66,10 +66,23 @@
     </div>
   </div>
 
-  <div id="camp-pause-banner" class="api-notice" style="display:{{ !empty($c['pause_reason']) ? 'flex' : 'none' }};margin-bottom:14px;background:var(--warning-bg);border-color:#fde68a;color:var(--warning-text);">
+  @php
+    $pauseText = (string) ($c['pause_reason'] ?? '');
+    $showRecoveryChecklist = (bool) preg_match('/AccountSuspended|challenge_required|ChallengeRequired|checkpoint|LoginRequired|suspended/i', $pauseText);
+  @endphp
+  <div id="camp-pause-banner" class="api-notice" style="display:{{ !empty($c['pause_reason']) ? 'flex' : 'none' }};flex-direction:column;align-items:stretch;gap:8px;margin-bottom:14px;background:var(--warning-bg);border-color:#fde68a;color:var(--warning-text);">
     <div class="api-notice-left">
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="flex-shrink:0;"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
       <span><strong>Info / Alasan Jeda:</strong> <span id="camp-pause-text">{{ $c['pause_reason'] }}</span></span>
+    </div>
+    <div id="camp-recovery-guide" style="display:{{ $showRecoveryChecklist ? 'block' : 'none' }};padding:10px 12px;border-radius:8px;background:rgba(255,255,255,0.68);border:1px solid #fcd34d;font-size:12px;line-height:1.55;color:#78350f;">
+      <strong>Langkah Pemulihan &amp; Pencegahan Blokir Permanen:</strong>
+      <ol style="margin:4px 0 0 18px;padding:0;">
+        <li><strong>Hentikan login / DM otomatis:</strong> Sistem sudah mengkarantina akun pengirim selama 24 jam agar tidak diblokir permanen.</li>
+        <li><strong>Pulihkan manual:</strong> Login di aplikasi resmi Instagram di HP (IP normal / seluler) untuk klik <em>"Ini Saya"</em> atau selesaikan OTP/captcha.</li>
+        <li><strong>Aktifkan 2FA (TOTP) &amp; Proxy:</strong> Aktifkan Authenticator di Instagram, lalu pasang <strong>1 Proxy Residential/Mobile khusus</strong> di <a href="{{ route('akun.index') }}" style="color:#92400e;text-decoration:underline;font-weight:700;">halaman Akun</a> &rarr; <em>Atur Proxy</em>.</li>
+        <li><strong>Pakai ulang sesi (tanpa password):</strong> Hubungkan ulang lewat <em>Session ID</em> atau <em>Import Session JSON</em> terbaru.</li>
+      </ol>
     </div>
   </div>
 
@@ -212,9 +225,13 @@
 
         const banner = document.getElementById('camp-pause-banner');
         const pauseTxt = document.getElementById('camp-pause-text');
+        const guideEl = document.getElementById('camp-recovery-guide');
         if (banner && pauseTxt) {
           banner.style.display = c.pause_reason ? 'flex' : 'none';
           pauseTxt.textContent = c.pause_reason || '';
+          if (guideEl) {
+            guideEl.style.display = /AccountSuspended|challenge_required|ChallengeRequired|checkpoint|LoginRequired|suspended/i.test(c.pause_reason || '') ? 'block' : 'none';
+          }
         }
 
         const q = (filterState.search || '').toLowerCase();

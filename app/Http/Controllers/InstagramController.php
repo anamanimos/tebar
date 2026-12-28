@@ -175,6 +175,8 @@ class InstagramController extends Controller
                 ->first();
         }
 
+        $proxy = trim((string) ($validated['proxy'] ?? ''));
+
         $attrs = [
             'user_id' => $user ? (int) $user->id : null,
             'workspace_id' => $workspaceId !== '' ? $workspaceId : null,
@@ -185,9 +187,12 @@ class InstagramController extends Controller
             'display_name' => $authResult['display_name'],
             'avatar_url' => $authResult['avatar_url'],
             'login_method' => $mode,
+            'proxy' => $proxy !== '' ? $proxy : ($conn?->proxy ?: null),
             'session_settings' => $authResult['session_settings'],
             'status' => 'active',
             'last_error' => null,
+            'suspended_reason' => null,
+            'cooldown_until' => null,
             'connected_at' => now(),
         ];
 
@@ -222,7 +227,7 @@ class InstagramController extends Controller
         }
 
         try {
-            $data = $this->aiograpi->attachServerSession($connection->session_name);
+            $data = $this->aiograpi->attachServerSession($connection->session_name, $connection->proxy);
             $connection->update([
                 'ig_user_id' => $data['ig_user_id'] ?: $connection->ig_user_id,
                 'username' => $data['username'] ?: $connection->username,
@@ -231,6 +236,8 @@ class InstagramController extends Controller
                 'session_settings' => $data['session_settings'] ?: $connection->session_settings,
                 'status' => 'active',
                 'last_error' => null,
+                'suspended_reason' => null,
+                'cooldown_until' => null,
             ]);
             Cache::flush();
 
@@ -240,17 +247,59 @@ class InstagramController extends Controller
                 'message' => 'Sesi Instagram (@'.($connection->username ?: $connection->session_name).') aktif dan berhasil disinkronkan.',
             ]);
         } catch (Throwable $e) {
+            $restriction = AiograpiService::classifyRestriction($e->getMessage());
             $connection->update([
                 'status' => 'expired',
-                'last_error' => $e->getMessage(),
+                'last_error' => $restriction ? $restriction['guide'] : $e->getMessage(),
+                'suspended_reason' => $restriction ? mb_substr($e->getMessage(), 0, 240) : $connection->suspended_reason,
+                'cooldown_until' => $restriction && in_array($restriction['type'], ['suspended', 'challenge'], true)
+                    ? now()->addHours(24)
+                    : $connection->cooldown_until,
             ]);
             Cache::flush();
 
             return response()->json([
                 'ok' => false,
-                'message' => 'Sesi Aiograpi bermasalah: '.$e->getMessage(),
+                'message' => $restriction
+                    ? $restriction['short'].': '.$restriction['guide']
+                    : 'Sesi Aiograpi bermasalah: '.$e->getMessage(),
             ], 422);
         }
+    }
+
+    /**
+     * Save or clear a dedicated residential/mobile proxy URL for an Aiograpi connection.
+     */
+    public function updateProxy(Request $request, InstagramConnection $connection): JsonResponse
+    {
+        if (! $this->canManage($request, $connection)) {
+            return response()->json(['ok' => false, 'message' => 'Tidak diizinkan.'], 403);
+        }
+
+        $validated = $request->validate([
+            'proxy' => ['nullable', 'string', 'max:255'],
+        ]);
+
+        $proxy = trim((string) ($validated['proxy'] ?? ''));
+        if ($proxy !== '' && ! preg_match('/^(https?|socks5h?):\/\//i', $proxy)) {
+            return response()->json([
+                'ok' => false,
+                'message' => 'Format proxy tidak valid. Gunakan awalan http://, https://, atau socks5:// (misal http://user:pass@ip:port).',
+            ], 422);
+        }
+
+        $connection->update([
+            'proxy' => $proxy !== '' ? $proxy : null,
+        ]);
+        Cache::flush();
+
+        return response()->json([
+            'ok' => true,
+            'has_proxy' => $proxy !== '',
+            'message' => $proxy !== ''
+                ? 'Proxy tetap berhasil disimpan dan akan otomatis dipakai pada setiap request DM/Follow/Sync akun ini.'
+                : 'Proxy dihapus dari koneksi ini.',
+        ]);
     }
 
     /**

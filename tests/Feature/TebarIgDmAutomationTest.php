@@ -606,4 +606,109 @@ class TebarIgDmAutomationTest extends TestCase
 
         Http::assertSentCount(2);
     }
+
+    public function test_account_suspended_quarantines_sender_pauses_all_running_campaigns_and_reuses_proxy(): void
+    {
+        $user = User::factory()->admin()->create();
+        $this->actingAs($user);
+
+        $ws = Workspace::query()->create(['id' => 'ws-dm-guard', 'name' => 'Guard WS', 'is_default' => true]);
+        $this->session(['tebar_profile_id' => $ws->id]);
+
+        config([
+            'services.aiograpi.base_url' => 'https://aiograpi.nams.my.id',
+            'services.aiograpi.api_key' => 'aio_dm_key',
+        ]);
+
+        $sender = InstagramConnection::query()->create([
+            'user_id' => $user->id,
+            'workspace_id' => $ws->id,
+            'session_name' => 'ig_guard_sender',
+            'username' => 'guard_sender',
+            'ig_user_id' => '9090',
+            'proxy' => 'http://resuser:respass@103.55.10.2:8080',
+            'status' => 'active',
+            'connected_at' => now(),
+        ]);
+
+        // 1. Update proxy via dedicated endpoint
+        $this->patchJson("/api/instagram/{$sender->id}/proxy", [
+            'proxy' => 'http://newuser:newpass@103.55.10.99:9090',
+        ])->assertOk()->assertJsonPath('ok', true)->assertJsonPath('has_proxy', true);
+
+        $this->assertSame('http://newuser:newpass@103.55.10.99:9090', $sender->fresh()->proxy);
+
+        // Two running campaigns sharing the same sender
+        $camp1 = IgDmCampaign::query()->create([
+            'user_id' => $user->id,
+            'workspace_id' => $ws->id,
+            'sender_connection_id' => $sender->id,
+            'name' => 'Campaign Satu',
+            'status' => 'running',
+            'hourly_limit' => 5,
+            'daily_limit' => 20,
+            'delay_min_seconds' => 120,
+            'delay_max_seconds' => 240,
+            'message_variants' => ['Halo @{{username}}'],
+            'next_run_at' => now()->subMinute(),
+        ]);
+        $camp2 = IgDmCampaign::query()->create([
+            'user_id' => $user->id,
+            'workspace_id' => $ws->id,
+            'sender_connection_id' => $sender->id,
+            'name' => 'Campaign Dua Sibling',
+            'status' => 'running',
+            'hourly_limit' => 5,
+            'daily_limit' => 20,
+            'delay_min_seconds' => 120,
+            'delay_max_seconds' => 240,
+            'message_variants' => ['Permisi @{{username}}'],
+            'next_run_at' => now()->addMinutes(5),
+        ]);
+
+        IgDmTarget::query()->create([
+            'campaign_id' => $camp1->id,
+            'workspace_id' => $ws->id,
+            'sender_connection_id' => $sender->id,
+            'ig_user_id' => '77701',
+            'username' => 'prospek_guard',
+            'is_selected' => true,
+            'status' => 'pending',
+        ]);
+
+        // Mock Aiograpi returning AccountSuspended: challenge_required
+        Http::fake([
+            'https://aiograpi.nams.my.id/api/call/direct_send' => Http::response([
+                'ok' => false,
+                'detail' => 'AccountSuspended: challenge_required',
+            ], 200),
+        ]);
+
+        $res = app(\App\Services\IgDmAutomationService::class)->processSingleStep($camp1->fresh(), true);
+
+        $this->assertSame('error_paused', $res['status']);
+        $this->assertTrue($res['paused']);
+
+        // Verify stored residential/mobile proxy was sent consistently on Aiograpi call
+        Http::assertSent(function ($req) {
+            return str_contains($req->url(), '/api/call/direct_send')
+                && ($req['proxy'] ?? null) === 'http://newuser:newpass@103.55.10.99:9090';
+        });
+
+        // Sender is quarantined & expired, and BOTH running campaigns sharing that sender are halted immediately
+        $freshSender = $sender->fresh();
+        $this->assertSame('expired', $freshSender->status);
+        $this->assertStringContainsString('AccountSuspended', (string) $freshSender->suspended_reason);
+        $this->assertNotNull($freshSender->cooldown_until);
+        $this->assertTrue($freshSender->cooldown_until->isFuture());
+
+        $this->assertSame('error_paused', $camp1->fresh()->status);
+        $this->assertSame('error_paused', $camp2->fresh()->status);
+        $this->assertNull($camp2->fresh()->next_run_at);
+
+        // Quarantined sender cannot be used to start/run another campaign
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionMessage('dikarantina otomatis');
+        app(\App\Services\IgDmAutomationService::class)->requireEligibleSender($sender->id, $user, $ws->id);
+    }
 }

@@ -369,12 +369,12 @@ class AiograpiService
      *   session_settings: array<string, mixed>|null
      * }
      */
-    public function attachServerSession(string $sessionName): array
+    public function attachServerSession(string $sessionName, ?string $proxy = null): array
     {
         $this->requireConfigured();
         $cleanSessionName = $this->sanitizeSessionName($sessionName);
 
-        return $this->hydrateAfterAuth($cleanSessionName);
+        return $this->hydrateAfterAuth($cleanSessionName, null, null, $proxy);
     }
 
     /**
@@ -412,9 +412,9 @@ class AiograpiService
      *
      * @return array{user_id: string|null, username: string|null, full_name: string|null, avatar_url: string|null}
      */
-    public function fetchAccountInfo(string $sessionName): array
+    public function fetchAccountInfo(string $sessionName, ?string $proxy = null): array
     {
-        $res = $this->callMethod('account_info', $sessionName);
+        $res = $this->callMethod('account_info', $sessionName, [], [], true, $proxy);
         if (! $res['ok']) {
             throw new RuntimeException($res['message'] ?? 'Gagal mengambil info akun Instagram.');
         }
@@ -451,7 +451,8 @@ class AiograpiService
         string $sessionName = 'default',
         array $args = [],
         array $kwargs = [],
-        bool $autoSaveSession = true
+        bool $autoSaveSession = true,
+        ?string $proxy = null
     ): array {
         $cfg = $this->resolveConfig();
         if (! $cfg['is_configured']) {
@@ -463,11 +464,15 @@ class AiograpiService
             ];
         }
 
+        $effectiveProxy = $proxy !== null
+            ? (trim($proxy) !== '' ? trim($proxy) : null)
+            : $this->resolveStoredProxyForSession($sessionName);
+
         try {
             $res = $this->httpClient($cfg['api_key'], $cfg['timeout'])
                 ->post($cfg['base_url'].'/api/call/'.urlencode($methodName), [
                     'session_name' => $sessionName,
-                    'proxy' => null,
+                    'proxy' => $effectiveProxy,
                     'args' => array_values($args),
                     'kwargs' => (object) $kwargs,
                     'auto_save_session' => $autoSaveSession,
@@ -584,6 +589,7 @@ class AiograpiService
                 $acc['aiograpi_status'] = (string) $matchedConn->status;
                 $acc['has_tebar_connection'] = true;
                 $acc['has_aiograpi_connection'] = true;
+                $acc['aiograpi_has_proxy'] = trim((string) ($matchedConn->proxy ?? '')) !== '';
                 $acc['connections_count'] = 2;
                 $acc['connections'] = [
                     $tebarConnBadge,
@@ -639,6 +645,7 @@ class AiograpiService
                 'tebar_account_id' => $conn->tebar_account_id,
                 'has_tebar_connection' => false,
                 'has_aiograpi_connection' => true,
+                'aiograpi_has_proxy' => trim((string) ($conn->proxy ?? '')) !== '',
                 'connections_count' => 1,
                 'connections' => [
                     [
@@ -692,8 +699,12 @@ class AiograpiService
      *   session_settings: array<string, mixed>|null
      * }
      */
-    private function hydrateAfterAuth(string $sessionName, ?string $fallbackUserId = null, ?string $fallbackUsername = null): array
-    {
+    private function hydrateAfterAuth(
+        string $sessionName,
+        ?string $fallbackUserId = null,
+        ?string $fallbackUsername = null,
+        ?string $proxy = null
+    ): array {
         $settings = $this->exportSession($sessionName);
 
         $info = [
@@ -703,7 +714,7 @@ class AiograpiService
             'avatar_url' => null,
         ];
         try {
-            $fetched = $this->fetchAccountInfo($sessionName);
+            $fetched = $this->fetchAccountInfo($sessionName, $proxy);
             $info['user_id'] = $fetched['user_id'] ?: $info['user_id'];
             $info['username'] = $fetched['username'] ?: $info['username'];
             $info['full_name'] = $fetched['full_name'] ?: $info['full_name'];
@@ -723,6 +734,69 @@ class AiograpiService
             'avatar_url' => $info['avatar_url'],
             'session_settings' => $settings,
         ];
+    }
+
+    private function resolveStoredProxyForSession(string $sessionName): ?string
+    {
+        if (trim($sessionName) === '' || ! InstagramConnection::tableReady() || ! Schema::hasColumn('instagram_connections', 'proxy')) {
+            return null;
+        }
+
+        $val = InstagramConnection::query()
+            ->where('session_name', $sessionName)
+            ->value('proxy');
+
+        $clean = trim((string) ($val ?? ''));
+
+        return $clean !== '' ? $clean : null;
+    }
+
+    /**
+     * Classify Instagram restriction/checkpoint errors into clear recovery instructions.
+     *
+     * @return array{type: string, short: string, guide: string}|null
+     */
+    public static function classifyRestriction(?string $message): ?array
+    {
+        $msg = trim((string) ($message ?? ''));
+        if ($msg === '') {
+            return null;
+        }
+
+        $lower = strtolower($msg);
+        if (str_contains($lower, 'accountsuspended') || str_contains($lower, 'suspended')) {
+            return [
+                'type' => 'suspended',
+                'short' => 'AccountSuspended (checkpoint/suspend Instagram)',
+                'guide' => 'Instagram mendeteksi aktivitas berisiko (AccountSuspended / challenge_required). Pengiriman & login otomatis langsung dihentikan. Pulihkan dulu akun di aplikasi/browser Instagram dengan IP normal, pasang Proxy Residential/Mobile tetap di menu Akun, lalu Sync Sesi atau Import ulang Session JSON.',
+            ];
+        }
+
+        if (str_contains($lower, 'challengerequired') || str_contains($lower, 'challenge_required') || str_contains($lower, 'checkpoint_required') || str_contains($lower, 'checkpointrequired')) {
+            return [
+                'type' => 'challenge',
+                'short' => 'ChallengeRequired / Checkpoint Instagram',
+                'guide' => 'Akun membutuhkan verifikasi keamanan Instagram ("Ini Saya" / OTP / Captcha). Selesaikan checkpoint di aplikasi Instagram resmi pada perangkat/IP normal, pastikan memakai Proxy Residential/Mobile konsisten, lalu hubungkan ulang via Session ID atau Session JSON.',
+            ];
+        }
+
+        if (str_contains($lower, 'loginrequired') || str_contains($lower, 'login_required') || str_contains($lower, 'twofactorrequired') || str_contains($lower, 'consentrequired')) {
+            return [
+                'type' => 'login',
+                'short' => 'LoginRequired / Sesi Kedaluwarsa',
+                'guide' => 'Sesi Instagram kedaluwarsa. Jangan ulangi login password terus-menerus; perbarui melalui Session ID / Import Session JSON (disarankan mengaktifkan 2FA TOTP & memakai proxy konsisten).',
+            ];
+        }
+
+        if (str_contains($lower, 'feedbackrequired') || str_contains($lower, 'feedback_required') || str_contains($lower, 'please wait a few minutes') || str_contains($lower, 'spam') || str_contains($lower, 'rate limit') || str_contains($lower, '429')) {
+            return [
+                'type' => 'rate_limit',
+                'short' => 'Pembatasan Sementara / Anti-Spam Instagram',
+                'guide' => 'Instagram membatasi frekuensi aksi akun ini. Istirahatkan akun minimal 6-24 jam sebelum melanjutkan dan turunkan batas DM per jam (disarankan 3-5/jam dengan jeda acak lebih panjang).',
+            ];
+        }
+
+        return null;
     }
 
     /**

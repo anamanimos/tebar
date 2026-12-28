@@ -623,6 +623,10 @@
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg>
               <span>Sync Sesi Aiograpi</span>
             </button>
+            <button type="button" class="action-dropdown-item" role="menuitem" data-akun-ig="proxy">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+              <span>${acc.aiograpi_has_proxy ? 'Ubah Proxy (Terpasang)' : 'Atur Proxy (Residential)'}</span>
+            </button>
             <button type="button" class="action-dropdown-item" role="menuitem" data-akun-ig="export">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
               <span>Ekspor Session JSON</span>
@@ -670,6 +674,40 @@
         const d = await r.json().catch(() => ({}));
         await Swal.fire({ icon: r.ok && d.ok ? "success" : "error", title: r.ok && d.ok ? "Sesi Aktif" : "Sinkronisasi Gagal", text: d.message || "Selesai.", buttonsStyling: false, customClass: swalClass });
         window.location.reload();
+      });
+
+      akunMenu.querySelector('[data-akun-ig="proxy"]')?.addEventListener("click", async () => {
+        closeAkunMenu();
+        const res = await Swal.fire({
+          title: `Proxy Akun ${acc.name || acc.username || "Instagram"}`,
+          html: `
+            <div style="text-align:left;font-size:12.5px;color:#475569;margin-bottom:10px;line-height:1.5;">
+              Gunakan <strong>1 proxy residential / mobile Indonesia khusus per 1 akun</strong> untuk mencegah <code>AccountSuspended / challenge_required</code> akibat IP server datacenter. Kosongkan untuk menghapus proxy.
+            </div>
+            <input id="swal-ig-proxy-input" class="field-control" type="text" placeholder="http://user:pass@ip:port atau socks5://user:pass@ip:port" style="width:100%;height:38px;padding:0 12px;border:1px solid #cbd5e1;border-radius:8px;font-family:'JetBrains Mono',monospace;font-size:12px;" />
+          `,
+          showCancelButton: true,
+          confirmButtonText: "Simpan Proxy",
+          cancelButtonText: "Batal",
+          buttonsStyling: false,
+          customClass: swalClass,
+          preConfirm: () => document.getElementById("swal-ig-proxy-input")?.value?.trim() || "",
+        });
+        if (!res.isConfirmed) return;
+        const r = await fetch(`${window.__TEBAR_IG_BASE__ || "/api/instagram"}/${acc.aiograpi_connection_id}/proxy`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json", Accept: "application/json", "X-CSRF-TOKEN": csrfToken() },
+          body: JSON.stringify({ proxy: res.value || null }),
+        });
+        const d = await r.json().catch(() => ({}));
+        await Swal.fire({
+          icon: r.ok && d.ok ? "success" : "error",
+          title: r.ok && d.ok ? "Proxy Diperbarui" : "Gagal Menyimpan Proxy",
+          text: d.message || "Selesai.",
+          buttonsStyling: false,
+          customClass: swalClass,
+        });
+        if (r.ok && d.ok) window.location.reload();
       });
 
       akunMenu.querySelector('[data-akun-ig="export"]')?.addEventListener("click", async () => {

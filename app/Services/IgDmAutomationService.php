@@ -12,14 +12,24 @@ use App\Models\User;
 use App\Models\WaTemplate;
 use Carbon\Carbon;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Schema;
 use RuntimeException;
 
 class IgDmAutomationService
 {
     public const FATAL_ERROR_MARKERS = [
+        'AccountSuspended',
+        'suspended',
+        'challenge_required',
         'ChallengeRequired',
+        'checkpoint_required',
+        'CheckpointRequired',
         'FeedbackRequired',
+        'feedback_required',
         'LoginRequired',
+        'login_required',
+        'ConsentRequired',
+        'TwoFactorRequired',
         'Please wait a few minutes',
         'spam',
         'rate limit',
@@ -43,9 +53,18 @@ class IgDmAutomationService
             return collect();
         }
 
-        return InstagramConnection::query()
+        $query = InstagramConnection::query()
             ->accessibleBy($user, $workspaceId)
-            ->where('status', 'active')
+            ->where('status', 'active');
+
+        if (Schema::hasColumn('instagram_connections', 'cooldown_until')) {
+            $query->where(function ($q): void {
+                $q->whereNull('cooldown_until')
+                    ->orWhere('cooldown_until', '<=', now());
+            });
+        }
+
+        return $query
             ->orderByDesc('connected_at')
             ->orderByDesc('id')
             ->get();
@@ -65,8 +84,27 @@ class IgDmAutomationService
             throw new RuntimeException('Akun pengirim tidak ditemukan atau hanya terkoneksi via Tebar API. DM hanya bisa menggunakan akun Instagram Aiograpi.');
         }
 
+        $handle = '@'.($conn->username ?: $conn->session_name);
+
+        if (
+            Schema::hasColumn('instagram_connections', 'cooldown_until')
+            && $conn->cooldown_until
+            && $conn->cooldown_until->isFuture()
+        ) {
+            $untilWib = $conn->cooldown_until->setTimezone('Asia/Jakarta')->format('d M Y H:i').' WIB';
+            $classified = AiograpiService::classifyRestriction($conn->suspended_reason ?: $conn->last_error);
+            $guide = $classified['guide'] ?? 'Verifikasi akun lewat aplikasi Instagram resmi di HP, pasang Proxy Residential/Mobile di halaman Akun, lalu hubungkan ulang via Session ID / JSON.';
+
+            throw new RuntimeException("Akun Aiograpi {$handle} sedang dikarantina otomatis hingga {$untilWib} demi mencegah blokir permanen. {$guide}");
+        }
+
         if ($conn->status !== 'active') {
-            throw new RuntimeException('Akun Aiograpi @'.($conn->username ?: $conn->session_name).' tidak aktif. Silakan Sync Sesi terlebih dahulu di halaman Akun.');
+            $classified = AiograpiService::classifyRestriction($conn->suspended_reason ?: $conn->last_error);
+            if ($classified) {
+                throw new RuntimeException("Akun Aiograpi {$handle} tidak aktif ({$classified['short']}). {$classified['guide']}");
+            }
+
+            throw new RuntimeException("Akun Aiograpi {$handle} tidak aktif. Silakan pulihkan di aplikasi IG lalu Sync Sesi atau import Session JSON di halaman Akun.");
         }
 
         return $conn;
@@ -107,9 +145,14 @@ class IgDmAutomationService
             ? ['query' => $cleanKeyword]
             : ['name' => $cleanTag !== '' ? $cleanTag : $cleanKeyword, 'amount' => min(40, max(12, $limit))];
 
-        $res = $this->aiograpi->callMethod($method, $conn->session_name, [], $kwargs, true);
+        $res = $this->aiograpi->callMethod($method, $conn->session_name, [], $kwargs, true, $conn->proxy);
         if (! ($res['ok'] ?? false)) {
-            throw new RuntimeException($res['message'] ?? 'Pencarian Instagram via Aiograpi gagal.');
+            $errMsg = (string) ($res['message'] ?? 'Pencarian Instagram via Aiograpi gagal.');
+            if ($this->isFatalCircuitBreakerError($errMsg)) {
+                $errMsg = $this->quarantineSenderOnFatalError($conn, $errMsg);
+            }
+
+            throw new RuntimeException($errMsg);
         }
 
         $rawItems = is_array($res['result'] ?? null) ? $res['result'] : [];
@@ -483,7 +526,8 @@ class IgDmAutomationService
                 $sender->session_name,
                 [],
                 ['user_id' => (string) $target->ig_user_id],
-                true
+                true,
+                $sender->proxy
             );
 
             if ($followRes['ok'] ?? false) {
@@ -501,29 +545,18 @@ class IgDmAutomationService
                 $target->update(['follow_status' => 'failed']);
 
                 if ($this->isFatalCircuitBreakerError($followErr)) {
+                    $friendlyPause = $this->quarantineSenderOnFatalError($sender, $followErr, $campaign, 'saat follow');
                     $target->update([
                         'status' => 'failed',
                         'sender_connection_id' => $sender->id,
                         'rendered_message' => $rendered['text'],
                         'variant_index' => $rendered['index'],
-                        'error_message' => $followErr,
+                        'error_message' => $friendlyPause,
                     ]);
-                    $campaign->update([
-                        'status' => 'error_paused',
-                        'pause_reason' => 'Auto-pause demi keamanan akun (saat follow): '.$followErr,
-                        'next_run_at' => null,
-                    ]);
-
-                    if (stripos($followErr, 'LoginRequired') !== false || stripos($followErr, 'ChallengeRequired') !== false) {
-                        $sender->update([
-                            'status' => 'expired',
-                            'last_error' => $followErr,
-                        ]);
-                    }
 
                     return [
                         'status' => 'error_paused',
-                        'message' => $followErr,
+                        'message' => $friendlyPause,
                         'sent' => 0,
                         'skipped' => $result['skipped'],
                         'failed' => 1,
@@ -542,7 +575,8 @@ class IgDmAutomationService
                 'text' => $rendered['text'],
                 'user_ids' => [(int) $target->ig_user_id],
             ],
-            true
+            true,
+            $sender->proxy
         );
 
         $minDelay = max(15, (int) $campaign->delay_min_seconds);
@@ -602,22 +636,12 @@ class IgDmAutomationService
         $result['failed'] = 1;
 
         if ($this->isFatalCircuitBreakerError($errMsg)) {
-            $campaign->update([
-                'status' => 'error_paused',
-                'pause_reason' => 'Auto-pause demi keamanan akun: '.$errMsg,
-                'next_run_at' => null,
-            ]);
-
-            if (stripos($errMsg, 'LoginRequired') !== false || stripos($errMsg, 'ChallengeRequired') !== false) {
-                $sender->update([
-                    'status' => 'expired',
-                    'last_error' => $errMsg,
-                ]);
-            }
+            $friendlyPause = $this->quarantineSenderOnFatalError($sender, $errMsg, $campaign);
+            $target->update(['error_message' => $friendlyPause]);
 
             return [
                 'status' => 'error_paused',
-                'message' => $errMsg,
+                'message' => $friendlyPause,
                 'sent' => 0,
                 'skipped' => $result['skipped'],
                 'failed' => 1,
@@ -689,7 +713,8 @@ class IgDmAutomationService
                 $sender->session_name,
                 [],
                 ['user_id' => (string) $target->ig_user_id],
-                true
+                true,
+                $sender->proxy
             );
 
             if ($followRes['ok'] ?? false) {
@@ -707,15 +732,9 @@ class IgDmAutomationService
                 $target->update(['follow_status' => 'failed']);
 
                 if ($this->isFatalCircuitBreakerError($followErr)) {
-                    $campaign->update([
-                        'status' => 'error_paused',
-                        'pause_reason' => 'Auto-pause demi keamanan akun (saat follow manual): '.$followErr,
-                        'next_run_at' => null,
-                    ]);
-                    if (stripos($followErr, 'LoginRequired') !== false || stripos($followErr, 'ChallengeRequired') !== false) {
-                        $sender->update(['status' => 'expired', 'last_error' => $followErr]);
-                    }
-                    throw new RuntimeException($followErr);
+                    $friendlyPause = $this->quarantineSenderOnFatalError($sender, $followErr, $campaign, 'saat follow manual');
+
+                    throw new RuntimeException($friendlyPause);
                 }
             }
         }
@@ -728,7 +747,8 @@ class IgDmAutomationService
                 'text' => $text,
                 'user_ids' => [(int) $target->ig_user_id],
             ],
-            true
+            true,
+            $sender->proxy
         );
 
         if ($sendRes['ok'] ?? false) {
@@ -776,14 +796,10 @@ class IgDmAutomationService
         ]);
 
         if ($this->isFatalCircuitBreakerError($errMsg)) {
-            $campaign->update([
-                'status' => 'error_paused',
-                'pause_reason' => 'Auto-pause demi keamanan akun: '.$errMsg,
-                'next_run_at' => null,
-            ]);
-            if (stripos($errMsg, 'LoginRequired') !== false || stripos($errMsg, 'ChallengeRequired') !== false) {
-                $sender->update(['status' => 'expired', 'last_error' => $errMsg]);
-            }
+            $friendlyPause = $this->quarantineSenderOnFatalError($sender, $errMsg, $campaign);
+            $target->update(['error_message' => $friendlyPause]);
+
+            throw new RuntimeException($friendlyPause);
         }
 
         throw new RuntimeException($errMsg);
@@ -1208,5 +1224,67 @@ class IgDmAutomationService
         }
 
         return false;
+    }
+
+    /**
+     * Halt the sender connection immediately and pause ALL active campaigns using it
+     * so repeated login/DM attempts never escalate into a permanent ban.
+     */
+    private function quarantineSenderOnFatalError(
+        InstagramConnection $sender,
+        string $errMsg,
+        ?IgDmCampaign $currentCampaign = null,
+        string $phaseLabel = ''
+    ): string {
+        $classified = AiograpiService::classifyRestriction($errMsg);
+        $phasePrefix = $phaseLabel !== '' ? " ({$phaseLabel})" : '';
+        $reasonPrefix = $classified ? $classified['short'] : 'Pembatasan Keamanan Instagram';
+        $friendly = "Auto-pause demi keamanan akun{$phasePrefix} [{$reasonPrefix}]: {$errMsg}";
+        if ($classified && ! empty($classified['guide'])) {
+            $friendly .= ' — '.$classified['guide'];
+        }
+
+        $isHardLock = ($classified['type'] ?? null) === 'suspended'
+            || ($classified['type'] ?? null) === 'challenge'
+            || stripos($errMsg, 'LoginRequired') !== false
+            || stripos($errMsg, 'login_required') !== false
+            || stripos($errMsg, 'ChallengeRequired') !== false
+            || stripos($errMsg, 'challenge_required') !== false
+            || stripos($errMsg, 'checkpoint') !== false
+            || stripos($errMsg, 'AccountSuspended') !== false;
+
+        $connUpdate = [
+            'last_error' => $friendly,
+        ];
+        if ($isHardLock) {
+            $connUpdate['status'] = 'expired';
+        }
+        if (Schema::hasColumn('instagram_connections', 'suspended_reason')) {
+            $connUpdate['suspended_reason'] = $errMsg;
+        }
+        if (Schema::hasColumn('instagram_connections', 'cooldown_until')) {
+            $connUpdate['cooldown_until'] = now()->addHours($isHardLock ? 24 : 6);
+        }
+        $sender->update($connUpdate);
+
+        // Pause ALL running campaigns using this sender so sibling campaigns do not retry and trigger a ban
+        IgDmCampaign::query()
+            ->where('sender_connection_id', $sender->id)
+            ->where('status', 'running')
+            ->update([
+                'status' => 'error_paused',
+                'pause_reason' => $friendly,
+                'next_run_at' => null,
+            ]);
+
+        if ($currentCampaign) {
+            $currentCampaign->update([
+                'status' => 'error_paused',
+                'pause_reason' => $friendly,
+                'next_run_at' => null,
+            ]);
+        }
+
+        return $friendly;
     }
 }

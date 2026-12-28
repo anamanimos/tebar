@@ -19,19 +19,24 @@ class InstagramConnection extends Model
         'display_name',
         'avatar_url',
         'login_method',
+        'proxy',
         'session_settings',
         'status',
         'last_error',
+        'suspended_reason',
+        'cooldown_until',
         'connected_at',
     ];
 
     protected $casts = [
         'session_settings' => 'array',
+        'cooldown_until' => 'datetime',
         'connected_at' => 'datetime',
     ];
 
     protected $hidden = [
         'session_settings',
+        'proxy',
     ];
 
     public static function tableReady(): bool

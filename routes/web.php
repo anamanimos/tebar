@@ -126,6 +126,7 @@ Route::middleware(['auth', 'active.user'])->group(function () {
     Route::get('/api/instagram/sessions/{sessionName}/export', [InstagramController::class, 'exportServerSession'])->name('api.instagram.sessions.export');
     Route::post('/api/instagram/connect', [InstagramController::class, 'connect'])->name('api.instagram.connect');
     Route::post('/api/instagram/{connection}/sync', [InstagramController::class, 'sync'])->name('api.instagram.sync');
+    Route::patch('/api/instagram/{connection}/proxy', [InstagramController::class, 'updateProxy'])->name('api.instagram.proxy');
     Route::get('/api/instagram/{connection}/export', [InstagramController::class, 'exportSession'])->name('api.instagram.export');
     Route::post('/api/instagram/{connection}/link-tebar', [InstagramController::class, 'linkTebar'])->name('api.instagram.link-tebar');
     Route::post('/api/instagram/{connection}/move', [InstagramController::class, 'moveWorkspace'])->name('api.instagram.move');
