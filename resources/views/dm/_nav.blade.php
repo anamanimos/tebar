@@ -86,10 +86,9 @@
     background: var(--success-dot);
   }
   .dm-modal-static-card {
-    max-width: 740px;
+    max-width: 720px;
     width: 100%;
-    height: min(690px, 88vh);
-    max-height: 88vh;
+    max-height: 90vh;
     display: flex;
     flex-direction: column;
   }
@@ -101,6 +100,27 @@
     flex: 1 1 auto;
     overflow-y: auto;
     min-height: 0;
+  }
+  .dm-modal-static-card .modal-body > * {
+    flex-shrink: 0;
+  }
+  .dm-candidate-row {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--border-subtle);
+    cursor: pointer;
+    transition: background-color 120ms ease;
+  }
+  .dm-candidate-row:last-child {
+    border-bottom: none;
+  }
+  .dm-candidate-row:hover {
+    background: var(--surface-subtle);
+  }
+  .dm-candidate-row.is-selected {
+    background: var(--surface-blue-tint);
   }
   @keyframes dmStaticPulse {
     0%, 100% { transform: scale(1); }
