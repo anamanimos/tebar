@@ -211,7 +211,9 @@ class IgDmAutomationController extends Controller
                 $systemPrompt,
                 $userPrompt,
                 null,
-                $request->user()?->id
+                $request->user()?->id,
+                [],
+                ['role' => 'text']
             );
 
             $variants = $this->parseAiVariantList((string) $res['reply'], $count);

@@ -232,7 +232,11 @@ class AgentController extends Controller
         try {
             $res = $this->aiService->generateChatReply(
                 'Kamu membantu membuat System Prompt / Instruksi untuk Agent Customer Service WhatsApp bisnis Indonesia. Buat instruksi yang ringkas, jelas, ramah, terstruktur poin-poin, maksimal 1.200 karakter dalam Bahasa Indonesia.',
-                'Buat instruksi untuk agent dengan deskripsi: '.$validated['prompt']
+                'Buat instruksi untuk agent dengan deskripsi: '.$validated['prompt'],
+                null,
+                $request->user()?->id,
+                [],
+                ['role' => 'agent']
             );
 
             return response()->json(['ok' => true, 'instructions' => $res['reply']]);

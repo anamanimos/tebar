@@ -89,6 +89,79 @@
       background: #fef2f2;
       color: #991b1b;
     }
+    .tebar-switch-wrap {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      cursor: pointer;
+      user-select: none;
+    }
+    .tebar-switch-wrap input {
+      position: absolute;
+      opacity: 0;
+      width: 0;
+      height: 0;
+    }
+    .tebar-switch-track {
+      position: relative;
+      width: 34px;
+      height: 20px;
+      border-radius: 9999px;
+      background: #cbd5e1;
+      transition: background-color 160ms ease;
+      flex-shrink: 0;
+    }
+    .tebar-switch-track::after {
+      content: "";
+      position: absolute;
+      top: 2px;
+      left: 2px;
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: #ffffff;
+      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.25);
+      transition: transform 160ms ease;
+    }
+    .tebar-switch-wrap input:checked + .tebar-switch-track {
+      background: #16a34a;
+    }
+    .tebar-switch-wrap input:checked + .tebar-switch-track::after {
+      transform: translateX(14px);
+    }
+    .ai-roles-grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 12px;
+    }
+    @media (min-width: 1024px) {
+      .ai-roles-grid {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+      }
+    }
+    .ai-role-card {
+      padding: 14px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: var(--surface-subtle);
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 10px;
+      transition: opacity 150ms ease;
+    }
+    .ai-role-card.is-off {
+      opacity: 0.65;
+    }
+    .ai-route-slot {
+      padding: 10px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
     @media (max-width: 900px) {
       .settings-split-grid {
         grid-template-columns: 1fr;
@@ -229,6 +302,100 @@
           </div>
         </section>
 
+        @php
+          $roleMetaList = [
+            'agent' => [
+              'title' => 'AI Agent & Chat CS',
+              'desc' => 'Menjawab pesan Inbox WhatsApp & uji coba Agent AI.',
+              'onlyImage' => false,
+            ],
+            'text' => [
+              'title' => 'AI Copywriting & DM',
+              'desc' => 'Membuat variasi DM Instagram & artikel/caption Bulk Post.',
+              'onlyImage' => false,
+            ],
+            'image' => [
+              'title' => 'AI Generate Gambar',
+              'desc' => 'Membuat variasi gambar promosi pada Bulk Generator.',
+              'onlyImage' => true,
+            ],
+          ];
+          $roleRoutesMap = $aiRoleRoutes ?? ['agent' => [], 'text' => [], 'image' => []];
+          $roleStatusMap = $aiRoleStatuses ?? ['agent' => true, 'text' => true, 'image' => true];
+        @endphp
+
+        <!-- Switcher Pembagian Peran & Failover Routing (seperti /aremastyle) -->
+        <section class="card bulk-section" style="display:flex;flex-direction:column;gap:12px;" id="ai-role-switcher-section">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;border-bottom:1px solid var(--border-subtle);padding-bottom:10px;">
+            <div>
+              <h3 style="margin:0;font-size:14.5px;font-weight:700;color:var(--heading);">Pembagian Peran AI Provider &amp; Switcher Routing Failover</h3>
+              <p style="margin:2px 0 0;font-size:12px;color:var(--muted-text);">Aktif/matikan tiap peran AI dan atur urutan provider #1 Utama, #2 Cadangan, #3 Cadangan (otomatis pindah bila gagal/limit).</p>
+            </div>
+            <span class="badge-type">Auto-Failover Routing</span>
+          </div>
+
+          <div class="ai-roles-grid">
+            @foreach ($roleMetaList as $rKey => $rMeta)
+              @php
+                $isRoleOn = (bool) ($roleStatusMap[$rKey] ?? true);
+                $rSlots = $roleRoutesMap[$rKey] ?? [];
+                $capableProviders = collect($aiList)->filter(fn ($p) => !empty($p['is_active']) && ($rMeta['onlyImage'] ? !empty($p['supports_image']) : !empty($p['supports_text'])))->values();
+              @endphp
+              <div class="ai-role-card {{ $isRoleOn ? '' : 'is-off' }}" id="ai-role-card-{{ $rKey }}">
+                <div style="display:flex;flex-direction:column;gap:6px;">
+                  <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+                    <strong style="font-size:13px;color:var(--heading);">{{ $rMeta['title'] }}</strong>
+                    <label class="tebar-switch-wrap" title="Aktif/Matikan peran ini">
+                      <input type="checkbox" class="js-role-switch-toggle" data-role="{{ $rKey }}" {{ $isRoleOn ? 'checked' : '' }} />
+                      <span class="tebar-switch-track"></span>
+                      <span id="ai-role-badge-{{ $rKey }}" class="badge-type" style="font-size:10px;{{ $isRoleOn ? 'background:#dcfce7;color:#15803d;border-color:#bbf7d0;' : 'background:#fee2e2;color:#b91c1c;border-color:#fecaca;' }}">
+                        {{ $isRoleOn ? 'Aktif' : 'Mati' }}
+                      </span>
+                    </label>
+                  </div>
+                  <p style="margin:0;font-size:11.5px;color:var(--muted-text);line-height:1.45;">{{ $rMeta['desc'] }}</p>
+                </div>
+
+                <div id="ai-role-routes-{{ $rKey }}" class="js-role-routes-container" data-role="{{ $rKey }}" style="display:flex;flex-direction:column;gap:8px;{{ $isRoleOn ? '' : 'opacity:0.55;pointer-events:none;' }}">
+                  @forelse ($rSlots as $sIdx => $slot)
+                    <div class="ai-route-slot" data-role="{{ $rKey }}">
+                      <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
+                        <span class="js-slot-badge badge-type" style="font-size:10px;">{{ $sIdx === 0 ? '#1 Utama' : '#'.($sIdx + 1).' Cadangan' }}</span>
+                        <div style="display:inline-flex;gap:4px;">
+                          <button type="button" class="btn-icon js-slot-up" title="Naikkan prioritas" style="width:24px;height:24px;font-size:11px;{{ $sIdx === 0 ? 'display:none;' : '' }}">&uarr;</button>
+                          <button type="button" class="btn-icon js-slot-remove" title="Hapus rute" style="width:24px;height:24px;font-size:12px;color:#b91c1c;{{ count($rSlots) <= 1 ? 'display:none;' : '' }}">&times;</button>
+                        </div>
+                      </div>
+                      <select class="field-control js-slot-provider" style="height:32px;font-size:12px;padding:0 8px;">
+                        @foreach ($capableProviders as $cp)
+                          <option value="{{ $cp['id'] }}" data-default-model="{{ $rMeta['onlyImage'] ? ($cp['image_model'] ?? '') : ($cp['text_model'] ?? '') }}" {{ (int) ($slot['provider_id'] ?? 0) === (int) $cp['id'] ? 'selected' : '' }}>
+                            {{ $cp['name'] }} ({{ $cp['driver'] }})
+                          </option>
+                        @endforeach
+                      </select>
+                      <input type="text" class="field-control font-mono js-slot-model" value="{{ $slot['model'] ?? '' }}" placeholder="Model override (opsional, pakai default provider)" style="height:30px;font-size:11.5px;padding:0 8px;" />
+                    </div>
+                  @empty
+                    <div style="padding:10px;border:1px dashed var(--border);border-radius:8px;font-size:11.5px;color:var(--muted-text);text-align:center;">
+                      Belum ada provider aktif untuk peran ini.
+                    </div>
+                  @endforelse
+                </div>
+
+                <button type="button" class="btn-secondary js-add-role-route" data-role="{{ $rKey }}" data-only-image="{{ $rMeta['onlyImage'] ? '1' : '0' }}" style="height:30px;font-size:11.5px;width:100%;justify-content:center;border-style:dashed;" {{ $capableProviders->isEmpty() ? 'disabled' : '' }}>
+                  + Tambah Cadangan (Failover)
+                </button>
+              </div>
+            @endforeach
+          </div>
+
+          <div style="display:flex;justify-content:flex-end;">
+            <button type="button" id="btn-save-ai-role-routes" class="btn-primary" style="height:34px;padding:0 16px;font-size:12.5px;" {{ count($aiList) === 0 ? 'disabled' : '' }}>
+              Simpan Switcher &amp; Routing
+            </button>
+          </div>
+        </section>
+
         @include('partials.filter-toolbar', [
           'searchId' => 'search-ai-providers',
           'searchPlaceholder' => 'Cari nama provider, protokol, model, atau endpoint...',
@@ -299,12 +466,11 @@
                       </div>
                     </td>
                     <td>
-                      <button type="button" class="js-toggle-ai-provider" data-id="{{ $ap['id'] }}" style="border:none;background:transparent;padding:0;cursor:pointer;" title="Klik untuk aktif/nonaktifkan">
-                        <span class="badge-status {{ $ap['is_active'] ? 'connected' : 'offline' }}">
-                          <span class="dot"></span>
-                          <span>{{ $ap['is_active'] ? 'Aktif' : 'Nonaktif' }}</span>
-                        </span>
-                      </button>
+                      <label class="tebar-switch-wrap" title="Aktif/Nonaktifkan provider ini">
+                        <input type="checkbox" class="js-toggle-ai-provider" data-id="{{ $ap['id'] }}" {{ $ap['is_active'] ? 'checked' : '' }} />
+                        <span class="tebar-switch-track"></span>
+                        <span style="font-size:12px;font-weight:600;color:{{ $ap['is_active'] ? '#15803d' : 'var(--muted-text)' }};">{{ $ap['is_active'] ? 'Aktif' : 'Nonaktif' }}</span>
+                      </label>
                       @if ($ap['last_test_ok'] !== null)
                         <div style="font-size:11px;margin-top:4px;color:{{ $ap['last_test_ok'] ? '#15803d' : '#b91c1c' }};max-width:210px;">
                           {{ $ap['last_test_message'] ?: ($ap['last_test_ok'] ? 'Tes OK' : 'Tes Gagal') }}
@@ -796,9 +962,10 @@
           });
         });
         document.querySelectorAll('.js-toggle-ai-provider').forEach((b) => {
-          b.addEventListener('click', async () => {
+          b.addEventListener('change', async () => {
             const r = await fetch(`${baseProviderUrl}/${b.dataset.id}/toggle`, { method: 'POST', headers: { Accept: 'application/json', 'X-CSRF-TOKEN': csrf } });
             if (r.ok) window.location.reload();
+            else b.checked = !b.checked;
           });
         });
         document.querySelectorAll('.js-delete-ai-provider').forEach((b) => {
@@ -964,6 +1131,142 @@
           document.getElementById('search-ai-providers')?.addEventListener('input', (e) => {
             fState.search = e.target.value.trim();
             applyAiFilter();
+          });
+        })();
+
+        // Switcher & Failover Role Routing Controller
+        (() => {
+          const saveRoutesUrl = @json(route('settings.ai.routes.save'));
+
+          function refreshRoleSlotsUI(role) {
+            const container = document.getElementById(`ai-role-routes-${role}`);
+            if (!container) return;
+            const slots = Array.from(container.querySelectorAll('.ai-route-slot'));
+            slots.forEach((slot, idx) => {
+              const badge = slot.querySelector('.js-slot-badge');
+              const upBtn = slot.querySelector('.js-slot-up');
+              const rmBtn = slot.querySelector('.js-slot-remove');
+              if (badge) badge.textContent = idx === 0 ? '#1 Utama' : `#${idx + 1} Cadangan`;
+              if (upBtn) upBtn.style.display = idx === 0 ? 'none' : '';
+              if (rmBtn) rmBtn.style.display = slots.length <= 1 ? 'none' : '';
+            });
+          }
+
+          document.querySelectorAll('.js-role-switch-toggle').forEach((chk) => {
+            chk.addEventListener('change', () => {
+              const role = chk.dataset.role;
+              const on = chk.checked;
+              const card = document.getElementById(`ai-role-card-${role}`);
+              const routesBox = document.getElementById(`ai-role-routes-${role}`);
+              const badge = document.getElementById(`ai-role-badge-${role}`);
+              card?.classList.toggle('is-off', !on);
+              if (routesBox) {
+                routesBox.style.opacity = on ? '' : '0.55';
+                routesBox.style.pointerEvents = on ? '' : 'none';
+              }
+              if (badge) {
+                badge.textContent = on ? 'Aktif' : 'Mati';
+                badge.style.background = on ? '#dcfce7' : '#fee2e2';
+                badge.style.color = on ? '#15803d' : '#b91c1c';
+                badge.style.borderColor = on ? '#bbf7d0' : '#fecaca';
+              }
+            });
+          });
+
+          document.querySelectorAll('.js-add-role-route').forEach((btn) => {
+            btn.addEventListener('click', () => {
+              const role = btn.dataset.role;
+              const onlyImg = btn.dataset.onlyImage === '1';
+              const capable = providersData.filter((p) => p.is_active && (onlyImg ? p.supports_image : p.supports_text));
+              if (capable.length === 0) return;
+
+              const container = document.getElementById(`ai-role-routes-${role}`);
+              if (!container) return;
+
+              const slot = document.createElement('div');
+              slot.className = 'ai-route-slot';
+              slot.dataset.role = role;
+              const escHtml = (v) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+              slot.innerHTML = `
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;">
+                  <span class="js-slot-badge badge-type" style="font-size:10px;"># Cadangan</span>
+                  <div style="display:inline-flex;gap:4px;">
+                    <button type="button" class="btn-icon js-slot-up" title="Naikkan prioritas" style="width:24px;height:24px;font-size:11px;">&uarr;</button>
+                    <button type="button" class="btn-icon js-slot-remove" title="Hapus rute" style="width:24px;height:24px;font-size:12px;color:#b91c1c;">&times;</button>
+                  </div>
+                </div>
+                <select class="field-control js-slot-provider" style="height:32px;font-size:12px;padding:0 8px;">
+                  ${capable.map((cp) => `<option value="${cp.id}" data-default-model="${escHtml(onlyImg ? (cp.image_model || '') : (cp.text_model || ''))}">${escHtml(cp.name)} (${escHtml(cp.driver)})</option>`).join('')}
+                </select>
+                <input type="text" class="field-control font-mono js-slot-model" value="${escHtml(onlyImg ? (capable[0].image_model || '') : (capable[0].text_model || ''))}" placeholder="Model override (opsional, pakai default provider)" style="height:30px;font-size:11.5px;padding:0 8px;" />
+              `;
+              container.appendChild(slot);
+              refreshRoleSlotsUI(role);
+            });
+          });
+
+          document.getElementById('ai-role-switcher-section')?.addEventListener('change', (e) => {
+            const sel = e.target.closest('.js-slot-provider');
+            if (!sel) return;
+            const slot = sel.closest('.ai-route-slot');
+            const modelInp = slot?.querySelector('.js-slot-model');
+            const opt = sel.selectedOptions?.[0];
+            if (modelInp && opt) {
+              modelInp.value = opt.dataset.defaultModel || '';
+            }
+          });
+
+          document.getElementById('ai-role-switcher-section')?.addEventListener('click', (e) => {
+            const up = e.target.closest('.js-slot-up');
+            if (up) {
+              const slot = up.closest('.ai-route-slot');
+              const prev = slot?.previousElementSibling;
+              if (slot && prev) {
+                slot.parentElement.insertBefore(slot, prev);
+                refreshRoleSlotsUI(slot.dataset.role);
+              }
+              return;
+            }
+            const rm = e.target.closest('.js-slot-remove');
+            if (rm) {
+              const slot = rm.closest('.ai-route-slot');
+              const role = slot?.dataset.role;
+              slot?.remove();
+              if (role) refreshRoleSlotsUI(role);
+            }
+          });
+
+          document.getElementById('btn-save-ai-role-routes')?.addEventListener('click', async () => {
+            const btn = document.getElementById('btn-save-ai-role-routes');
+            btn.disabled = true;
+            btn.textContent = 'Menyimpan...';
+
+            const enabled = {};
+            const routes = {};
+            ['agent', 'text', 'image'].forEach((role) => {
+              enabled[role] = Boolean(document.querySelector(`.js-role-switch-toggle[data-role="${role}"]`)?.checked);
+              const box = document.getElementById(`ai-role-routes-${role}`);
+              routes[role] = Array.from(box?.querySelectorAll('.ai-route-slot') || []).map((slot) => ({
+                provider_id: Number(slot.querySelector('.js-slot-provider')?.value || 0),
+                model: slot.querySelector('.js-slot-model')?.value.trim() || '',
+              })).filter((r) => r.provider_id > 0);
+            });
+
+            try {
+              const res = await fetch(saveRoutesUrl, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-CSRF-TOKEN': csrf },
+                body: JSON.stringify({ enabled, routes }),
+              });
+              const d = await res.json().catch(() => ({}));
+              if (!res.ok || !d.ok) throw new Error(d.message || 'Gagal menyimpan switcher.');
+              Swal.fire({ toast: true, position: 'top-end', icon: 'success', title: 'Switcher & Routing AI disimpan', showConfirmButton: false, timer: 2200, customClass: { popup: 'tebar-swal-popup', title: 'tebar-swal-title' } });
+            } catch (err) {
+              Swal.fire({ icon: 'error', title: 'Gagal', text: err.message, buttonsStyling: false, customClass: swalClass });
+            } finally {
+              btn.disabled = false;
+              btn.textContent = 'Simpan Switcher & Routing';
+            }
           });
         })();
       @endif

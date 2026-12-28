@@ -309,6 +309,64 @@ class TebarAgentTest extends TestCase
         $this->assertSame('Respon dari Gemini Flash!', $reply['reply']);
         $this->assertSame('gemini-2.5-flash', $reply['model']);
 
+        // Test /aremastyle-style per-role switcher & ordered failover routing
+        $this->postJson('/settings/ai/routes', [
+            'enabled' => ['agent' => true, 'text' => true, 'image' => false],
+            'routes' => [
+                'agent' => [['provider_id' => $p2Id, 'model' => 'gemini-2.5-flash']],
+                'text' => [['provider_id' => $p3Id, 'model' => 'claude-3-5-haiku-latest'], ['provider_id' => $p2Id, 'model' => '']],
+                'image' => [],
+            ],
+        ])->assertOk()->assertJsonPath('ok', true);
+
+        $agentReply = app(BulkAiService::class)->generateChatReply('Sys', 'Hi', null, $user->id, [], ['role' => 'agent']);
+        $this->assertSame('Respon dari Gemini Flash!', $agentReply['reply']);
+
+        $textReply = app(BulkAiService::class)->generateChatReply('Sys', 'Hi', null, $user->id, [], ['role' => 'text']);
+        $this->assertSame('Respon dari Anthropic Claude!', $textReply['reply']);
+
+        // Turning agent role switch OFF blocks agent execution cleanly
+        $this->postJson('/settings/ai/routes', [
+            'enabled' => ['agent' => false, 'text' => true, 'image' => true],
+            'routes' => [
+                'agent' => [['provider_id' => $p2Id, 'model' => '']],
+                'text' => [['provider_id' => $p3Id, 'model' => '']],
+                'image' => [],
+            ],
+        ])->assertOk();
+
+        $this->expectException(\RuntimeException::class);
+        app(BulkAiService::class)->generateChatReply('Sys', 'Hi', null, $user->id, [], ['role' => 'agent']);
+    }
+
+    public function test_multi_ai_providers_lifecycle_edit_default_toggle_and_delete(): void
+    {
+        $user = $this->makeUser();
+        $this->actingAs($user);
+
+        $p1Id = $this->postJson('/settings/ai/providers', [
+            'name' => 'OpenRouter Utama',
+            'driver' => 'openai',
+            'base_url' => 'https://openrouter.example.test/api/v1',
+            'api_key' => 'sk-1',
+            'text_model' => 'gpt-4o-mini',
+            'is_default' => true,
+        ])->assertStatus(201)->json('provider.id');
+
+        $p2Id = $this->postJson('/settings/ai/providers', [
+            'name' => 'Gemini Second',
+            'driver' => 'gemini',
+            'api_key' => 'gem-2',
+            'text_model' => 'gemini-2.5-flash',
+        ])->assertStatus(201)->json('provider.id');
+
+        $p3Id = $this->postJson('/settings/ai/providers', [
+            'name' => 'Claude Third',
+            'driver' => 'anthropic',
+            'api_key' => 'ant-3',
+            'text_model' => 'claude-3-5-haiku-latest',
+        ])->assertStatus(201)->json('provider.id');
+
         // Update specs, set default, toggle & delete cleanly
         $this->patchJson("/settings/ai/providers/{$p3Id}", [
             'name' => 'Claude Sonnet Updated',

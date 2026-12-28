@@ -69,6 +69,8 @@ class SettingsController extends Controller
             'settingsSection' => $section,
             'aiProviders' => $aiProviders,
             'aiPresets' => AiProvider::presets(),
+            'aiRoleRoutes' => $this->bulkAiService->getRoleRoutes(),
+            'aiRoleStatuses' => $this->bulkAiService->getRoleStatuses(),
             'tebarSettings' => [
                 'base_url' => $this->apiClient->baseUrl(),
                 'profile_id' => $tebarCreds['profile_id'],
@@ -349,6 +351,69 @@ class SettingsController extends Controller
         Cache::flush();
 
         return response()->json(['ok' => true]);
+    }
+
+    /**
+     * Save per-role AI provider switcher status & ordered failover routing (like /aremastyle).
+     */
+    public function saveAiRoleRoutes(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'enabled' => ['required', 'array'],
+            'enabled.agent' => ['required', 'boolean'],
+            'enabled.text' => ['required', 'boolean'],
+            'enabled.image' => ['required', 'boolean'],
+            'routes' => ['required', 'array'],
+            'routes.agent' => ['nullable', 'array'],
+            'routes.text' => ['nullable', 'array'],
+            'routes.image' => ['nullable', 'array'],
+        ]);
+
+        $uid = auth()->check() ? (int) auth()->id() : null;
+        $validIds = AiProvider::tableReady()
+            ? AiProvider::query()->forOwner($uid)->pluck('id')->map(fn ($v) => (int) $v)->all()
+            : [];
+        $validSet = array_flip($validIds);
+
+        $cleanRoutes = [];
+        foreach (['agent', 'text', 'image'] as $role) {
+            $cleanRoutes[$role] = [];
+            $seen = [];
+            foreach ((array) ($validated['routes'][$role] ?? []) as $item) {
+                if (! is_array($item)) {
+                    continue;
+                }
+                $pid = isset($item['provider_id']) ? (int) $item['provider_id'] : 0;
+                if ($pid <= 0 || isset($seen[$pid]) || ! isset($validSet[$pid])) {
+                    continue;
+                }
+                $seen[$pid] = true;
+                $cleanRoutes[$role][] = [
+                    'provider_id' => $pid,
+                    'model' => trim((string) ($item['model'] ?? '')),
+                ];
+            }
+        }
+
+        $cleanEnabled = [
+            'agent' => (bool) $validated['enabled']['agent'],
+            'text' => (bool) $validated['enabled']['text'],
+            'image' => (bool) $validated['enabled']['image'],
+        ];
+
+        Setting::setMany([
+            'ai.role_enabled' => json_encode($cleanEnabled) ?: '{}',
+            'ai.role_routes' => json_encode($cleanRoutes) ?: '{}',
+        ], $uid);
+
+        Cache::flush();
+
+        return response()->json([
+            'ok' => true,
+            'enabled' => $this->bulkAiService->getRoleStatuses($uid),
+            'routes' => $this->bulkAiService->getRoleRoutes($uid),
+            'message' => 'Routing & Switcher AI berhasil disimpan.',
+        ]);
     }
 
     /**

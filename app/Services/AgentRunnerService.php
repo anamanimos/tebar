@@ -105,7 +105,8 @@ class AgentRunnerService
                 $text,
                 $agent->model,
                 $agent->user_id ? (int) $agent->user_id : null,
-                $effectiveHistory
+                $effectiveHistory,
+                ['role' => 'agent']
             );
             $reply = trim((string) $res['reply']);
             $modelUsed = $res['model'];

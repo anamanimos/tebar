@@ -221,7 +221,78 @@ class BulkAiService
     }
 
     /**
-     * Resolve ordered active AI provider specs for text or image execution.
+     * Resolve enabled statuses for the 3 AI switcher roles (agent, text, image).
+     *
+     * @return array{agent: bool, text: bool, image: bool}
+     */
+    public function getRoleStatuses(?int $userId = null): array
+    {
+        $uid = $userId ?? (auth()->check() ? (int) auth()->id() : null);
+        $stored = Setting::getMany(['ai.role_enabled'], $uid);
+        $raw = trim((string) ($stored['ai.role_enabled'] ?? ''));
+        $decoded = $raw !== '' ? json_decode($raw, true) : null;
+
+        return [
+            'agent' => is_array($decoded) && array_key_exists('agent', $decoded) ? (bool) $decoded['agent'] : true,
+            'text' => is_array($decoded) && array_key_exists('text', $decoded) ? (bool) $decoded['text'] : true,
+            'image' => is_array($decoded) && array_key_exists('image', $decoded) ? (bool) $decoded['image'] : true,
+        ];
+    }
+
+    /**
+     * Resolve ordered failover routes per AI role for the Settings UI switcher & execution.
+     *
+     * @return array{agent: array<int, array{provider_id: int, model: string}>, text: array<int, array{provider_id: int, model: string}>, image: array<int, array{provider_id: int, model: string}>}
+     */
+    public function getRoleRoutes(?int $userId = null): array
+    {
+        $uid = $userId ?? (auth()->check() ? (int) auth()->id() : null);
+        $providers = $this->listProviders($uid);
+        $stored = Setting::getMany(['ai.role_routes'], $uid);
+        $raw = trim((string) ($stored['ai.role_routes'] ?? ''));
+        $decoded = $raw !== '' ? json_decode($raw, true) : null;
+
+        $activeById = $providers->keyBy('id');
+        $out = ['agent' => [], 'text' => [], 'image' => []];
+
+        foreach (['agent', 'text', 'image'] as $role) {
+            $savedList = is_array($decoded) && isset($decoded[$role]) && is_array($decoded[$role]) ? $decoded[$role] : [];
+            $seen = [];
+            foreach ($savedList as $item) {
+                $pid = isset($item['provider_id']) ? (int) $item['provider_id'] : 0;
+                if ($pid <= 0 || isset($seen[$pid]) || ! $activeById->has($pid)) {
+                    continue;
+                }
+                $seen[$pid] = true;
+                $out[$role][] = [
+                    'provider_id' => $pid,
+                    'model' => trim((string) ($item['model'] ?? '')),
+                ];
+            }
+
+            if ($out[$role] === [] && $providers->isNotEmpty()) {
+                $capable = $providers->filter(function (AiProvider $p) use ($role): bool {
+                    if (! $p->is_active) {
+                        return false;
+                    }
+
+                    return $role === 'image' ? (bool) $p->supports_image : (bool) $p->supports_text;
+                });
+
+                foreach ($capable as $p) {
+                    $out[$role][] = [
+                        'provider_id' => (int) $p->id,
+                        'model' => $role === 'image' ? (string) ($p->image_model ?? '') : (string) ($p->text_model ?? ''),
+                    ];
+                }
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * Resolve ordered active AI provider specs for text, agent, or image execution.
      *
      * @param  array<string, mixed>  $override
      * @return array<int, array<string, mixed>>
@@ -230,12 +301,28 @@ class BulkAiService
     {
         $uid = $userId ?? (isset($override['user_id']) && is_numeric($override['user_id']) ? (int) $override['user_id'] : (auth()->check() ? (int) auth()->id() : null));
         $hasExplicitOverride = ! empty($override['openai_api_key']) || ! empty($override['cloudflare_api_token']) || ! empty($override['provider']);
+        $role = strtolower(trim((string) ($override['role'] ?? ($capability === 'image' ? 'image' : 'text'))));
+        if (! in_array($role, ['agent', 'text', 'image'], true)) {
+            $role = $capability === 'image' ? 'image' : 'text';
+        }
+
+        if (! $hasExplicitOverride && empty($override['provider_id'])) {
+            $statuses = $this->getRoleStatuses($uid);
+            if (! ($statuses[$role] ?? true)) {
+                $roleLabel = match ($role) {
+                    'agent' => 'AI Agent & Chat CS',
+                    'image' => 'AI Generate Gambar',
+                    default => 'AI Copywriting & DM',
+                };
+                throw new RuntimeException("Fungsi {$roleLabel} sedang dimatikan pada Switcher Pengaturan AI.");
+            }
+        }
 
         $chain = [];
         if (! $hasExplicitOverride && AiProvider::tableReady()) {
             $this->seedLegacySettingsIfNeeded($uid);
 
-            $rows = AiProvider::query()
+            $activeRows = AiProvider::query()
                 ->forOwner($uid)
                 ->where('is_active', true)
                 ->when($capability === 'image', fn ($q) => $q->where('supports_image', true), fn ($q) => $q->where('supports_text', true))
@@ -244,8 +331,40 @@ class BulkAiService
                 ->orderBy('id')
                 ->get();
 
-            foreach ($rows as $p) {
-                $chain[] = $this->providerModelToSpec($p);
+            $activeMap = $activeRows->keyBy('id');
+
+            if (! empty($override['provider_id']) && $activeMap->has((int) $override['provider_id'])) {
+                $chain[] = $this->providerModelToSpec($activeMap->get((int) $override['provider_id']));
+            } else {
+                $storedRaw = Setting::getMany(['ai.role_routes'], $uid)['ai.role_routes'] ?? '';
+                $decodedRoutes = trim((string) $storedRaw) !== '' ? json_decode((string) $storedRaw, true) : null;
+                $customRoleRoutes = is_array($decodedRoutes) && isset($decodedRoutes[$role]) && is_array($decodedRoutes[$role]) ? $decodedRoutes[$role] : [];
+
+                $usedIds = [];
+                foreach ($customRoleRoutes as $rItem) {
+                    $pid = isset($rItem['provider_id']) ? (int) $rItem['provider_id'] : 0;
+                    if ($pid <= 0 || isset($usedIds[$pid]) || ! $activeMap->has($pid)) {
+                        continue;
+                    }
+                    $spec = $this->providerModelToSpec($activeMap->get($pid));
+                    $routeModel = trim((string) ($rItem['model'] ?? ''));
+                    if ($routeModel !== '') {
+                        if ($capability === 'image') {
+                            $spec['image_model'] = $routeModel;
+                        } else {
+                            $spec['text_model'] = $routeModel;
+                        }
+                    }
+                    $chain[] = $spec;
+                    $usedIds[$pid] = true;
+                }
+
+                // Append remaining active capable providers or use default priority order
+                if ($chain === []) {
+                    foreach ($activeRows as $p) {
+                        $chain[] = $this->providerModelToSpec($p);
+                    }
+                }
             }
         }
 
@@ -895,6 +1014,7 @@ class BulkAiService
      * Generate a plain chat reply using configured AI provider chain (with automatic failover across active providers).
      *
      * @param  array<int, array{role: string, content: string}>  $history
+     * @param  array<string, mixed>  $override
      * @return array{reply: string, model: string, provider?: string}
      */
     public function generateChatReply(
@@ -902,9 +1022,10 @@ class BulkAiService
         string $userPrompt,
         ?string $modelOverride = null,
         ?int $userId = null,
-        array $history = []
+        array $history = [],
+        array $override = []
     ): array {
-        $res = $this->executeTextWithFallback($systemPrompt, $userPrompt, $modelOverride, $userId, $history);
+        $res = $this->executeTextWithFallback($systemPrompt, $userPrompt, $modelOverride, $userId, $history, $override);
 
         return [
             'reply' => trim($res['text']),
