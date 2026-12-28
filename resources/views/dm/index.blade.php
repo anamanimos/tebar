@@ -108,7 +108,7 @@
               <td><span class="font-mono" style="font-size:12.5px;">{{ $c['sender_label'] }}</span></td>
               <td style="font-size:12px;">
                 <div>{{ $c['hourly_limit'] }}/jam &middot; {{ $c['daily_limit'] }}/hari</div>
-                <div style="color:var(--muted-text);">Jeda {{ $c['delay_min_seconds'] }}&ndash;{{ $c['delay_max_seconds'] }} dtk</div>
+                <div style="color:var(--muted-text);">Jeda {{ $c['delay_min_seconds'] }}&ndash;{{ $c['delay_max_seconds'] }} dtk @if(!empty($c['follow_before_dm'])) &middot; Follow dulu @endif</div>
               </td>
               <td style="min-width:175px;">
                 <div style="display:flex;justify-content:space-between;font-size:11.5px;margin-bottom:4px;">

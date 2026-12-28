@@ -29,6 +29,8 @@ class IgDmTarget extends Model
         'error_message',
         'scheduled_at',
         'sent_at',
+        'follow_status',
+        'followed_at',
     ];
 
     protected $casts = [
@@ -39,6 +41,7 @@ class IgDmTarget extends Model
         'variant_index' => 'integer',
         'scheduled_at' => 'datetime',
         'sent_at' => 'datetime',
+        'followed_at' => 'datetime',
     ];
 
     public static function tableReady(): bool

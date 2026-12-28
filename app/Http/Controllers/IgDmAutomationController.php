@@ -516,7 +516,10 @@ class IgDmAutomationController extends Controller
             'active_hours_start' => ['nullable', 'string', 'regex:/^\d{2}:\d{2}$/'],
             'active_hours_end' => ['nullable', 'string', 'regex:/^\d{2}:\d{2}$/'],
             'skip_already_dmed' => ['nullable', 'boolean'],
+            'follow_before_dm' => ['nullable', 'boolean'],
+            'follow_delay_seconds' => ['nullable', 'integer', 'min:0', 'max:30'],
             'start_immediately' => ['nullable', 'boolean'],
+            'start_now' => ['nullable', 'boolean'],
             'targets' => ['required_without:target_group_id', 'nullable', 'array', 'min:1'],
             'targets.*.ig_user_id' => ['required', 'string', 'max:64'],
             'targets.*.username' => ['required', 'string', 'max:120'],
@@ -621,7 +624,9 @@ class IgDmAutomationController extends Controller
 
         $minDelay = (int) $validated['delay_min_seconds'];
         $maxDelay = max($minDelay, (int) $validated['delay_max_seconds']);
-        $startNow = (bool) ($validated['start_immediately'] ?? true);
+        $startNow = (bool) ($validated['start_immediately'] ?? ($validated['start_now'] ?? true));
+        $followBeforeDm = (bool) ($validated['follow_before_dm'] ?? false);
+        $followDelaySec = max(0, min(30, (int) ($validated['follow_delay_seconds'] ?? 5)));
 
         $campaign = IgDmCampaign::query()->create([
             'workspace_id' => $workspaceId,
@@ -642,6 +647,8 @@ class IgDmAutomationController extends Controller
             'active_hours_start' => $validated['active_hours_start'] ?? null,
             'active_hours_end' => $validated['active_hours_end'] ?? null,
             'skip_already_dmed' => (bool) ($validated['skip_already_dmed'] ?? true),
+            'follow_before_dm' => $followBeforeDm,
+            'follow_delay_seconds' => $followDelaySec,
             'status' => $startNow ? 'running' : 'draft',
             'next_run_at' => $startNow ? now() : null,
             'started_at' => $startNow ? now() : null,

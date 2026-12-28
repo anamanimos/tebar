@@ -232,10 +232,24 @@
           </div>
         </div>
 
-        <label style="display:inline-flex;align-items:center;gap:8px;font-size:12.5px;color:var(--body);cursor:pointer;">
-          <input type="checkbox" id="dm-camp-skip-dmed" checked style="width:16px;height:16px;accent-color:var(--primary);" />
-          <span>Otomatis lewati akun yang sudah pernah di-DM sebelumnya di workspace ini</span>
-        </label>
+        <div style="display:flex;flex-direction:column;gap:10px;">
+          <label style="display:inline-flex;align-items:center;gap:8px;font-size:12.5px;color:var(--body);cursor:pointer;">
+            <input type="checkbox" id="dm-camp-skip-dmed" checked style="width:16px;height:16px;accent-color:var(--primary);" />
+            <span>Otomatis lewati akun yang sudah pernah di-DM sebelumnya di workspace ini</span>
+          </label>
+
+          <div style="padding:11px 13px;border-radius:10px;border:1px solid var(--border);background:var(--surface-subtle);display:flex;flex-direction:column;gap:8px;">
+            <label style="display:inline-flex;align-items:center;gap:8px;font-size:12.5px;font-weight:600;color:var(--heading);cursor:pointer;">
+              <input type="checkbox" id="dm-camp-follow-before" style="width:16px;height:16px;accent-color:var(--primary);" />
+              <span>Follow akun target terlebih dahulu sebelum mengirim DM (Opsional)</span>
+            </label>
+            <div id="dm-camp-follow-delay-wrap" style="display:none;align-items:center;gap:10px;flex-wrap:wrap;padding-left:24px;">
+              <label for="dm-camp-follow-delay" style="font-size:12px;color:var(--body);">Jeda antara Follow &amp; DM:</label>
+              <input type="number" id="dm-camp-follow-delay" class="field-control" value="5" min="0" max="30" style="width:82px;height:32px;font-size:12.5px;" />
+              <span style="font-size:11.5px;color:var(--muted-text);">detik (disarankan 3&ndash;10 detik agar natural; masuk batas aksi aman Instagram).</span>
+            </div>
+          </div>
+        </div>
       </section>
     </div>
 
@@ -266,6 +280,10 @@
         <div class="dm-summary-row">
           <span style="color:var(--muted-text);">Jeda Acak &amp; Jam WIB</span>
           <strong id="sum-delay" style="color:var(--heading);">90&ndash;240 dtk &middot; 08:00&ndash;21:00</strong>
+        </div>
+        <div class="dm-summary-row">
+          <span style="color:var(--muted-text);">Follow Sebelum DM</span>
+          <strong id="sum-follow-mode" style="color:var(--heading);">Tidak (Langsung DM)</strong>
         </div>
       </div>
 
@@ -372,6 +390,14 @@
         const en = document.getElementById('dm-camp-end-time')?.value || '21:00';
         document.getElementById('sum-rate').textContent = `${hourly}/jam · ${daily}/hari`;
         document.getElementById('sum-delay').textContent = `${dmin}–${dmax} dtk · ${st}–${en}`;
+
+        const followOn = Boolean(document.getElementById('dm-camp-follow-before')?.checked);
+        const followDelayVal = Number(document.getElementById('dm-camp-follow-delay')?.value ?? 5);
+        const followEl = document.getElementById('sum-follow-mode');
+        if (followEl) {
+          followEl.textContent = followOn ? `Ya (Follow → jeda ${followDelayVal} dtk → DM)` : 'Tidak (Langsung DM)';
+          followEl.style.color = followOn ? 'var(--primary)' : 'var(--heading)';
+        }
 
         let firstText = '';
         if (tplSel?.value) {
@@ -525,6 +551,13 @@
         }
       });
 
+      document.getElementById('dm-camp-follow-before')?.addEventListener('change', (e) => {
+        const wrap = document.getElementById('dm-camp-follow-delay-wrap');
+        if (wrap) wrap.style.display = e.target.checked ? 'flex' : 'none';
+        refreshSummary();
+      });
+      document.getElementById('dm-camp-follow-delay')?.addEventListener('input', refreshSummary);
+
       ['dm-camp-group', 'dm-camp-sender', 'dm-camp-hourly', 'dm-camp-daily', 'dm-camp-delay-min', 'dm-camp-delay-max', 'dm-camp-start-time', 'dm-camp-end-time'].forEach((id) => {
         document.getElementById(id)?.addEventListener('change', refreshSummary);
         document.getElementById(id)?.addEventListener('input', refreshSummary);
@@ -562,6 +595,8 @@
           active_hours_start: document.getElementById('dm-camp-start-time')?.value || '08:00',
           active_hours_end: document.getElementById('dm-camp-end-time')?.value || '21:00',
           skip_already_dmed: Boolean(document.getElementById('dm-camp-skip-dmed')?.checked),
+          follow_before_dm: Boolean(document.getElementById('dm-camp-follow-before')?.checked),
+          follow_delay_seconds: Number(document.getElementById('dm-camp-follow-delay')?.value ?? 5),
           start_now: startNow,
         };
 

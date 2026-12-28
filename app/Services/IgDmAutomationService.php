@@ -472,8 +472,67 @@ class IgDmAutomationService
             ];
         }
 
-        // Render round-robin variant text & send DM via Aiograpi
+        // Render round-robin variant text first
         $rendered = $this->renderNextMessage($campaign, $target);
+
+        // Optional: Follow target account via Aiograpi before sending DM
+        if ($campaign->follow_before_dm && $target->followed_at === null) {
+            $followRes = $this->aiograpi->callMethod(
+                'user_follow',
+                $sender->session_name,
+                [],
+                ['user_id' => (string) $target->ig_user_id],
+                true
+            );
+
+            if ($followRes['ok'] ?? false) {
+                $target->update([
+                    'follow_status' => 'followed',
+                    'followed_at' => now(),
+                ]);
+
+                $followDelay = max(0, min(30, (int) ($campaign->follow_delay_seconds ?? 0)));
+                if ($followDelay > 0 && ! app()->runningUnitTests()) {
+                    sleep($followDelay);
+                }
+            } else {
+                $followErr = (string) ($followRes['message'] ?? 'Gagal follow target sebelum DM.');
+                $target->update(['follow_status' => 'failed']);
+
+                if ($this->isFatalCircuitBreakerError($followErr)) {
+                    $target->update([
+                        'status' => 'failed',
+                        'sender_connection_id' => $sender->id,
+                        'rendered_message' => $rendered['text'],
+                        'variant_index' => $rendered['index'],
+                        'error_message' => $followErr,
+                    ]);
+                    $campaign->update([
+                        'status' => 'error_paused',
+                        'pause_reason' => 'Auto-pause demi keamanan akun (saat follow): '.$followErr,
+                        'next_run_at' => null,
+                    ]);
+
+                    if (stripos($followErr, 'LoginRequired') !== false || stripos($followErr, 'ChallengeRequired') !== false) {
+                        $sender->update([
+                            'status' => 'expired',
+                            'last_error' => $followErr,
+                        ]);
+                    }
+
+                    return [
+                        'status' => 'error_paused',
+                        'message' => $followErr,
+                        'sent' => 0,
+                        'skipped' => $result['skipped'],
+                        'failed' => 1,
+                        'paused' => true,
+                    ];
+                }
+            }
+        }
+
+        // Send DM via Aiograpi
         $sendRes = $this->aiograpi->callMethod(
             'direct_send',
             $sender->session_name,
@@ -660,6 +719,8 @@ class IgDmAutomationService
                     'delay_max_seconds' => $c->delay_max_seconds,
                     'active_hours_start' => $c->active_hours_start,
                     'active_hours_end' => $c->active_hours_end,
+                    'follow_before_dm' => (bool) ($c->follow_before_dm ?? false),
+                    'follow_delay_seconds' => (int) ($c->follow_delay_seconds ?? 5),
                     'sender_connection_id' => $c->sender_connection_id,
                     'sender_label' => $c->senderConnection
                         ? '@'.($c->senderConnection->username ?: $c->senderConnection->session_name)
@@ -721,6 +782,8 @@ class IgDmAutomationService
                     ? '@'.($t->senderConnection->username ?: $t->senderConnection->session_name)
                     : '-',
                 'status' => $t->status,
+                'follow_status' => $t->follow_status,
+                'followed_at_wib' => $t->followed_at ? $t->followed_at->setTimezone('Asia/Jakarta')->format('d M Y H:i:s').' WIB' : null,
                 'rendered_message' => $t->rendered_message,
                 'error_message' => $t->error_message,
                 'sent_at_wib' => $t->sent_at ? $t->sent_at->setTimezone('Asia/Jakarta')->format('d M Y H:i').' WIB' : null,
@@ -863,6 +926,8 @@ class IgDmAutomationService
                 'full_name' => $t->full_name,
                 'avatar_url' => $t->avatar_url,
                 'status' => $t->status,
+                'follow_status' => $t->follow_status,
+                'followed_at_wib' => $t->followed_at ? $t->followed_at->setTimezone('Asia/Jakarta')->format('d M Y H:i:s').' WIB' : null,
                 'rendered_message' => $t->rendered_message,
                 'error_message' => $t->error_message,
                 'sender_label' => $t->senderConnection
@@ -890,6 +955,8 @@ class IgDmAutomationService
                 'active_hours_start' => $campaign->active_hours_start,
                 'active_hours_end' => $campaign->active_hours_end,
                 'skip_already_dmed' => $campaign->skip_already_dmed,
+                'follow_before_dm' => (bool) ($campaign->follow_before_dm ?? false),
+                'follow_delay_seconds' => (int) ($campaign->follow_delay_seconds ?? 5),
                 'sender_label' => $sender ? '@'.($sender->username ?: $sender->session_name) : '-',
                 'sender_display_name' => $sender?->display_name ?? '-',
                 'template_name' => $campaign->template?->name ?: 'Custom Variant ('.count((array) ($campaign->message_variants ?? [])).')',

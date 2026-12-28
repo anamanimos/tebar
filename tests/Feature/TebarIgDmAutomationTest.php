@@ -446,4 +446,73 @@ class TebarIgDmAutomationTest extends TestCase
             ->assertJsonCount(3, 'variants')
             ->assertJsonPath('variants.0', 'Halo Kak {{nama}}, kami vendor seragam sekolah.');
     }
+
+    public function test_optional_follow_before_dm_follows_target_then_sends_dm(): void
+    {
+        $user = User::factory()->admin()->create();
+        $this->actingAs($user);
+
+        $ws = Workspace::query()->create(['id' => 'ws-dm-follow', 'name' => 'Follow WS', 'is_default' => true]);
+        $this->session(['tebar_profile_id' => $ws->id]);
+
+        config([
+            'services.aiograpi.base_url' => 'https://aiograpi.nams.my.id',
+            'services.aiograpi.api_key' => 'aio_follow_key',
+        ]);
+
+        $sender = InstagramConnection::query()->create([
+            'user_id' => $user->id,
+            'workspace_id' => $ws->id,
+            'session_name' => 'ig_follow_sender',
+            'ig_user_id' => '9001',
+            'username' => 'follow_sender',
+            'display_name' => 'Follow Sender',
+            'status' => 'active',
+        ]);
+
+        $this->get('/dm-automation/campaigns/create')
+            ->assertOk()
+            ->assertSee('id="dm-camp-follow-before"', false)
+            ->assertSee('id="dm-camp-follow-delay"', false);
+
+        Http::fake([
+            'https://aiograpi.nams.my.id/api/call/user_follow' => Http::response(['ok' => true, 'result' => true], 200),
+            'https://aiograpi.nams.my.id/api/call/direct_send' => Http::response(['ok' => true, 'result' => ['id' => 'dm_follow_1']], 200),
+        ]);
+
+        $campRes = $this->postJson('/api/dm-automation/campaigns', [
+            'name' => 'Campaign With Optional Follow',
+            'sender_connection_id' => $sender->id,
+            'hourly_limit' => 5,
+            'daily_limit' => 20,
+            'delay_min_seconds' => 60,
+            'delay_max_seconds' => 120,
+            'follow_before_dm' => true,
+            'follow_delay_seconds' => 0,
+            'message_variants' => ['Halo @{{username}}, salam kenal!'],
+            'start_now' => false,
+            'targets' => [
+                ['ig_user_id' => '9501', 'username' => 'prospek_follow', 'full_name' => 'Prospek Follow', 'is_selected' => true],
+            ],
+        ])->assertStatus(201);
+
+        $campaignId = $campRes->json('campaign_id');
+
+        $this->postJson("/api/dm-automation/campaigns/{$campaignId}/status", ['action' => 'run_now'])
+            ->assertOk()
+            ->assertJsonPath('ok', true);
+
+        $target = IgDmTarget::query()->where('campaign_id', $campaignId)->firstOrFail();
+        $this->assertSame('sent', $target->status);
+        $this->assertSame('followed', $target->follow_status);
+        $this->assertNotNull($target->followed_at);
+
+        Http::assertSent(fn ($req) => str_contains($req->url(), '/api/call/user_follow') && data_get($req->data(), 'kwargs.user_id') === '9501');
+        Http::assertSent(fn ($req) => str_contains($req->url(), '/api/call/direct_send'));
+
+        $this->getJson("/api/dm-automation/campaigns/{$campaignId}")
+            ->assertOk()
+            ->assertJsonPath('campaign.follow_before_dm', true)
+            ->assertJsonPath('targets.0.follow_status', 'followed');
+    }
 }
