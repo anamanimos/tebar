@@ -13,6 +13,9 @@ use App\Services\TebarAccountService;
 use App\Services\WorkspaceContextResolver;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response as HttpResponse;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Response;
 use Illuminate\View\View;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -706,6 +709,77 @@ class IgDmAutomationController extends Controller
             fclose($out);
         }, 'hasil-dm-instagram.csv', [
             'Content-Type' => 'text/csv; charset=UTF-8',
+        ]);
+    }
+
+    /**
+     * Same-origin image proxy for Instagram CDN profile pictures (bypasses CORP: same-origin & hotlink blocking).
+     */
+    public function proxyAvatar(Request $request): HttpResponse
+    {
+        $rawUrl = trim((string) $request->query('u', ''));
+        $label = trim((string) $request->query('n', 'I'));
+        $initial = mb_strtoupper(mb_substr(ltrim($label, '@') !== '' ? ltrim($label, '@') : 'I', 0, 1));
+
+        $parts = $rawUrl !== '' ? @parse_url($rawUrl) : false;
+        $scheme = is_array($parts) ? strtolower((string) ($parts['scheme'] ?? '')) : '';
+        $host = is_array($parts) ? strtolower((string) ($parts['host'] ?? '')) : '';
+
+        $allowedHost = $scheme === 'https'
+            && $host !== ''
+            && empty($parts['user'])
+            && empty($parts['pass'])
+            && preg_match('/(^|\.)(cdninstagram\.com|fbcdn\.net|instagram\.com)$/i', $host) === 1;
+
+        if ($allowedHost) {
+            $cacheKey = 'ig_dm_avatar_v1:'.sha1($rawUrl);
+            $cached = Cache::get($cacheKey);
+
+            if (is_array($cached) && ! empty($cached['body']) && ! empty($cached['mime'])) {
+                return response($cached['body'], 200, [
+                    'Content-Type' => (string) $cached['mime'],
+                    'Cache-Control' => 'public, max-age=21600',
+                    'Cross-Origin-Resource-Policy' => 'same-origin',
+                ]);
+            }
+
+            try {
+                $resp = Http::withoutRedirecting()
+                    ->timeout(6)
+                    ->withHeaders([
+                        'User-Agent' => 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+                        'Accept' => 'image/avif,image/webp,image/apng,image/*,*/*;q=0.8',
+                    ])
+                    ->get($rawUrl);
+
+                $mime = strtolower(trim(explode(';', (string) $resp->header('Content-Type'))[0]));
+                $body = $resp->body();
+
+                if ($resp->successful() && str_starts_with($mime, 'image/') && $body !== '' && strlen($body) <= 5 * 1024 * 1024) {
+                    Cache::put($cacheKey, ['mime' => $mime, 'body' => $body], now()->addHours(6));
+
+                    return response($body, 200, [
+                        'Content-Type' => $mime,
+                        'Cache-Control' => 'public, max-age=21600',
+                        'Cross-Origin-Resource-Policy' => 'same-origin',
+                    ]);
+                }
+            } catch (Throwable) {
+                // Fall back to clean SVG initial avatar
+            }
+        }
+
+        $safeInitial = htmlspecialchars($initial, ENT_QUOTES, 'UTF-8');
+        $svg = '<svg xmlns="http://www.w3.org/2000/svg" width="72" height="72" viewBox="0 0 72 72">'
+            .'<rect width="72" height="72" rx="36" fill="#e7f0ff"/>'
+            .'<text x="50%" y="52%" dominant-baseline="middle" text-anchor="middle" fill="#1d4ed8" font-family="system-ui,-apple-system,sans-serif" font-size="28" font-weight="700">'
+            .$safeInitial
+            .'</text></svg>';
+
+        return response($svg, 200, [
+            'Content-Type' => 'image/svg+xml; charset=UTF-8',
+            'Cache-Control' => 'public, max-age=1800',
+            'Cross-Origin-Resource-Policy' => 'same-origin',
         ]);
     }
 

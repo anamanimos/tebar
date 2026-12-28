@@ -119,6 +119,7 @@
     const csrf = document.querySelector('meta[name="csrf-token"]')?.content || '';
     const searchUrl = @json(route('api.dm.search'));
     const storeGroupUrl = @json(route('api.dm.groups.store'));
+    const avatarProxyBase = @json(route('api.dm.avatar'));
     const swalClass = { popup: 'tebar-swal-popup', title: 'tebar-swal-title', htmlContainer: 'tebar-swal-html', actions: 'tebar-swal-actions', confirmButton: 'btn-primary', cancelButton: 'btn-secondary' };
 
     const modal = document.getElementById('dm-research-modal');
@@ -134,6 +135,10 @@
 
     function esc(s) {
       return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+
+    function avatarProxyUrl(rawUrl, username) {
+      return `${avatarProxyBase}?u=${encodeURIComponent(rawUrl || '')}&n=${encodeURIComponent(username || 'I')}`;
     }
 
     function emptyBox(title, subtitle) {
@@ -212,12 +217,15 @@
         if (c.already_sent_before) badges.push(`<span class="badge-type">Sudah di-DM (${esc(c.last_sent_at_label || '')})</span>`);
         if (c.is_opted_out) badges.push('<span class="badge-type" style="color:#b91c1c;background:#fef2f2;border-color:#fecaca;">Diabaikan</span>');
 
+        const initialLetter = esc((c.username || 'I').charAt(0).toUpperCase());
+        const avatarHtml = c.avatar_url
+          ? `<img src="${esc(avatarProxyUrl(c.avatar_url, c.username))}" alt="" loading="lazy" style="width:36px;height:36px;border-radius:50%;object-fit:cover;flex-shrink:0;background:var(--surface-blue-tint);" onerror="this.style.display='none';if(this.nextElementSibling)this.nextElementSibling.style.display='flex';" /><div class="ws-row-initial" style="width:36px;height:36px;font-size:13px;flex-shrink:0;display:none;">${initialLetter}</div>`
+          : `<div class="ws-row-initial" style="width:36px;height:36px;font-size:13px;flex-shrink:0;">${initialLetter}</div>`;
+
         return `
           <label class="dm-candidate-row ${c.is_selected ? 'is-selected' : ''}">
             <input type="checkbox" class="tgt-cb" data-idx="${idx}" ${c.is_selected ? 'checked' : ''} style="width:16px;height:16px;accent-color:var(--primary);flex-shrink:0;" />
-            ${c.avatar_url
-              ? `<img src="${esc(c.avatar_url)}" alt="" style="width:36px;height:36px;border-radius:50%;object-fit:cover;flex-shrink:0;" />`
-              : `<div class="ws-row-initial" style="width:36px;height:36px;font-size:13px;flex-shrink:0;">${esc((c.username || 'I').charAt(0).toUpperCase())}</div>`}
+            ${avatarHtml}
             <div style="min-width:0;flex:1;">
               <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
                 <strong style="font-size:13px;color:var(--heading);">@${esc(c.username)}</strong>

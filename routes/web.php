@@ -165,6 +165,7 @@ Route::middleware(['auth', 'active.user'])->group(function () {
     Route::get('/dm-automation/results', [IgDmAutomationController::class, 'resultsIndex'])->name('dm.results');
     Route::get('/dm-automation/export', [IgDmAutomationController::class, 'exportCsv'])->name('dm.export');
 
+    Route::get('/api/dm-automation/avatar', [IgDmAutomationController::class, 'proxyAvatar'])->name('api.dm.avatar');
     Route::post('/api/dm-automation/search', [IgDmAutomationController::class, 'search'])->name('api.dm.search');
     Route::post('/api/dm-automation/targets/groups', [IgDmAutomationController::class, 'storeTargetGroup'])->name('api.dm.groups.store');
     Route::patch('/api/dm-automation/targets/groups/{group}/items/{item}', [IgDmAutomationController::class, 'toggleTargetGroupItem'])->name('api.dm.groups.items.toggle');

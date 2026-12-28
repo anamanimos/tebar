@@ -77,7 +77,10 @@
               <td>
                 <div class="akun-cell">
                   @if ($item->avatar_url)
-                    <div class="akun-avatar"><img src="{{ $item->avatar_url }}" alt="" /></div>
+                    <div class="akun-avatar">
+                      <img src="{{ route('api.dm.avatar', ['u' => $item->avatar_url, 'n' => $item->username]) }}" alt="" loading="lazy" onerror="if(this.parentElement){this.parentElement.style.display='none';if(this.parentElement.nextElementSibling)this.parentElement.nextElementSibling.style.display='flex';}" />
+                    </div>
+                    <div class="ws-row-initial" style="width:34px;height:34px;font-size:12px;display:none;">{{ strtoupper(substr($item->username, 0, 1)) }}</div>
                   @else
                     <div class="ws-row-initial" style="width:34px;height:34px;font-size:12px;">{{ strtoupper(substr($item->username, 0, 1)) }}</div>
                   @endif

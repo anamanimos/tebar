@@ -362,4 +362,30 @@ class TebarIgDmAutomationTest extends TestCase
         $this->assertNull(IgDmTargetGroup::query()->find($group->id));
         $this->assertNull($campaign->fresh()->target_group_id);
     }
+
+    public function test_avatar_proxy_fetches_instagram_cdn_and_blocks_disallowed_hosts(): void
+    {
+        $user = User::factory()->admin()->create();
+        $this->actingAs($user);
+
+        Http::fake([
+            'https://scontent-sin6-1.cdninstagram.com/*' => Http::response('FAKEJPEGDATA', 200, ['Content-Type' => 'image/jpeg']),
+            'https://evil.example.com/*' => Http::response('SHOULD_NOT_FETCH', 200, ['Content-Type' => 'image/png']),
+        ]);
+
+        // Allowed Instagram CDN URL is proxied cleanly with same-origin policy
+        $ok = $this->get('/api/dm-automation/avatar?u=' . urlencode('https://scontent-sin6-1.cdninstagram.com/v/t51.2885-19/avatar.jpg') . '&n=sman7malang');
+        $ok->assertOk();
+        $this->assertSame('FAKEJPEGDATA', $ok->getContent());
+        $this->assertStringStartsWith('image/jpeg', (string) $ok->headers->get('Content-Type'));
+        $this->assertSame('same-origin', (string) $ok->headers->get('Cross-Origin-Resource-Policy'));
+
+        // Non-Instagram host returns clean SVG initial fallback and never triggers outbound request
+        $fallback = $this->get('/api/dm-automation/avatar?u=' . urlencode('https://evil.example.com/internal') . '&n=sman7malang');
+        $fallback->assertOk();
+        $this->assertStringStartsWith('image/svg+xml', (string) $fallback->headers->get('Content-Type'));
+        $this->assertStringContainsString('>S<', $fallback->getContent());
+
+        Http::assertNotSent(fn ($req) => str_contains($req->url(), 'evil.example.com'));
+    }
 }
