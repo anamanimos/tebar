@@ -121,7 +121,11 @@
 
     const match = filtered.find((g) => String(g.id) === String(preferredGroupId));
     els.selGroup.value = match ? String(match.id) : String(filtered[0].id);
-    chrome.storage.local.set({ groupId: els.selGroup.value });
+    const activeOpt = els.selGroup.selectedOptions?.[0];
+    chrome.storage.local.set({
+      groupId: els.selGroup.value,
+      groupName: activeOpt ? activeOpt.textContent.replace(/\s*\(\d+\s+target\)\s*$/i, "").trim() : ""
+    });
   }
 
   async function refreshContext(override = null) {
@@ -257,7 +261,11 @@
   });
 
   els.selGroup.addEventListener("change", () => {
-    chrome.storage.local.set({ groupId: els.selGroup.value });
+    const activeOpt = els.selGroup.selectedOptions?.[0];
+    chrome.storage.local.set({
+      groupId: els.selGroup.value,
+      groupName: activeOpt ? activeOpt.textContent.replace(/\s*\(\d+\s+target\)\s*$/i, "").trim() : ""
+    });
     updateScanControls();
     updateBulkState();
   });

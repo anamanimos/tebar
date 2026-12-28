@@ -2,7 +2,8 @@ const DEFAULT_SETTINGS = {
   serverUrl: "https://tebar.damaijaya.my.id",
   token: "",
   workspaceId: "",
-  groupId: ""
+  groupId: "",
+  groupName: ""
 };
 
 async function getSettings() {
@@ -11,7 +12,8 @@ async function getSettings() {
     serverUrl: String(stored.serverUrl || DEFAULT_SETTINGS.serverUrl).trim().replace(/\/+$/, ""),
     token: String(stored.token || "").trim(),
     workspaceId: String(stored.workspaceId || "").trim(),
-    groupId: String(stored.groupId || "").trim()
+    groupId: String(stored.groupId || "").trim(),
+    groupName: String(stored.groupName || "").trim()
   };
 }
 
@@ -53,7 +55,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     return true;
   }
 
-  if (msg.type === "TEBAR_QUICK_SAVE_PROFILE") {
+  if (msg.type === "TEBAR_QUICK_SAVE_PROFILE" || msg.type === "TEBAR_QUICK_SAVE_BATCH") {
     (async () => {
       try {
         const cfg = await getSettings();
@@ -65,16 +67,19 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
           sendResponse({ ok: false, code: "no_group", error: "Buka popup Ekstensi TEBAR lalu pilih Grup Target tujuan terlebih dahulu." });
           return;
         }
-        const target = msg.target || {};
-        if (!target.username) {
-          sendResponse({ ok: false, error: "Username Instagram pada halaman ini tidak terbaca." });
+        const targets = msg.type === "TEBAR_QUICK_SAVE_BATCH"
+          ? (Array.isArray(msg.targets) ? msg.targets : [])
+          : (msg.target ? [msg.target] : []);
+        const validTargets = targets.filter((t) => t && t.username);
+        if (validTargets.length === 0) {
+          sendResponse({ ok: false, error: "Username Instagram pada area ini tidak terbaca." });
           return;
         }
         const data = await apiRequest("POST", "/api/ext/dm/targets/add", {
           group_id: Number(cfg.groupId),
           workspace_id: cfg.workspaceId || null,
-          source_label: "chrome_ext_profile",
-          targets: [target]
+          source_label: msg.source_label || (validTargets.length > 1 ? "chrome_ext_list_bulk" : "chrome_ext_profile"),
+          targets: validTargets
         });
         sendResponse({ ok: true, data });
       } catch (err) {
