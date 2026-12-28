@@ -192,14 +192,19 @@ class IgDmAutomationController extends Controller
         $count = (int) $validated['count'];
         $keywordHint = trim((string) ($validated['keyword'] ?? ''));
 
-        $systemPrompt = 'Kamu adalah copywriter outreach Instagram DM berbahasa Indonesia yang natural, ramah, singkat, dan persuasif (tidak kaku/robotik dan tidak terkesan spam). '
-            .'Buat tepat '.$count.' variasi pesan DM Instagram yang berbeda-beda kalimat pembuka, isi, dan penutupnya. '
-            .'Kembalikan HANYA JSON array berisi tepat '.$count.' string (contoh: ["pesan 1", "pesan 2"]), tanpa markdown code block, tanpa penomoran di awal pesan, dan tanpa penjelasan tambahan. '
-            .'Boleh gunakan variabel dinamis {{nama}}, {{username}}, dan {{keyword}} secara natural bila relevan.';
+        $systemPrompt = "Kamu adalah copywriter outreach Instagram DM berbahasa Indonesia.\n"
+            ."Pengguna akan menjelaskan maksud atau tujuan pesan dengan bahasa sehari-hari (termasuk kalimat seperti \"saya ingin membuat prompt untuk menanyakan...\").\n"
+            ."Tugasmu BUKAN menulis ulang prompt tersebut, melainkan langsung menghasilkan tepat {$count} variasi teks pesan DM Instagram SIAP KIRIM yang menyampaikan maksud pengguna.\n"
+            ."Aturan wajib:\n"
+            ."1. Gaya bahasa harus sopan, ramah, ringan, dan natural seperti manusia chat di Instagram (tidak kaku seperti surat resmi dan tidak berbau spam).\n"
+            ."2. Panjang ideal 1 sampai 3 kalimat singkat per varian agar enak dibaca dan mudah dibalas.\n"
+            ."3. Buat setiap varian benar-benar berbeda struktur kalimat, sapaan pembuka, cara bertanya, dan penutupnya.\n"
+            ."4. Boleh menyisipkan variabel dinamis {{nama}}, {{username}}, atau {{keyword}} secara natural jika cocok (misal untuk sapaan admin/akun).\n"
+            ."5. Kembalikan HANYA JSON array berisi tepat {$count} string pesan DM siap kirim (contoh: [\"pesan 1\", \"pesan 2\"]), tanpa markdown code block, tanpa nomor urut, dan tanpa penjelasan tambahan.";
 
-        $userPrompt = "Instruksi / konsep pesan DM yang diinginkan:\n{$validated['prompt']}\n"
-            .($keywordHint !== '' ? "Konteks keyword grup target: {$keywordHint}\n" : '')
-            ."Jumlah varian yang wajib dibuat: {$count}";
+        $userPrompt = "Maksud / tujuan pesan DM yang diinginkan pengguna:\n{$validated['prompt']}\n"
+            .($keywordHint !== '' ? "Konteks niche/keyword target: {$keywordHint}\n" : '')
+            ."Buatkan tepat {$count} variasi teks pesan DM Instagram siap kirim.";
 
         try {
             $res = $aiService->generateChatReply(

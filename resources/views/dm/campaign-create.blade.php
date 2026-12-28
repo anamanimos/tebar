@@ -299,9 +299,9 @@
       </div>
       <div class="modal-body" style="gap:12px;">
         <div class="field-group">
-          <label for="ai-dm-prompt">Prompt Template DM yang Diinginkan</label>
-          <textarea id="ai-dm-prompt" class="field-control" style="min-height:110px;padding:10px 12px;resize:vertical;" placeholder="Contoh: Perkenalan vendor seragam sekolah & olahraga di Malang, sapaan santai dengan Kak @{{nama}}, tawarkan katalog & harga khusus pesanan sekolah, akhiri dengan pertanyaan ringan."></textarea>
-          <span style="font-size:11.5px;color:var(--muted-text);">Tips: AI dapat menyisipkan variabel <code>@{{nama}}</code>, <code>@{{username}}</code>, atau <code>@{{keyword}}</code> otomatis.</span>
+          <label for="ai-dm-prompt">Jelaskan Tujuan / Isi Pesan DM yang Diinginkan</label>
+          <textarea id="ai-dm-prompt" class="field-control" style="min-height:115px;padding:10px 12px;resize:vertical;" placeholder="Contoh: Saya ingin menanyakan bagaimana cara mengajukan penawaran terkait seragam, bisakah minta kontak bagian yang mengurusi."></textarea>
+          <span style="font-size:11.5px;color:var(--muted-text);">Cukup ceritakan maksudnya dengan bahasa biasa — AI akan langsung membuatkan beberapa variasi pesan DM siap kirim (bisa menyisipkan <code>@{{nama}}</code>, <code>@{{username}}</code>, atau <code>@{{keyword}}</code>).</span>
         </div>
 
         <div style="display:grid;grid-template-columns:1fr 1.4fr;gap:10px;">
