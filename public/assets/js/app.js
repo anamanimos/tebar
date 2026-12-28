@@ -1901,11 +1901,28 @@
       (preferred.length > 0 ? preferred : availAccounts).slice(0, 10).forEach((a) => selectedIds.add(a.id));
     }
 
+    function resolveInstagramDefaultVia(acc) {
+      if (!acc || acc.platform !== "instagram") return "tebar";
+      if (!acc.has_tebar_connection && acc.has_aiograpi_connection) return "aiograpi";
+      if (acc.has_tebar_connection && acc.has_aiograpi_connection && acc.raw_status && acc.raw_status !== "active" && acc.aiograpi_status === "active") {
+        return "aiograpi";
+      }
+      return "tebar";
+    }
+
+    function isAiograpiRoute(acc, cfg) {
+      if (!acc || acc.platform !== "instagram") return false;
+      if (!acc.has_tebar_connection && acc.has_aiograpi_connection) return true;
+      return (cfg?.options?.publish_via || resolveInstagramDefaultVia(acc)) === "aiograpi";
+    }
+
     function ensureTargetConfig(acc) {
       if (!targetConfigs[acc.id]) {
         const opts = {};
         if (acc.platform === "instagram") {
+          opts.publish_via = resolveInstagramDefaultVia(acc);
           opts.format = "feed";
+          opts.video_as = "clip";
           opts.share_to_feed = true;
         } else if (acc.platform === "tiktok") {
           opts.post_mode = "direct";
@@ -1998,7 +2015,22 @@
       }
 
       if (acc.platform === "instagram") {
-        if (cfg.options.format === "story") {
+        if (isAiograpiRoute(acc, cfg)) {
+          if (!acc.has_aiograpi_connection) {
+            issues.push("Koneksi Aiograpi tidak tersedia.");
+          } else if (acc.aiograpi_status && acc.aiograpi_status !== "active") {
+            issues.push("Sesi Aiograpi nonaktif / terkarantina. Periksa di halaman Akun.");
+          }
+          if (publishMode === "schedule") {
+            issues.push("Jalur Aiograpi hanya mendukung terbit Sekarang (ubah waktu ke Sekarang atau pilih jalur Tebar API).");
+          }
+          if (stats.urls.length > 0 && uploadedMedia.length === 0) {
+            issues.push("Jalur Aiograpi wajib upload file langsung atau pilih dari Galeri (bukan URL eksternal).");
+          }
+          if (stats.total !== 1) {
+            issues.push("Instagram via Aiograpi mendukung tepat 1 foto atau 1 video per post (gunakan Tebar API untuk carousel).");
+          }
+        } else if (cfg.options.format === "story") {
           if (stats.total !== 1) issues.push("Instagram Story wajib tepat 1 media.");
           if (text.length > 0) issues.push("Instagram Story tidak menggunakan caption (nyalakan Konten sendiri & kosongkan).");
         } else if (stats.total < 1) {
@@ -2141,22 +2173,34 @@
       const o = cfg.options;
 
       if (p === "instagram") {
+        const viaAiograpi = isAiograpiRoute(acc, cfg);
         const collabCount = (o.collaborators_text || "").split(",").map((s) => s.trim()).filter(Boolean).length;
+        const formatLabel = viaAiograpi
+          ? (o.format === "story" ? "Story" : (o.video_as === "video" ? "Video Feed" : "Feed / Reels"))
+          : (o.format === "story" ? "Story" : "Post");
         const pills = [
           {
+            key: "ig_channel",
+            label: viaAiograpi ? "Jalur: Aiograpi" : "Jalur: Tebar API",
+            active: viaAiograpi || Boolean(acc.has_tebar_connection && acc.has_aiograpi_connection),
+            caret: true
+          },
+          {
             key: "ig_format",
-            label: o.format === "story" ? "Story" : "Post",
-            active: o.format === "story" || Boolean(o.trial) || o.share_to_feed === false,
+            label: formatLabel,
+            active: o.format === "story" || Boolean(o.trial) || o.share_to_feed === false || (viaAiograpi && o.video_as === "video"),
             caret: true
           }
         ];
         if (o.format !== "story") {
-          pills.push({
-            key: "ig_collab",
-            label: collabCount > 0 ? `Collab (${collabCount})` : "Collab",
-            active: collabCount > 0,
-            caret: true
-          });
+          if (!viaAiograpi) {
+            pills.push({
+              key: "ig_collab",
+              label: collabCount > 0 ? `Collab (${collabCount})` : "Collab",
+              active: collabCount > 0,
+              caret: true
+            });
+          }
           pills.push({
             key: "first_comment",
             label: "Komentar pertama",
@@ -2164,12 +2208,14 @@
             caret: true
           });
         }
-        pills.push({
-          key: "ig_ai",
-          label: "Label AI",
-          active: Boolean(o.is_ai_generated),
-          caret: true
-        });
+        if (!viaAiograpi) {
+          pills.push({
+            key: "ig_ai",
+            label: "Label AI",
+            active: Boolean(o.is_ai_generated),
+            caret: true
+          });
+        }
         return pills;
       }
 
@@ -2252,28 +2298,78 @@
       let title = "Opsi Platform";
       let bodyHtml = "";
 
-      if (openPillKey === "ig_format") {
-        title = "Format Instagram";
-        bodyHtml = `
-          <div class="field-group">
-            <label>Format Post</label>
-            <select class="field-control" data-opt-acc="${escapeHtml(acc.id)}" data-opt-key="format">
-              <option value="feed" ${o.format !== "story" ? "selected" : ""}>Feed / Reels / Carousel</option>
-              <option value="story" ${o.format === "story" ? "selected" : ""}>Story (1 media, tanpa caption)</option>
-            </select>
-          </div>
-          <div class="field-group">
-            <label>Trial Reel (khusus 1 video)</label>
-            <select class="field-control" data-opt-acc="${escapeHtml(acc.id)}" data-opt-key="trial">
-              <option value="" ${!o.trial ? "selected" : ""}>Nonaktif (Reguler)</option>
-              <option value="manual" ${o.trial === "manual" ? "selected" : ""}>Manual</option>
-              <option value="auto" ${o.trial === "auto" ? "selected" : ""}>Auto</option>
-            </select>
-          </div>
-          <label class="option-check-row">
-            <input type="checkbox" data-opt-acc="${escapeHtml(acc.id)}" data-opt-key="share_to_feed" ${o.share_to_feed !== false ? "checked" : ""} />
-            <span>Tampilkan Reel di Feed (share_to_feed)</span>
-          </label>`;
+      if (openPillKey === "ig_channel") {
+        const hasDual = Boolean(acc.has_tebar_connection && acc.has_aiograpi_connection);
+        const viaAiograpi = isAiograpiRoute(acc, cfg);
+        title = "Jalur Posting Instagram";
+        if (hasDual) {
+          bodyHtml = `
+            <div class="field-group">
+              <label>Pilih Jalur Pengiriman (2 Koneksi Aktif)</label>
+              <select class="field-control" data-opt-acc="${escapeHtml(acc.id)}" data-opt-key="publish_via">
+                <option value="tebar" ${!viaAiograpi ? "selected" : ""}>Tebar API (Resmi &middot; Jadwal &amp; Carousel)</option>
+                <option value="aiograpi" ${viaAiograpi ? "selected" : ""}>Aiograpi (Langsung &middot; Foto/Reels/Video/Story)</option>
+              </select>
+            </div>
+            <div style="font-size:11.5px;color:var(--muted-text);line-height:1.45;">
+              ${viaAiograpi
+                ? `Aiograpi mengirim langsung memakai sesi <code>${escapeHtml(acc.aiograpi_session_name || "-")}</code> (${acc.aiograpi_has_proxy ? "Proxy terpasang" : "Belum pakai proxy"}).`
+                : "Tebar API mendukung multi-foto carousel, jadwal terbit, dan riwayat di daftar Posts."}
+            </div>`;
+        } else if (acc.has_aiograpi_connection) {
+          bodyHtml = `
+            <div style="font-size:12px;color:var(--body);line-height:1.5;">
+              Akun ini terhubung via <strong>Aiograpi</strong> (<code>${escapeHtml(acc.aiograpi_session_name || "-")}</code>). Mendukung upload langsung 1 foto Feed, Reels, Video Feed, atau Story tanpa memerlukan API Key Tebar.<br/>
+              <a href="/akun/" style="color:var(--primary);font-weight:600;">Tautkan ke Tebar API di halaman Akun</a> bila butuh 2 koneksi &amp; penjadwalan.
+            </div>`;
+        } else {
+          bodyHtml = `
+            <div style="font-size:12px;color:var(--body);line-height:1.5;">
+              Akun ini terhubung melalui <strong>Tebar API</strong>. <a href="/akun/" style="color:var(--primary);font-weight:600;">Hubungkan Aiograpi (Koneksi 2)</a> di halaman Akun bila ingin opsi upload langsung via Aiograpi.
+            </div>`;
+        }
+      } else if (openPillKey === "ig_format") {
+        const viaAiograpi = isAiograpiRoute(acc, cfg);
+        title = viaAiograpi ? "Format Instagram (Aiograpi)" : "Format Instagram";
+        if (viaAiograpi) {
+          bodyHtml = `
+            <div class="field-group">
+              <label>Format Post</label>
+              <select class="field-control" data-opt-acc="${escapeHtml(acc.id)}" data-opt-key="format">
+                <option value="feed" ${o.format !== "story" ? "selected" : ""}>Feed / Reels (1 foto atau 1 video)</option>
+                <option value="story" ${o.format === "story" ? "selected" : ""}>Story (1 foto atau 1 video)</option>
+              </select>
+            </div>
+            ${o.format !== "story" ? `
+            <div class="field-group">
+              <label>Jika Mengunggah Video</label>
+              <select class="field-control" data-opt-acc="${escapeHtml(acc.id)}" data-opt-key="video_as">
+                <option value="clip" ${o.video_as !== "video" ? "selected" : ""}>Upload sebagai Reels (/api/upload/clip)</option>
+                <option value="video" ${o.video_as === "video" ? "selected" : ""}>Upload sebagai Video Feed (/api/upload/video)</option>
+              </select>
+            </div>` : ""}`;
+        } else {
+          bodyHtml = `
+            <div class="field-group">
+              <label>Format Post</label>
+              <select class="field-control" data-opt-acc="${escapeHtml(acc.id)}" data-opt-key="format">
+                <option value="feed" ${o.format !== "story" ? "selected" : ""}>Feed / Reels / Carousel</option>
+                <option value="story" ${o.format === "story" ? "selected" : ""}>Story (1 media, tanpa caption)</option>
+              </select>
+            </div>
+            <div class="field-group">
+              <label>Trial Reel (khusus 1 video)</label>
+              <select class="field-control" data-opt-acc="${escapeHtml(acc.id)}" data-opt-key="trial">
+                <option value="" ${!o.trial ? "selected" : ""}>Nonaktif (Reguler)</option>
+                <option value="manual" ${o.trial === "manual" ? "selected" : ""}>Manual</option>
+                <option value="auto" ${o.trial === "auto" ? "selected" : ""}>Auto</option>
+              </select>
+            </div>
+            <label class="option-check-row">
+              <input type="checkbox" data-opt-acc="${escapeHtml(acc.id)}" data-opt-key="share_to_feed" ${o.share_to_feed !== false ? "checked" : ""} />
+              <span>Tampilkan Reel di Feed (share_to_feed)</span>
+            </label>`;
+        }
       } else if (openPillKey === "ig_collab") {
         title = "Kolaborator Instagram (maks 3)";
         bodyHtml = `
@@ -2467,10 +2563,11 @@
           const key = el.getAttribute("data-opt-key");
           if (!targetConfigs[id]) return;
           targetConfigs[id].options[key] = el.type === "checkbox" ? el.checked : el.value;
-          if (key === "format") {
+          if (key === "format" || key === "publish_via" || key === "video_as") {
             syncTextareaForActiveTab();
             renderOptionPopover();
           }
+          renderTabsBar();
           renderToolbarPills();
           renderValidationAndNotices();
           renderLivePreviews();
@@ -2656,18 +2753,21 @@
           const safeAvatar = `<img class="preview-card-avatar" src="${escapeHtml(acc.avatar_url)}" alt="${escapeHtml(acc.display_name)}" onerror="this.onerror=null;this.src='${escapeHtml(acc.fallback_avatar)}';" />`;
 
           if (acc.platform === "instagram") {
+            const viaAiograpi = isAiograpiRoute(acc, cfg);
             const isStory = cfg.options.format === "story";
             const metaTags = [];
             if (isStory) metaTags.push("Format: Story");
-            if (cfg.options.collaborators_text) metaTags.push(`Collab: ${cfg.options.collaborators_text}`);
+            else if (viaAiograpi && firstMedia?.kind === "video") metaTags.push(cfg.options.video_as === "video" ? "Video Feed" : "Reels");
+            if (!viaAiograpi && cfg.options.collaborators_text) metaTags.push(`Collab: ${cfg.options.collaborators_text}`);
             if (cfg.options.first_comment) metaTags.push("Ada komentar pertama");
-            if (cfg.options.is_ai_generated) metaTags.push("Label AI");
+            if (!viaAiograpi && cfg.options.is_ai_generated) metaTags.push("Label AI");
 
             return `
               <div class="preview-platform-block">
                 <div class="preview-platform-label">
                   <span class="composer-tab-icon ${escapeHtml(acc.platform_css)}">${platformIcon(acc.platform)}</span>
                   <span>Instagram</span>
+                  <span class="badge-type" style="font-size:10px;padding:1px 6px;margin-left:auto;">${viaAiograpi ? "via Aiograpi" : "via Tebar API"}</span>
                 </div>
                 <div class="preview-card">
                   <div class="preview-card-header">
@@ -2799,7 +2899,7 @@
                   </div>
                   <div style="min-width:0;flex:1;">
                     <div style="font-weight:600;color:var(--foreground);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(acc.display_name)}</div>
-                    <div style="font-size:11px;color:var(--muted-text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(acc.username)} &middot; ${escapeHtml(acc.platform_label)}</div>
+                    <div style="font-size:11px;color:var(--muted-text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(acc.username)} &middot; ${escapeHtml(acc.platform_label)}${acc.platform === "instagram" ? (acc.has_tebar_connection && acc.has_aiograpi_connection ? " &middot; 2 Koneksi" : (acc.has_aiograpi_connection ? " &middot; Aiograpi" : "")) : ""}</div>
                   </div>
                 </label>`)
               .join("");
@@ -2882,15 +2982,24 @@
         if ((o.link_attachment || "").trim()) out.link_attachment = o.link_attachment.trim();
         if (o.is_made_with_ai) out.is_made_with_ai = true;
       } else if (p === "instagram") {
+        const viaAiograpi = isAiograpiRoute(acc, cfg);
+        out.publish_via = viaAiograpi ? "aiograpi" : "tebar";
         if (o.format) out.format = o.format;
-        if (o.format !== "story") {
-          if (o.share_to_feed === false) out.share_to_feed = false;
-          if (o.trial) out.trial = o.trial;
-          const collabs = (o.collaborators_text || "").split(",").map((s) => s.trim()).filter(Boolean).slice(0, 3);
-          if (collabs.length > 0) out.collaborators = collabs;
-          if ((o.first_comment || "").trim()) out.first_comment = o.first_comment.trim();
+        if (viaAiograpi) {
+          if (o.format !== "story") {
+            if (o.video_as) out.video_as = o.video_as;
+            if ((o.first_comment || "").trim()) out.first_comment = o.first_comment.trim();
+          }
+        } else {
+          if (o.format !== "story") {
+            if (o.share_to_feed === false) out.share_to_feed = false;
+            if (o.trial) out.trial = o.trial;
+            const collabs = (o.collaborators_text || "").split(",").map((s) => s.trim()).filter(Boolean).slice(0, 3);
+            if (collabs.length > 0) out.collaborators = collabs;
+            if ((o.first_comment || "").trim()) out.first_comment = o.first_comment.trim();
+          }
+          if (o.is_ai_generated) out.is_ai_generated = true;
         }
-        if (o.is_ai_generated) out.is_ai_generated = true;
       } else if (p === "tiktok") {
         out.post_mode = o.post_mode || "direct";
         if (o.privacy_level) out.privacy_level = o.privacy_level;
@@ -3031,6 +3140,8 @@
         });
         if (scheduleWrap) scheduleWrap.hidden = publishMode !== "schedule";
         syncScheduleLabels();
+        renderTabsBar();
+        renderValidationAndNotices();
       });
     });
 
@@ -3103,6 +3214,7 @@
       fileInput.disabled = true;
 
       try {
+        const needsTebarUpload = getSelectedAccounts().some((acc) => !isAiograpiRoute(acc, ensureTargetConfig(acc)));
         for (const file of files) {
           if (file.size > MAX_UPLOAD_BYTES) {
             showError(`Ukuran ${file.name} melebihi batas 100 MB.`);
@@ -3111,6 +3223,7 @@
 
           const fd = new FormData();
           fd.append("file", file);
+          fd.append("skip_tebar", needsTebarUpload ? "0" : "1");
           const kind = file.type.startsWith("video/") ? "video" : "image";
           const previewUrl = URL.createObjectURL(file);
 
@@ -3120,7 +3233,7 @@
             const res = await uploadMediaWithProgress(window.__TEBAR_MEDIA_UPLOAD_URL__, fd, (pct) => {
               if (!uploadStatus) return;
               uploadStatus.textContent = pct >= 100
-                ? `Memproses ${file.name} di server Tebar...`
+                ? (needsTebarUpload ? `Memproses ${file.name} di server Tebar...` : `Menyimpan ${file.name} untuk Aiograpi...`)
                 : `Mengunggah ${file.name} (${pct}%)...`;
             });
             const data = res.data;
@@ -3172,6 +3285,7 @@
         subtitle: "Pilih 1 atau beberapa gambar dari galeri untuk dilampirkan ke post ini",
         onConfirm: async (chosenAssets) => {
           showError("");
+          const needsTebarUpload = getSelectedAccounts().some((acc) => !isAiograpiRoute(acc, ensureTargetConfig(acc)));
           if (uploadStatus) uploadStatus.textContent = `Menyiapkan ${chosenAssets.length} gambar dari galeri...`;
           for (const asset of chosenAssets) {
             try {
@@ -3182,7 +3296,7 @@
                   Accept: "application/json",
                   "X-CSRF-TOKEN": csrfToken()
                 },
-                body: JSON.stringify({ media_asset_id: asset.id })
+                body: JSON.stringify({ media_asset_id: asset.id, skip_tebar: !needsTebarUpload })
               });
               const data = await res.json();
               if (!res.ok || !data.ok || !data.media?.id) {
@@ -3246,6 +3360,9 @@
       const targets = selected.map((acc) => {
         const cfg = ensureTargetConfig(acc);
         const item = { account_id: acc.id };
+        if (acc.platform === "instagram") {
+          item.publish_via = isAiograpiRoute(acc, cfg) ? "aiograpi" : "tebar";
+        }
         if (cfg.useCustomContent) {
           item.content = cfg.customContent.trim();
         }
@@ -3255,6 +3372,10 @@
         }
         return item;
       });
+
+      const mediaAssetIds = uploadedMedia
+        .map((m) => Number(m.media_asset_id || 0))
+        .filter((id) => id > 0);
 
       if (submitBtn) submitBtn.disabled = true;
       try {
@@ -3268,6 +3389,7 @@
           body: JSON.stringify({
             content: masterContent.trim(),
             media_ids: stats.mediaIds,
+            media_asset_ids: mediaAssetIds,
             media_urls: stats.urls,
             targets,
             scheduled_at: scheduledAt
@@ -3277,6 +3399,44 @@
         const data = await res.json();
         if (!res.ok || !data.ok) {
           showError(data?.error?.message || data?.message || `HTTP ${res.status}`);
+          return;
+        }
+
+        const aioResults = Array.isArray(data.aiograpi_results) ? data.aiograpi_results : [];
+        const partials = Array.isArray(data.partial_errors) ? data.partial_errors : [];
+        if (aioResults.length > 0 || partials.length > 0) {
+          const lines = aioResults
+            .filter((r) => r.ok)
+            .map((r) => `<div style="margin-bottom:4px;">&#9989; <strong>${escapeHtml(r.username)}</strong> (${escapeHtml(r.endpoint || "aiograpi")})${r.permalink ? ` &mdash; <a href="${escapeHtml(r.permalink)}" target="_blank" rel="noopener noreferrer" style="color:var(--primary);font-weight:600;">Lihat di Instagram</a>` : ""}</div>`);
+          if (data.tebar_dispatched) {
+            lines.unshift('<div style="margin-bottom:4px;">&#9989; <strong>Tebar API</strong> &mdash; Post berhasil dikirim ke antrean Tebar.</div>');
+          }
+          if (partials.length > 0) {
+            lines.push(`<div style="margin-top:8px;padding:8px 10px;border-radius:8px;background:#fef2f2;color:#b91c1c;font-size:12px;"><strong>Catatan/Sebagian Gagal:</strong><br/>${partials.map((p) => escapeHtml(p)).join("<br/>")}</div>`);
+          }
+          await Swal.fire({
+            icon: partials.length > 0 ? "warning" : "success",
+            title: data.tebar_dispatched ? "Post Diproses" : "Berhasil Diposting via Aiograpi",
+            html: `<div style="text-align:left;font-size:13px;line-height:1.5;">${lines.join("")}</div>`,
+            showCancelButton: !data.tebar_dispatched,
+            confirmButtonText: data.tebar_dispatched ? "Lihat Daftar Posts" : "Ke Daftar Posts",
+            cancelButtonText: "Buat Post Lagi",
+            buttonsStyling: false,
+            customClass: {
+              popup: "tebar-swal-popup",
+              title: "tebar-swal-title",
+              htmlContainer: "tebar-swal-html",
+              actions: "tebar-swal-actions",
+              confirmButton: "btn-primary",
+              cancelButton: "btn-secondary"
+            }
+          }).then((r) => {
+            if (r.isConfirmed || data.tebar_dispatched) {
+              window.location.href = data.redirect || window.__TEBAR_POSTS_INDEX_URL__;
+            } else {
+              window.location.reload();
+            }
+          });
           return;
         }
 

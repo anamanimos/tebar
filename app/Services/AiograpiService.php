@@ -492,7 +492,7 @@ class AiograpiService
                 'ok' => true,
                 'status_code' => $res->status(),
                 'result' => $body['result'] ?? null,
-                'message' => null,
+            'message' => null,
             ];
         } catch (Throwable $e) {
             return [
@@ -501,6 +501,202 @@ class AiograpiService
                 'result' => null,
                 'message' => 'Gagal menghubungi server Aiograpi: '.$e->getMessage(),
             ];
+        }
+    }
+
+    /**
+     * Upload and publish a photo, reel (clip), feed video, or story directly via Aiograpi REST upload endpoints.
+     *
+     * @param  array<string, mixed>  $options
+     * @return array{ok: bool, status_code: int, endpoint: string|null, media_id: string|null, permalink: string|null, message: string, comment_error: string|null}
+     */
+    public function publishMediaPost(
+        InstagramConnection $conn,
+        string $absFilePath,
+        string $originalFilename,
+        string $mimeType = '',
+        string $caption = '',
+        array $options = []
+    ): array {
+        $handle = '@'.($conn->username ?: $conn->session_name);
+
+        if (Schema::hasColumn('instagram_connections', 'cooldown_until') && $conn->cooldown_until && $conn->cooldown_until->isFuture()) {
+            $untilWib = $conn->cooldown_until->setTimezone('Asia/Jakarta')->format('d M Y H:i').' WIB';
+
+            return [
+                'ok' => false,
+                'status_code' => 429,
+                'endpoint' => null,
+                'media_id' => null,
+                'permalink' => null,
+                'message' => "Akun {$handle} sedang dikarantina hingga {$untilWib} demi mencegah blokir permanen.",
+                'comment_error' => null,
+            ];
+        }
+
+        if ($conn->status !== 'active') {
+            $classified = self::classifyRestriction($conn->suspended_reason ?: $conn->last_error);
+
+            return [
+                'ok' => false,
+                'status_code' => 422,
+                'endpoint' => null,
+                'media_id' => null,
+                'permalink' => null,
+                'message' => $classified
+                    ? "Akun {$handle} tidak aktif ({$classified['short']}). {$classified['guide']}"
+                    : "Akun Aiograpi {$handle} tidak aktif. Silakan Sync Sesi di halaman Akun.",
+                'comment_error' => null,
+            ];
+        }
+
+        $cfg = $this->resolveConfig();
+        if (! $cfg['is_configured']) {
+            return [
+                'ok' => false,
+                'status_code' => 401,
+                'endpoint' => null,
+                'media_id' => null,
+                'permalink' => null,
+                'message' => 'Server Instagram (Aiograpi) belum dikonfigurasi oleh Administrator.',
+                'comment_error' => null,
+            ];
+        }
+
+        if (! is_file($absFilePath) || ! is_readable($absFilePath)) {
+            return [
+                'ok' => false,
+                'status_code' => 404,
+                'endpoint' => null,
+                'media_id' => null,
+                'permalink' => null,
+                'message' => 'File media lokal tidak ditemukan untuk diunggah ke Aiograpi.',
+                'comment_error' => null,
+            ];
+        }
+
+        $format = strtolower(trim((string) ($options['format'] ?? 'feed')));
+        $isVideo = str_starts_with(strtolower($mimeType), 'video/')
+            || preg_match('/\.(mp4|mov|webm|mkv|m4v)$/i', $originalFilename) === 1;
+
+        if ($format === 'story') {
+            $endpoint = '/api/upload/story';
+        } elseif ($isVideo) {
+            $videoAs = strtolower(trim((string) ($options['video_as'] ?? 'clip')));
+            $endpoint = $videoAs === 'video' ? '/api/upload/video' : '/api/upload/clip';
+        } else {
+            $endpoint = '/api/upload/photo';
+        }
+
+        $safeFilename = basename($originalFilename) ?: ($isVideo ? 'video.mp4' : 'photo.jpg');
+        $fields = [
+            'caption' => $caption,
+            'session_name' => $conn->session_name,
+            'extra_kwargs' => '{}',
+        ];
+        if ($format === 'story') {
+            $fields['kind'] = $isVideo ? 'video' : 'photo';
+        }
+
+        $stream = @fopen($absFilePath, 'rb');
+        if ($stream === false) {
+            return [
+                'ok' => false,
+                'status_code' => 500,
+                'endpoint' => $endpoint,
+                'media_id' => null,
+                'permalink' => null,
+                'message' => 'Gagal membaca file media lokal untuk upload Aiograpi.',
+                'comment_error' => null,
+            ];
+        }
+
+        try {
+            $uploadTimeout = max(180, (int) config('services.tebar.upload_timeout', 180), $cfg['timeout']);
+            $res = $this->httpClient($cfg['api_key'], $uploadTimeout)
+                ->attach('file', $stream, $safeFilename)
+                ->post($cfg['base_url'].$endpoint, $fields);
+
+            $body = $res->json();
+            if (! $res->successful() || empty($body['ok'])) {
+                $errMsg = $this->extractError($body, 'Upload ke Aiograpi gagal (HTTP '.$res->status().').');
+                $classified = self::classifyRestriction($errMsg);
+                if ($classified) {
+                    $isHardLock = in_array($classified['type'], ['suspended', 'challenge', 'login'], true);
+                    $update = ['last_error' => $errMsg];
+                    if ($isHardLock) {
+                        $update['status'] = 'expired';
+                    }
+                    if (Schema::hasColumn('instagram_connections', 'suspended_reason')) {
+                        $update['suspended_reason'] = $errMsg;
+                    }
+                    if (Schema::hasColumn('instagram_connections', 'cooldown_until')) {
+                        $update['cooldown_until'] = now()->addHours($isHardLock ? 24 : 6);
+                    }
+                    $conn->update($update);
+                }
+
+                return [
+                    'ok' => false,
+                    'status_code' => $res->status(),
+                    'endpoint' => $endpoint,
+                    'media_id' => null,
+                    'permalink' => null,
+                    'message' => $classified ? ($classified['short'].': '.$errMsg.' — '.$classified['guide']) : $errMsg,
+                    'comment_error' => null,
+                ];
+            }
+
+            $result = is_array($body['result'] ?? null) ? $body['result'] : [];
+            $mediaId = trim((string) ($result['id'] ?? $result['pk'] ?? ''));
+            $code = trim((string) ($result['code'] ?? ''));
+            $permalink = null;
+            if ($format === 'story') {
+                $uname = ltrim(trim((string) $conn->username), '@');
+                $permalink = $uname !== '' ? "https://www.instagram.com/stories/{$uname}/" : null;
+            } elseif ($code !== '') {
+                $permalink = "https://www.instagram.com/p/{$code}/";
+            }
+
+            $commentError = null;
+            $firstComment = trim((string) ($options['first_comment'] ?? ''));
+            if ($format !== 'story' && $firstComment !== '' && $mediaId !== '') {
+                $cRes = $this->callMethod(
+                    'media_comment',
+                    $conn->session_name,
+                    [],
+                    ['media_id' => $mediaId, 'text' => $firstComment],
+                    true,
+                    $conn->proxy
+                );
+                if (! ($cRes['ok'] ?? false)) {
+                    $commentError = (string) ($cRes['message'] ?? 'Komentar pertama gagal dikirim.');
+                }
+            }
+
+            return [
+                'ok' => true,
+                'status_code' => $res->status(),
+                'endpoint' => $endpoint,
+                'media_id' => $mediaId !== '' ? $mediaId : null,
+                'permalink' => $permalink,
+                'message' => "Berhasil diposting ke Instagram {$handle} melalui Aiograpi ({$endpoint}).",
+                'comment_error' => $commentError,
+            ];
+        } catch (Throwable $e) {
+            return [
+                'ok' => false,
+                'status_code' => 503,
+                'endpoint' => $endpoint,
+                'media_id' => null,
+                'permalink' => null,
+                'message' => 'Gagal menghubungi server Aiograpi saat upload: '.$e->getMessage(),
+                'comment_error' => null,
+            ];
+        } finally {
+            if (is_resource($stream)) {
+                @fclose($stream);
+            }
         }
     }
 

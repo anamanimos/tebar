@@ -521,4 +521,200 @@ class TebarPostsTest extends TestCase
             ->assertJsonPath('filter_counts.statuses.draft', 1)
             ->assertJsonPath('filter_counts.statuses.published', 1);
     }
+
+    public function test_posts_create_uploads_and_publishes_via_standalone_aiograpi_without_tebar_key(): void
+    {
+        config([
+            'services.tebar.api_key' => null,
+            'services.aiograpi.base_url' => 'https://aiograpi.nams.my.id',
+            'services.aiograpi.api_key' => 'aio_post_key',
+        ]);
+
+        $ws = \App\Models\Workspace::query()->create([
+            'id' => 'ws-post-aio',
+            'name' => 'WS Post Aiograpi',
+            'is_default' => true,
+        ]);
+        $this->session(['tebar_profile_id' => $ws->id]);
+
+        $conn = \App\Models\InstagramConnection::query()->create([
+            'user_id' => auth()->id(),
+            'workspace_id' => $ws->id,
+            'session_name' => 'ig_post_sender',
+            'ig_user_id' => '7001',
+            'username' => 'toko_seragam_ig',
+            'display_name' => 'Toko Seragam IG',
+            'status' => 'active',
+            'connected_at' => now(),
+        ]);
+
+        // Upload photo without TEBAR_API_KEY succeeds cleanly as local:<id> MediaAsset
+        $photo = UploadedFile::fake()->image('katalog-ig.jpg', 800, 800);
+        $up = $this->postJson('/api/media/upload', ['file' => $photo])
+            ->assertCreated()
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('tebar_uploaded', false);
+
+        $assetId = (int) $up->json('media_asset_id');
+        $this->assertSame('local:'.$assetId, $up->json('media.id'));
+
+        Http::fake([
+            'https://aiograpi.nams.my.id/api/upload/photo' => Http::response([
+                'ok' => true,
+                'result' => ['id' => '333444555_7001', 'code' => 'CxyzAbc123'],
+            ], 200),
+            'https://aiograpi.nams.my.id/api/call/media_comment' => Http::response([
+                'ok' => true,
+                'result' => ['pk' => 'comment_1'],
+            ], 200),
+        ]);
+
+        // Scheduling is blocked for Aiograpi route
+        $this->postJson('/api/posts', [
+            'content' => 'Jadwal tidak boleh untuk Aiograpi',
+            'media_ids' => ['local:'.$assetId],
+            'media_asset_ids' => [$assetId],
+            'targets' => [[
+                'account_id' => $conn->syntheticAccountId(),
+                'publish_via' => 'aiograpi',
+            ]],
+            'scheduled_at' => '2026-12-30T10:00',
+        ])->assertStatus(422);
+
+        // Immediate publish routes to /api/upload/photo + first_comment via /api/call/media_comment
+        $this->postJson('/api/posts', [
+            'content' => 'Katalog seragam terbaru siap kirim!',
+            'media_ids' => ['local:'.$assetId],
+            'media_asset_ids' => [$assetId],
+            'targets' => [[
+                'account_id' => $conn->syntheticAccountId(),
+                'publish_via' => 'aiograpi',
+                'options' => [
+                    'format' => 'feed',
+                    'first_comment' => 'Pemesanan WA di bio ya Kak!',
+                ],
+            ]],
+        ])->assertCreated()
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('tebar_dispatched', false)
+            ->assertJsonPath('aiograpi_results.0.ok', true)
+            ->assertJsonPath('aiograpi_results.0.endpoint', '/api/upload/photo')
+            ->assertJsonPath('aiograpi_results.0.permalink', 'https://www.instagram.com/p/CxyzAbc123/');
+
+        Http::assertSent(fn ($req) => $req->method() === 'POST'
+            && str_ends_with($req->url(), '/api/upload/photo')
+            && $req->hasHeader('X-API-Key', 'aio_post_key'));
+
+        Http::assertSent(fn ($req) => $req->method() === 'POST'
+            && str_ends_with($req->url(), '/api/call/media_comment')
+            && data_get($req->data(), 'kwargs.media_id') === '333444555_7001'
+            && data_get($req->data(), 'kwargs.text') === 'Pemesanan WA di bio ya Kak!');
+    }
+
+    public function test_posts_create_splits_dual_instagram_via_aiograpi_and_threads_via_tebar_and_lazily_uploads_local_media(): void
+    {
+        config([
+            'services.tebar.base_url' => 'https://api.tebar.app/v1',
+            'services.tebar.api_key' => 'tb_live_write_key',
+            'services.tebar.profile_id' => 'ws-split-1',
+            'services.aiograpi.base_url' => 'https://aiograpi.nams.my.id',
+            'services.aiograpi.api_key' => 'aio_post_key',
+        ]);
+
+        $ws = \App\Models\Workspace::query()->create([
+            'id' => 'ws-split-1',
+            'name' => 'WS Split',
+            'is_default' => true,
+        ]);
+        $this->session(['tebar_profile_id' => $ws->id]);
+
+        $conn = \App\Models\InstagramConnection::query()->create([
+            'user_id' => auth()->id(),
+            'workspace_id' => $ws->id,
+            'tebar_account_id' => 'acc-ig-dual',
+            'session_name' => 'ig_dual_split',
+            'ig_user_id' => '8001',
+            'username' => 'seragammalang',
+            'display_name' => 'Seragam Malang',
+            'status' => 'active',
+            'connected_at' => now(),
+        ]);
+
+        Http::fake([
+            'https://api.tebar.app/v1/accounts' => Http::response([
+                'data' => [
+                    [
+                        'id' => 'acc-ig-dual',
+                        'profile_id' => $ws->id,
+                        'platform' => 'instagram',
+                        'username' => 'seragammalang',
+                        'display_name' => 'Seragam Malang',
+                        'status' => 'active',
+                    ],
+                    [
+                        'id' => 'acc-th-1',
+                        'profile_id' => $ws->id,
+                        'platform' => 'threads',
+                        'username' => 'seragammalang',
+                        'display_name' => 'Seragam Malang Threads',
+                        'status' => 'active',
+                    ],
+                ],
+            ], 200),
+            'https://api.tebar.app/v1/media/upload*' => Http::response([
+                'id' => 'tebar-lazy-video-1',
+                'type' => 'video',
+            ], 201),
+            'https://api.tebar.app/v1/posts*' => Http::response([
+                'id' => 'post-split-1',
+                'data' => [],
+                'next_cursor' => null,
+            ], 201),
+            'https://aiograpi.nams.my.id/api/upload/clip' => Http::response([
+                'ok' => true,
+                'result' => ['id' => 'reel_999', 'code' => 'CreelSplit99'],
+            ], 200),
+        ]);
+
+        // Upload video with skip_tebar=1 (e.g. uploaded while only Aiograpi was selected)
+        $video = UploadedFile::fake()->create('reels-promo.mp4', 1024, 'video/mp4');
+        $up = $this->postJson('/api/media/upload', ['file' => $video, 'skip_tebar' => 1])
+            ->assertCreated()
+            ->assertJsonPath('tebar_uploaded', false);
+
+        $assetId = (int) $up->json('media_asset_id');
+
+        // Submit combined targets: Dual IG routed via Aiograpi (Reels) + Threads routed via Tebar (lazily uploads asset to Tebar!)
+        $this->postJson('/api/posts', [
+            'content' => 'Video proses produksi konveksi hari ini',
+            'media_ids' => ['local:'.$assetId],
+            'media_asset_ids' => [$assetId],
+            'targets' => [
+                [
+                    'account_id' => 'acc-ig-dual',
+                    'publish_via' => 'aiograpi',
+                    'options' => ['format' => 'feed', 'video_as' => 'clip'],
+                ],
+                [
+                    'account_id' => 'acc-th-1',
+                    'options' => ['reply_control' => 'everyone'],
+                ],
+            ],
+        ])->assertCreated()
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('tebar_dispatched', true)
+            ->assertJsonPath('aiograpi_results.0.ok', true)
+            ->assertJsonPath('aiograpi_results.0.endpoint', '/api/upload/clip');
+
+        // Tebar API received ONLY acc-th-1 target and lazily uploaded media_ids ['tebar-lazy-video-1']
+        Http::assertSent(fn ($req) => $req->method() === 'POST'
+            && str_ends_with($req->url(), '/v1/posts')
+            && count($req['targets']) === 1
+            && $req['targets'][0]['account_id'] === 'acc-th-1'
+            && $req['media_ids'] === ['tebar-lazy-video-1']);
+
+        // Aiograpi received Reels upload
+        Http::assertSent(fn ($req) => $req->method() === 'POST'
+            && str_ends_with($req->url(), '/api/upload/clip'));
+    }
 }

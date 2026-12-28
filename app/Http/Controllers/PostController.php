@@ -2,12 +2,16 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\InstagramConnection;
 use App\Models\LocalDraft;
 use App\Models\MediaAsset;
+use App\Services\AiograpiService;
 use App\Services\TebarAccountService;
+use App\Services\TebarApiClient;
 use App\Services\TebarPostService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Response;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
@@ -20,6 +24,8 @@ class PostController extends Controller
     public function __construct(
         private readonly TebarPostService $postService,
         private readonly TebarAccountService $accountService,
+        private readonly AiograpiService $aiograpiService,
+        private readonly TebarApiClient $tebarClient,
     ) {}
 
     /**
@@ -91,7 +97,7 @@ class PostController extends Controller
     }
 
     /**
-     * Create a new post via POST https://api.tebar.app/v1/posts.
+     * Create a new post via POST https://api.tebar.app/v1/posts and/or Aiograpi upload endpoints.
      */
     public function store(Request $request): JsonResponse
     {
@@ -101,72 +107,280 @@ class PostController extends Controller
             'account_ids.*' => ['required', 'string'],
             'targets' => ['required_without:account_ids', 'array', 'min:1', 'max:10'],
             'targets.*.account_id' => ['required', 'string'],
+            'targets.*.publish_via' => ['nullable', 'string', 'in:tebar,aiograpi'],
             'targets.*.content' => ['nullable', 'string', 'max:5000'],
             'targets.*.options' => ['nullable', 'array'],
             'media_ids' => ['nullable', 'array', 'max:20'],
             'media_ids.*' => ['string'],
+            'media_asset_ids' => ['nullable', 'array', 'max:20'],
+            'media_asset_ids.*' => ['integer', 'min:1'],
             'media_urls' => ['nullable', 'array', 'max:20'],
             'media_urls.*' => ['url'],
             'scheduled_at' => ['nullable', 'string', 'max:40'],
         ]);
 
         [$sessionKey, $sessionProfile] = $this->sessionCredentials($request);
-        $result = $this->postService->createPost($validated, $sessionKey, $sessionProfile);
-
-        if (! $result['ok']) {
-            return response()->json([
-                'ok' => false,
-                'error' => $result['error'],
-            ], $result['status'] >= 400 ? $result['status'] : 422);
+        $accsPayload = $this->accountService->listAccounts($sessionKey, $sessionProfile, false);
+        $accountMap = [];
+        foreach ($accsPayload['accounts'] as $a) {
+            $accountMap[(string) ($a['id'] ?? '')] = $a;
         }
 
-        if (! empty($validated['media_ids']) && Schema::hasTable('media_assets')) {
-            $postData = $result['body']['data'] ?? $result['body'];
-            $postId = is_array($postData) ? (string) ($postData['id'] ?? '') : '';
-            $accountMap = [];
-            $accsPayload = $this->accountService->listAccounts($sessionKey, $sessionProfile, false);
-            foreach ($accsPayload['accounts'] as $a) {
-                $accountMap[$a['id']] = $a;
+        // Normalize target list and split into Tebar API vs Aiograpi routes
+        $normalizedTargets = [];
+        if (! empty($validated['targets']) && is_array($validated['targets'])) {
+            $normalizedTargets = $validated['targets'];
+        } else {
+            foreach ((array) ($validated['account_ids'] ?? []) as $aid) {
+                $normalizedTargets[] = ['account_id' => (string) $aid];
             }
-            $targetEntries = [];
-            $rawIds = ! empty($validated['targets'])
-                ? array_map(fn ($t) => $t['account_id'], $validated['targets'])
-                : (array) ($validated['account_ids'] ?? []);
-            foreach ($rawIds as $aid) {
+        }
+
+        $tebarTargets = [];
+        $aiograpiTargets = [];
+        foreach ($normalizedTargets as $t) {
+            $aid = trim((string) ($t['account_id'] ?? ''));
+            if ($aid === '') {
+                continue;
+            }
+            $opts = is_array($t['options'] ?? null) ? $t['options'] : [];
+            $via = strtolower(trim((string) ($t['publish_via'] ?? ($opts['publish_via'] ?? ''))));
+            $accInfo = $accountMap[$aid] ?? null;
+
+            $isAiograpiOnly = str_starts_with($aid, 'ig_priv:')
+                || (($accInfo['provider'] ?? '') === 'aiograpi_instagram');
+
+            if ($isAiograpiOnly || $via === 'aiograpi') {
+                $aiograpiTargets[] = $t;
+            } else {
+                // Remove composer-internal keys before forwarding to Tebar API
+                unset($opts['publish_via'], $opts['video_as']);
+                $cleanTarget = ['account_id' => $aid];
+                if (array_key_exists('content', $t)) {
+                    $cleanTarget['content'] = $t['content'];
+                }
+                if ($opts !== []) {
+                    $cleanTarget['options'] = $opts;
+                }
+                $tebarTargets[] = $cleanTarget;
+            }
+        }
+
+        if ($aiograpiTargets !== [] && ! empty($validated['scheduled_at'])) {
+            return response()->json([
+                'ok' => false,
+                'error' => ['message' => 'Jalur Aiograpi hanya mendukung posting Sekarang (langsung ke Instagram). Hapus jadwal atau gunakan jalur Tebar API.'],
+            ], 422);
+        }
+
+        // Collect local MediaAsset records referenced by media_asset_ids, 'local:<id>' placeholders, or tebar_media_id
+        $localAssets = $this->resolveReferencedMediaAssets(
+            (array) ($validated['media_asset_ids'] ?? []),
+            (array) ($validated['media_ids'] ?? [])
+        );
+
+        if ($aiograpiTargets !== []) {
+            if ($localAssets->count() !== 1 || ! empty($validated['media_urls'])) {
+                return response()->json([
+                    'ok' => false,
+                    'error' => ['message' => 'Instagram melalui Aiograpi mendukung tepat 1 file foto atau video yang diunggah / dipilih dari Galeri (bukan multi-media atau URL eksternal).'],
+                ], 422);
+            }
+            $aioAsset = $localAssets->first();
+            if (! $aioAsset || ! is_string($aioAsset->disk_path) || $aioAsset->disk_path === '' || ! Storage::disk('local')->exists($aioAsset->disk_path)) {
+                return response()->json([
+                    'ok' => false,
+                    'error' => ['message' => 'File media lokal tidak ditemukan di penyimpanan server untuk dikirim ke Aiograpi.'],
+                ], 422);
+            }
+        }
+
+        $messages = [];
+        $partialErrors = [];
+        $tebarDispatched = false;
+        $tebarPostId = '';
+
+        // 1. Dispatch Tebar API targets (uploading any local-only assets to Tebar lazily if needed)
+        if ($tebarTargets !== []) {
+            $tebarMediaIds = [];
+            foreach ((array) ($validated['media_ids'] ?? []) as $mid) {
+                $midStr = trim((string) $mid);
+                if ($midStr !== '' && ! str_starts_with($midStr, 'local:')) {
+                    $tebarMediaIds[] = $midStr;
+                }
+            }
+            foreach ($localAssets as $asset) {
+                if (is_string($asset->tebar_media_id) && $asset->tebar_media_id !== '') {
+                    if (! in_array($asset->tebar_media_id, $tebarMediaIds, true)) {
+                        $tebarMediaIds[] = $asset->tebar_media_id;
+                    }
+                    continue;
+                }
+                if (is_string($asset->disk_path) && $asset->disk_path !== '' && Storage::disk('local')->exists($asset->disk_path)) {
+                    $filename = (string) ($asset->renamed_name ?: ($asset->original_name ?: $asset->stored_file));
+                    $absPath = Storage::disk('local')->path($asset->disk_path);
+                    $stream = is_file($absPath) ? @fopen($absPath, 'rb') : false;
+                    try {
+                        $payload = is_resource($stream) ? $stream : (string) Storage::disk('local')->get($asset->disk_path);
+                        $upRes = $this->postService->uploadMedia($filename, $payload, $sessionKey, $sessionProfile);
+                    } finally {
+                        if (is_resource($stream)) {
+                            @fclose($stream);
+                        }
+                    }
+                    if (! ($upRes['ok'] ?? false)) {
+                        return response()->json([
+                            'ok' => false,
+                            'error' => $upRes['error'] ?? ['message' => 'Gagal mengunggah media lokal ke Tebar API.'],
+                        ], ($upRes['status'] ?? 422) >= 400 ? (int) $upRes['status'] : 422);
+                    }
+                    $uploadedId = (string) (($upRes['body']['data']['id'] ?? $upRes['body']['id'] ?? ''));
+                    if ($uploadedId !== '') {
+                        $asset->update(['tebar_media_id' => $uploadedId]);
+                        $tebarMediaIds[] = $uploadedId;
+                    }
+                }
+            }
+
+            $tebarPayload = $validated;
+            $tebarPayload['targets'] = $tebarTargets;
+            unset($tebarPayload['account_ids'], $tebarPayload['media_asset_ids']);
+            $tebarPayload['media_ids'] = $tebarMediaIds;
+
+            $result = $this->postService->createPost($tebarPayload, $sessionKey, $sessionProfile);
+            if (! $result['ok']) {
+                if ($aiograpiTargets === []) {
+                    return response()->json([
+                        'ok' => false,
+                        'error' => $result['error'],
+                    ], $result['status'] >= 400 ? $result['status'] : 422);
+                }
+                $partialErrors[] = 'Tebar API: '.($result['error']['message'] ?? 'Gagal memposting ke Tebar API.');
+            } else {
+                $tebarDispatched = true;
+                $postData = $result['body']['data'] ?? $result['body'];
+                $tebarPostId = is_array($postData) ? (string) ($postData['id'] ?? '') : '';
+                $messages[] = 'Berhasil dikirim ke Tebar API.';
+
+                if ($tebarMediaIds !== [] && Schema::hasTable('media_assets')) {
+                    $targetEntries = [];
+                    foreach ($tebarTargets as $t) {
+                        $aid = (string) $t['account_id'];
+                        $accInfo = $accountMap[$aid] ?? null;
+                        $targetEntries[] = [
+                            'context' => 'composer_post',
+                            'platform' => $accInfo['platform'] ?? 'unknown',
+                            'platform_label' => $accInfo['platform_label'] ?? 'Platform',
+                            'account_id' => $aid,
+                            'account_name' => $accInfo['display_name'] ?? $aid,
+                            'scheduled_at' => $validated['scheduled_at'] ?? null,
+                            'tebar_post_id' => $tebarPostId !== '' ? $tebarPostId : null,
+                            'caption_excerpt' => Str::limit((string) ($validated['content'] ?? ''), 90),
+                        ];
+                    }
+                    if ($targetEntries !== []) {
+                        MediaAsset::query()
+                            ->whereIn('tebar_media_id', $tebarMediaIds)
+                            ->get()
+                            ->each(fn (MediaAsset $asset) => $asset->appendUsages($targetEntries));
+                    }
+                }
+            }
+        }
+
+        // 2. Dispatch Aiograpi targets directly via AiograpiService
+        $aiograpiResults = [];
+        if ($aiograpiTargets !== []) {
+            /** @var MediaAsset $aioAsset */
+            $aioAsset = $localAssets->first();
+            $absPath = Storage::disk('local')->path($aioAsset->disk_path);
+            $filename = (string) ($aioAsset->renamed_name ?: ($aioAsset->original_name ?: $aioAsset->stored_file));
+            $mime = (string) ($aioAsset->mime_type ?? '');
+
+            foreach ($aiograpiTargets as $t) {
+                $aid = trim((string) $t['account_id']);
                 $accInfo = $accountMap[$aid] ?? null;
-                $targetEntries[] = [
-                    'context' => 'composer_post',
-                    'platform' => $accInfo['platform'] ?? 'unknown',
-                    'platform_label' => $accInfo['platform_label'] ?? 'Platform',
-                    'account_id' => (string) $aid,
-                    'account_name' => $accInfo['display_name'] ?? (string) $aid,
-                    'scheduled_at' => $validated['scheduled_at'] ?? null,
-                    'tebar_post_id' => $postId !== '' ? $postId : null,
-                    'caption_excerpt' => Str::limit((string) ($validated['content'] ?? ''), 90),
+                $conn = $this->resolveAiograpiConnectionForTarget($aid, $accInfo, $sessionProfile);
+                if (! $conn) {
+                    $partialErrors[] = "Akun {$aid} tidak memiliki koneksi Aiograpi yang aktif/dapat diakses.";
+                    continue;
+                }
+
+                $targetContent = trim((string) (($t['content'] ?? null) !== null && trim((string) $t['content']) !== ''
+                    ? $t['content']
+                    : ($validated['content'] ?? '')));
+                $opts = is_array($t['options'] ?? null) ? $t['options'] : [];
+
+                $pub = $this->aiograpiService->publishMediaPost(
+                    $conn,
+                    $absPath,
+                    $filename,
+                    $mime,
+                    $targetContent,
+                    $opts
+                );
+
+                $aiograpiResults[] = [
+                    'account_id' => $aid,
+                    'username' => '@'.($conn->username ?: $conn->session_name),
+                    'ok' => $pub['ok'],
+                    'endpoint' => $pub['endpoint'],
+                    'media_id' => $pub['media_id'],
+                    'permalink' => $pub['permalink'],
+                    'message' => $pub['message'],
+                    'comment_error' => $pub['comment_error'],
                 ];
+
+                if ($pub['ok']) {
+                    $messages[] = $pub['message'];
+                    if (! empty($pub['comment_error'])) {
+                        $partialErrors[] = '@'.($conn->username ?: $conn->session_name).' (komentar pertama): '.$pub['comment_error'];
+                    }
+                    $aioAsset->appendUsages([[
+                        'context' => 'composer_aiograpi_post',
+                        'platform' => 'instagram',
+                        'platform_label' => 'Instagram (Aiograpi)',
+                        'account_id' => $aid,
+                        'account_name' => $conn->display_name ?: '@'.($conn->username ?: $conn->session_name),
+                        'scheduled_at' => null,
+                        'tebar_post_id' => $pub['media_id'],
+                        'permalink' => $pub['permalink'],
+                        'caption_excerpt' => Str::limit($targetContent, 90),
+                    ]]);
+                } else {
+                    $partialErrors[] = '@'.($conn->username ?: $conn->session_name).': '.$pub['message'];
+                }
             }
-            if ($targetEntries !== []) {
-                MediaAsset::query()
-                    ->whereIn('tebar_media_id', $validated['media_ids'])
-                    ->get()
-                    ->each(fn (MediaAsset $asset) => $asset->appendUsages($targetEntries));
-            }
+        }
+
+        $aiograpiOkCount = count(array_filter($aiograpiResults, fn (array $r) => ! empty($r['ok'])));
+        if (! $tebarDispatched && $aiograpiOkCount === 0) {
+            return response()->json([
+                'ok' => false,
+                'error' => ['message' => implode(' | ', $partialErrors) ?: 'Gagal memposting konten.'],
+                'aiograpi_results' => $aiograpiResults,
+            ], 422);
         }
 
         return response()->json([
             'ok' => true,
+            'tebar_dispatched' => $tebarDispatched,
+            'aiograpi_results' => $aiograpiResults,
+            'partial_errors' => $partialErrors,
+            'message' => implode(' ', $messages),
             'redirect' => route('posts.index', ['refresh' => 1]),
-            'payload' => $this->fetchPosts($request, true),
+            'payload' => $tebarDispatched ? $this->fetchPosts($request, true) : null,
         ], 201);
     }
 
     /**
-     * Upload media file to POST https://api.tebar.app/v1/media/upload.
+     * Upload media file locally (MediaAsset) and optionally forward to POST https://api.tebar.app/v1/media/upload.
      */
     public function uploadMedia(Request $request): JsonResponse
     {
         $request->validate([
             'file' => ['required', 'file', 'max:102400'],
+            'skip_tebar' => ['nullable'],
         ]);
 
         if (function_exists('set_time_limit')) {
@@ -183,37 +397,9 @@ class PostController extends Controller
         }
 
         [$sessionKey, $sessionProfile] = $this->sessionCredentials($request);
+        $creds = $this->tebarClient->resolveEffectiveCredentials($sessionKey, $sessionProfile);
+        $skipTebar = $request->boolean('skip_tebar') || $creds['api_key'] === '';
 
-        $stream = @fopen($uploadPath, 'rb');
-        if ($stream === false) {
-            return response()->json([
-                'ok' => false,
-                'error' => ['message' => 'File sementara gagal dibuka untuk diunggah.'],
-            ], 422);
-        }
-
-        try {
-            $result = $this->postService->uploadMedia(
-                $file->getClientOriginalName(),
-                $stream,
-                $sessionKey,
-                $sessionProfile
-            );
-        } finally {
-            if (is_resource($stream)) {
-                @fclose($stream);
-            }
-        }
-
-        if (! $result['ok']) {
-            return response()->json([
-                'ok' => false,
-                'error' => $result['error'],
-            ], $result['status'] >= 400 ? $result['status'] : 422);
-        }
-
-        $media = $result['body']['data'] ?? $result['body'];
-        $mediaId = is_array($media) ? (string) ($media['id'] ?? '') : '';
         $mimeType = trim((string) ($file->getMimeType() ?: $file->getClientMimeType()));
         $ext = strtolower((string) ($file->getClientOriginalExtension()
             ?: ($file->guessExtension() ?: (str_starts_with($mimeType, 'video/') ? 'mp4' : 'png'))));
@@ -224,7 +410,8 @@ class PostController extends Controller
         $width = null;
         $height = null;
         if (str_starts_with($mimeType, 'image/') && function_exists('getimagesize')) {
-            $info = @getimagesize($uploadPath);
+            $localAbs = Storage::disk('local')->path($diskPath);
+            $info = @getimagesize(is_file($localAbs) ? $localAbs : $uploadPath);
             if (is_array($info)) {
                 $width = $info[0] ?? null;
                 $height = $info[1] ?? null;
@@ -232,6 +419,48 @@ class PostController extends Controller
                     $mimeType = (string) $info['mime'];
                 }
             }
+        }
+
+        $mediaId = '';
+        $media = [
+            'type' => str_starts_with($mimeType, 'video/') ? 'video' : 'image',
+            'local_only' => true,
+        ];
+
+        if (! $skipTebar) {
+            $localAbs = Storage::disk('local')->path($diskPath);
+            $stream = @fopen(is_file($localAbs) ? $localAbs : $uploadPath, 'rb');
+            if ($stream === false) {
+                return response()->json([
+                    'ok' => false,
+                    'error' => ['message' => 'File sementara gagal dibuka untuk diunggah.'],
+                ], 422);
+            }
+
+            try {
+                $result = $this->postService->uploadMedia(
+                    $file->getClientOriginalName(),
+                    $stream,
+                    $sessionKey,
+                    $sessionProfile
+                );
+            } finally {
+                if (is_resource($stream)) {
+                    @fclose($stream);
+                }
+            }
+
+            if (! $result['ok']) {
+                Storage::disk('local')->delete($diskPath);
+
+                return response()->json([
+                    'ok' => false,
+                    'error' => $result['error'],
+                ], $result['status'] >= 400 ? $result['status'] : 422);
+            }
+
+            $media = $result['body']['data'] ?? $result['body'];
+            $mediaId = is_array($media) ? (string) ($media['id'] ?? '') : '';
         }
 
         $assetRecord = MediaAsset::recordAsset([
@@ -247,16 +476,21 @@ class PostController extends Controller
             'tebar_media_id' => $mediaId !== '' ? $mediaId : null,
         ]);
 
+        if ($mediaId === '' && $assetRecord) {
+            $media['id'] = 'local:'.$assetRecord->id;
+        }
+
         return response()->json([
             'ok' => true,
             'media' => $media,
             'media_asset_id' => $assetRecord?->id,
+            'tebar_uploaded' => $mediaId !== '',
             'preview_url' => $assetRecord ? route('gallery.preview', $assetRecord) : null,
         ], 201);
     }
 
     /**
-     * Upload an existing Gallery MediaAsset to POST https://api.tebar.app/v1/media/upload for single-post composer.
+     * Prepare an existing Gallery MediaAsset for single-post composer (forwarding to Tebar API when requested/configured).
      */
     public function uploadFromGallery(Request $request): JsonResponse
     {
@@ -266,6 +500,7 @@ class PostController extends Controller
 
         $validated = $request->validate([
             'media_asset_id' => ['required', 'integer', 'min:1'],
+            'skip_tebar' => ['nullable'],
         ]);
 
         /** @var MediaAsset|null $asset */
@@ -278,38 +513,52 @@ class PostController extends Controller
         }
 
         $filename = (string) ($asset->renamed_name ?: ($asset->original_name ?: $asset->stored_file));
-        $absPath = Storage::disk('local')->path($asset->disk_path);
-        $stream = is_file($absPath) ? @fopen($absPath, 'rb') : false;
-
+        $isVideo = GalleryController::isVideoAsset($asset);
         [$sessionKey, $sessionProfile] = $this->sessionCredentials($request);
-        try {
-            $payload = is_resource($stream)
-                ? $stream
-                : (string) Storage::disk('local')->get($asset->disk_path);
-            $result = $this->postService->uploadMedia($filename, $payload, $sessionKey, $sessionProfile);
-        } finally {
-            if (is_resource($stream)) {
-                @fclose($stream);
-            }
-        }
-        if (! $result['ok']) {
-            return response()->json([
-                'ok' => false,
-                'error' => $result['error'] ?? ['message' => 'Gagal upload media galeri ke Tebar.'],
-            ], $result['status'] >= 400 ? $result['status'] : 422);
-        }
+        $creds = $this->tebarClient->resolveEffectiveCredentials($sessionKey, $sessionProfile);
+        $skipTebar = $request->boolean('skip_tebar') || $creds['api_key'] === '';
 
-        $media = $result['body']['data'] ?? $result['body'];
-        $mediaId = is_array($media) ? (string) ($media['id'] ?? '') : '';
-        if ($mediaId !== '') {
-            $asset->update(['tebar_media_id' => $mediaId]);
+        $mediaId = (string) ($asset->tebar_media_id ?? '');
+        $media = [
+            'id' => $mediaId !== '' ? $mediaId : 'local:'.$asset->id,
+            'type' => $isVideo ? 'video' : 'image',
+            'local_only' => $mediaId === '',
+        ];
+
+        if (! $skipTebar) {
+            $absPath = Storage::disk('local')->path($asset->disk_path);
+            $stream = is_file($absPath) ? @fopen($absPath, 'rb') : false;
+
+            try {
+                $payload = is_resource($stream)
+                    ? $stream
+                    : (string) Storage::disk('local')->get($asset->disk_path);
+                $result = $this->postService->uploadMedia($filename, $payload, $sessionKey, $sessionProfile);
+            } finally {
+                if (is_resource($stream)) {
+                    @fclose($stream);
+                }
+            }
+            if (! $result['ok']) {
+                return response()->json([
+                    'ok' => false,
+                    'error' => $result['error'] ?? ['message' => 'Gagal upload media galeri ke Tebar.'],
+                ], $result['status'] >= 400 ? $result['status'] : 422);
+            }
+
+            $media = $result['body']['data'] ?? $result['body'];
+            $mediaId = is_array($media) ? (string) ($media['id'] ?? '') : '';
+            if ($mediaId !== '') {
+                $asset->update(['tebar_media_id' => $mediaId]);
+            }
         }
 
         return response()->json([
             'ok' => true,
             'media' => $media,
             'media_asset_id' => $asset->id,
-            'media_kind' => GalleryController::isVideoAsset($asset) ? 'video' : 'image',
+            'media_kind' => $isVideo ? 'video' : 'image',
+            'tebar_uploaded' => $mediaId !== '',
             'name' => $filename,
             'preview_url' => route('gallery.preview', $asset),
         ], 201);
@@ -437,6 +686,76 @@ class PostController extends Controller
             $fetchAll,
             $filters
         );
+    }
+
+    /**
+     * @param  array<int, int|string>  $mediaAssetIds
+     * @param  array<int, string>  $mediaIds
+     * @return \Illuminate\Support\Collection<int, MediaAsset>
+     */
+    private function resolveReferencedMediaAssets(array $mediaAssetIds, array $mediaIds)
+    {
+        if (! Schema::hasTable('media_assets')) {
+            return collect();
+        }
+
+        $ids = array_values(array_unique(array_filter(array_map('intval', $mediaAssetIds), fn ($id) => $id > 0)));
+        $tebarIds = [];
+
+        foreach ($mediaIds as $mid) {
+            $str = trim((string) $mid);
+            if ($str === '') {
+                continue;
+            }
+            if (preg_match('/^local:(\d+)$/', $str, $m)) {
+                $ids[] = (int) $m[1];
+            } else {
+                $tebarIds[] = $str;
+            }
+        }
+
+        $ids = array_values(array_unique($ids));
+        if ($ids === [] && $tebarIds === []) {
+            return collect();
+        }
+
+        return MediaAsset::query()
+            ->when($ids !== [] && $tebarIds !== [], fn ($q) => $q->whereIn('id', $ids)->orWhereIn('tebar_media_id', $tebarIds))
+            ->when($ids !== [] && $tebarIds === [], fn ($q) => $q->whereIn('id', $ids))
+            ->when($ids === [] && $tebarIds !== [], fn ($q) => $q->whereIn('tebar_media_id', $tebarIds))
+            ->orderBy('id')
+            ->get();
+    }
+
+    /**
+     * @param  array<string, mixed>|null  $accInfo
+     */
+    private function resolveAiograpiConnectionForTarget(string $accountId, ?array $accInfo, ?string $workspaceId): ?InstagramConnection
+    {
+        if (! InstagramConnection::tableReady()) {
+            return null;
+        }
+
+        $user = Auth::user();
+        $connId = null;
+
+        if (preg_match('/^ig_priv:(\d+)$/', $accountId, $m)) {
+            $connId = (int) $m[1];
+        } elseif (! empty($accInfo['aiograpi_connection_id'])) {
+            $connId = (int) $accInfo['aiograpi_connection_id'];
+        }
+
+        if ($connId !== null && $connId > 0) {
+            return InstagramConnection::query()
+                ->accessibleBy($user, $workspaceId)
+                ->whereKey($connId)
+                ->first();
+        }
+
+        return InstagramConnection::query()
+            ->accessibleBy($user, $workspaceId)
+            ->where('tebar_account_id', $accountId)
+            ->first();
     }
 
     /**
