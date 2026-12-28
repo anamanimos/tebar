@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\DmExtensionToken;
 use App\Models\IgDmCampaign;
 use App\Models\IgDmOptout;
 use App\Models\IgDmTarget;
@@ -19,9 +20,14 @@ use Illuminate\Http\Response as HttpResponse;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Response;
+use Illuminate\Support\Str;
 use Illuminate\View\View;
+use RecursiveDirectoryIterator;
+use RecursiveIteratorIterator;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 use Throwable;
+use ZipArchive;
 
 class IgDmAutomationController extends Controller
 {
@@ -992,6 +998,111 @@ class IgDmAutomationController extends Controller
             'Cache-Control' => 'public, max-age=1800',
             'Cross-Origin-Resource-Policy' => 'same-origin',
         ]);
+    }
+
+    public function extensionTokensIndex(Request $request): JsonResponse
+    {
+        $tokens = DmExtensionToken::tableReady()
+            ? DmExtensionToken::query()
+                ->where('user_id', $request->user()?->id)
+                ->orderByDesc('id')
+                ->get()
+                ->map(fn (DmExtensionToken $t) => [
+                    'id' => $t->id,
+                    'name' => $t->name,
+                    'token_prefix' => $t->token_prefix,
+                    'last_used_wib' => $t->last_used_at
+                        ? $t->last_used_at->setTimezone('Asia/Jakarta')->format('d M Y H:i').' WIB'
+                        : 'Belum pernah dipakai',
+                    'created_wib' => optional($t->created_at)?->setTimezone('Asia/Jakarta')->format('d M Y H:i').' WIB',
+                ])
+                ->values()
+                ->all()
+            : [];
+
+        return response()->json([
+            'ok' => true,
+            'tokens' => $tokens,
+            'download_url' => route('dm.extension.download'),
+            'server_url' => url('/'),
+        ]);
+    }
+
+    public function storeExtensionToken(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'name' => ['required', 'string', 'min:2', 'max:120'],
+        ]);
+
+        $plain = 'tbr_ext_'.Str::random(40);
+        $record = DmExtensionToken::query()->create([
+            'user_id' => $request->user()->id,
+            'name' => trim((string) $validated['name']),
+            'token_hash' => hash('sha256', $plain),
+            'token_prefix' => substr($plain, 0, 14).'...',
+        ]);
+
+        return response()->json([
+            'ok' => true,
+            'token' => $plain,
+            'server_url' => url('/'),
+            'record' => [
+                'id' => $record->id,
+                'name' => $record->name,
+                'token_prefix' => $record->token_prefix,
+            ],
+            'message' => 'Token Ekstensi Chrome berhasil dibuat. Simpan token ini karena hanya ditampilkan satu kali.',
+        ], 201);
+    }
+
+    public function destroyExtensionToken(Request $request, DmExtensionToken $token): JsonResponse
+    {
+        if ((int) $token->user_id !== (int) $request->user()?->id && ! $request->user()?->isAdmin()) {
+            return response()->json(['ok' => false, 'message' => 'Tidak diizinkan.'], 403);
+        }
+
+        $token->delete();
+
+        return response()->json(['ok' => true, 'message' => 'Token ekstensi dicabut.']);
+    }
+
+    public function downloadExtensionZip(): BinaryFileResponse|JsonResponse
+    {
+        $extDir = base_path('chrome-extension');
+        if (! is_dir($extDir) || ! class_exists(ZipArchive::class)) {
+            return response()->json([
+                'ok' => false,
+                'message' => 'Paket Ekstensi Chrome belum tersedia di server.',
+            ], 404);
+        }
+
+        $tmpZip = tempnam(sys_get_temp_dir(), 'tebar_ext_').'.zip';
+        $zip = new ZipArchive;
+        if ($zip->open($tmpZip, ZipArchive::CREATE | ZipArchive::OVERWRITE) !== true) {
+            return response()->json(['ok' => false, 'message' => 'Gagal membuat arsip ZIP ekstensi.'], 500);
+        }
+
+        $iterator = new RecursiveIteratorIterator(
+            new RecursiveDirectoryIterator($extDir, RecursiveDirectoryIterator::SKIP_DOTS),
+            RecursiveIteratorIterator::LEAVES_ONLY
+        );
+
+        foreach ($iterator as $file) {
+            if (! $file->isFile()) {
+                continue;
+            }
+            $filePath = $file->getRealPath();
+            if ($filePath === false) {
+                continue;
+            }
+            $relPath = 'tebar-ig-extension/'.str_replace('\\', '/', substr($filePath, strlen($extDir) + 1));
+            $zip->addFile($filePath, $relPath);
+        }
+        $zip->close();
+
+        return response()->download($tmpZip, 'tebar-ig-target-collector-extension.zip', [
+            'Content-Type' => 'application/zip',
+        ])->deleteFileAfterSend(true);
     }
 
     /**

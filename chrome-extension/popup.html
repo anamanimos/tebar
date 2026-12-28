@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TEBAR — IG Target Collector</title>
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <div class="shell">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-logo">T</div>
+        <div>
+          <div class="brand-title">TEBAR Target Collector</div>
+          <div class="brand-sub" id="conn-badge">Belum terhubung</div>
+        </div>
+      </div>
+      <span class="dot-status" id="conn-dot"></span>
+    </header>
+
+    <!-- Target Group Selector -->
+    <section class="card group-box">
+      <div class="grid-2">
+        <label class="field">
+          <span>Workspace</span>
+          <select id="sel-workspace" class="control">
+            <option value="">Semua Akses</option>
+          </select>
+        </label>
+        <div class="field">
+          <div class="field-row">
+            <span>Grup Target DM</span>
+            <button type="button" class="link-btn" id="btn-toggle-new-group">+ Grup Baru</button>
+          </div>
+          <select id="sel-group" class="control">
+            <option value="">-- Muat koneksi dulu --</option>
+          </select>
+        </div>
+      </div>
+
+      <div id="new-group-box" class="new-group-box" hidden>
+        <input type="text" id="input-new-group-name" class="control" placeholder="Nama grup target baru..." />
+        <button type="button" id="btn-create-group" class="btn-primary btn-sm">Buat</button>
+      </div>
+    </section>
+
+    <!-- Navigation Tabs -->
+    <nav class="tabs" role="tablist">
+      <button type="button" class="tab-btn active" data-tab="scan">Dari Tab IG</button>
+      <button type="button" class="tab-btn" data-tab="bulk">Bulk Paste</button>
+      <button type="button" class="tab-btn" data-tab="settings">Koneksi</button>
+    </nav>
+
+    <div id="status-banner" class="banner" hidden></div>
+
+    <!-- TAB 1: Active IG Tab & DOM Scan -->
+    <section id="panel-scan" class="tab-panel active">
+      <div id="active-profile-card" class="card profile-card" hidden>
+        <div class="profile-info">
+          <strong id="ap-username">@username</strong>
+          <span id="ap-fullname">Nama akun</span>
+        </div>
+        <button type="button" id="btn-save-active-profile" class="btn-primary btn-sm">+ Simpan Profil Ini</button>
+      </div>
+
+      <div class="scan-toolbar">
+        <button type="button" id="btn-scan-tab" class="btn-secondary btn-sm">Scan Akun di Halaman IG</button>
+        <div class="scan-actions">
+          <button type="button" class="link-btn" id="btn-scan-all">Pilih Semua</button>
+          <button type="button" class="link-btn danger" id="btn-scan-none">Kosongkan</button>
+        </div>
+      </div>
+
+      <input type="search" id="scan-filter" class="control control-sm" placeholder="Filter hasil scan @username..." />
+
+      <div id="scan-list" class="cand-list">
+        <div class="empty-note">Buka halaman Instagram (profil, search, followers, likes, atau komentar), lalu klik <strong>Scan Akun di Halaman IG</strong>.</div>
+      </div>
+
+      <div class="panel-foot">
+        <span id="scan-count-label">0 akun dipilih</span>
+        <button type="button" id="btn-submit-scan" class="btn-primary" disabled>Tambahkan ke Grup</button>
+      </div>
+    </section>
+
+    <!-- TAB 2: Bulk Paste -->
+    <section id="panel-bulk" class="tab-panel" hidden>
+      <label class="field">
+        <span>Tempel daftar @username atau link instagram.com/... (1 per baris / dipisah koma)</span>
+        <textarea id="bulk-textarea" class="control textarea" placeholder="@seragammalang&#10;https://www.instagram.com/konveksi_malang/&#10;vendor_kaos, toko_seragam"></textarea>
+      </label>
+
+      <div class="panel-foot">
+        <span id="bulk-parsed-label">0 akun unik terdeteksi</span>
+        <button type="button" id="btn-submit-bulk" class="btn-primary" disabled>Kirim Bulk ke Grup</button>
+      </div>
+    </section>
+
+    <!-- TAB 3: Koneksi & Token -->
+    <section id="panel-settings" class="tab-panel" hidden>
+      <div class="card settings-card">
+        <label class="field">
+          <span>URL Server TEBAR</span>
+          <input type="url" id="cfg-server-url" class="control mono" placeholder="https://tebar.damaijaya.my.id" />
+        </label>
+        <label class="field">
+          <span>Token Ekstensi Chrome</span>
+          <input type="password" id="cfg-token" class="control mono" placeholder="tbr_ext_..." />
+        </label>
+        <button type="button" id="btn-save-connect" class="btn-primary">Simpan &amp; Uji Koneksi</button>
+        <p class="hint">
+          Buat Token Ekstensi di TEBAR menu <strong>DM Instagram &rarr; Grup Target &rarr; Ekstensi Chrome</strong>. Aman digunakan pada banyak profil Chrome berbeda.
+        </p>
+      </div>
+    </section>
+  </div>
+  <script src="popup.js"></script>
+</body>
+</html>

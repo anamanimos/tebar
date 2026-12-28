@@ -716,4 +716,148 @@ class TebarIgDmAutomationTest extends TestCase
         $this->expectExceptionMessage('dikarantina otomatis');
         app(\App\Services\IgDmAutomationService::class)->requireEligibleSender($sender->id, $user, $ws->id);
     }
+
+    public function test_chrome_extension_token_zip_bulk_add_and_lazy_ig_id_resolution(): void
+    {
+        $user = User::factory()->admin()->create();
+        $this->actingAs($user);
+
+        $ws = Workspace::query()->create(['id' => 'ws-ext-1', 'name' => 'Ext WS', 'is_default' => true]);
+        $this->session(['tebar_profile_id' => $ws->id]);
+
+        config([
+            'services.aiograpi.base_url' => 'https://aiograpi.nams.my.id',
+            'services.aiograpi.api_key' => 'aio_ext_key',
+        ]);
+
+        // 1. Targets page renders Extension button & modal, and ZIP download returns a valid archive
+        $this->get('/dm-automation/targets')
+            ->assertOk()
+            ->assertSee('id="btn-open-dm-extension-modal"', false)
+            ->assertSee('id="dm-extension-modal"', false);
+
+        $zipRes = $this->get('/dm-automation/extension/download');
+        $zipRes->assertOk();
+        $this->assertStringContainsString('application/zip', (string) $zipRes->headers->get('Content-Type'));
+
+        // 2. Create & list extension tokens
+        $tokRes = $this->postJson('/api/dm-automation/extension/tokens', [
+            'name' => 'Chrome Kantor',
+        ])->assertStatus(201)->assertJsonPath('ok', true);
+
+        $plainToken = (string) $tokRes->json('token');
+        $tokenId = (int) $tokRes->json('record.id');
+        $this->assertStringStartsWith('tbr_ext_', $plainToken);
+
+        $this->getJson('/api/dm-automation/extension/tokens')
+            ->assertOk()
+            ->assertJsonCount(1, 'tokens')
+            ->assertJsonPath('tokens.0.name', 'Chrome Kantor');
+
+        // 3. Switch to unauthenticated HTTP client simulating Chrome Extension using Bearer token
+        auth()->logout();
+        $this->getJson('/api/ext/dm/context')->assertStatus(401);
+
+        $this->options('/api/ext/dm/targets/add')
+            ->assertStatus(204)
+            ->assertHeader('Access-Control-Allow-Origin', '*');
+
+        $this->withToken($plainToken)
+            ->getJson('/api/ext/dm/context')
+            ->assertOk()
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('token_name', 'Chrome Kantor')
+            ->assertJsonPath('workspaces.0.id', 'ws-ext-1');
+
+        // Create target group via extension
+        $grpRes = $this->withToken($plainToken)
+            ->postJson('/api/ext/dm/groups', [
+                'name' => 'Prospek Dari Chrome',
+                'workspace_id' => $ws->id,
+                'keyword' => 'chrome_ext',
+            ])->assertStatus(201)->assertJsonPath('ok', true);
+
+        $groupId = (int) $grpRes->json('group.id');
+
+        // Single add + Bulk Paste (with duplicate & reserved /explore/ path filtering)
+        $addRes = $this->withToken($plainToken)
+            ->postJson('/api/ext/dm/targets/add', [
+                'group_id' => $groupId,
+                'workspace_id' => $ws->id,
+                'targets' => [
+                    ['username' => '@sekolah_alpha', 'full_name' => 'Sekolah Alpha'],
+                ],
+                'raw_text' => "https://www.instagram.com/sekolah_beta/\n@sekolah_alpha\nhttps://www.instagram.com/explore/\nvendor_gamma, toko.delta",
+            ])->assertStatus(201)
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('added_count', 4)
+            ->assertJsonPath('total_in_group', 4);
+
+        $alphaItem = IgDmTargetGroupItem::query()->where('group_id', $groupId)->where('username', 'sekolah_alpha')->firstOrFail();
+        $this->assertSame('pending:sekolah_alpha', $alphaItem->ig_user_id);
+
+        // 4. Create DM campaign from the extension group & verify lazy user_info_by_username resolution before direct_send
+        $this->actingAs($user);
+        $this->session(['tebar_profile_id' => $ws->id]);
+
+        $sender = InstagramConnection::query()->create([
+            'user_id' => $user->id,
+            'workspace_id' => $ws->id,
+            'session_name' => 'ig_ext_sender',
+            'ig_user_id' => '6001',
+            'username' => 'sender_ext',
+            'display_name' => 'Sender Ext',
+            'status' => 'active',
+        ]);
+
+        $campRes = $this->postJson('/api/dm-automation/campaigns', [
+            'name' => 'Campaign Ekstensi Chrome',
+            'target_group_id' => $groupId,
+            'sender_connection_id' => $sender->id,
+            'hourly_limit' => 5,
+            'daily_limit' => 20,
+            'delay_min_seconds' => 120,
+            'delay_max_seconds' => 240,
+            'message_variants' => ['Halo Kak @{{username}}'],
+            'start_now' => false,
+        ])->assertStatus(201);
+
+        $camp = IgDmCampaign::query()->findOrFail($campRes->json('campaign_id'));
+
+        Http::fake([
+            'https://aiograpi.nams.my.id/api/call/user_info_by_username' => Http::response([
+                'ok' => true,
+                'result' => [
+                    'pk' => '44556677',
+                    'username' => 'sekolah_alpha',
+                    'full_name' => 'SMA Negeri Alpha',
+                ],
+            ], 200),
+            'https://aiograpi.nams.my.id/api/call/direct_send' => Http::response([
+                'ok' => true,
+                'result' => ['id' => 'dm_resolved_1'],
+            ], 200),
+        ]);
+
+        $step = app(\App\Services\IgDmAutomationService::class)->processSingleStep($camp->fresh(), true);
+        $this->assertSame('sent', $step['status']);
+
+        $firstTarget = $camp->targets()->orderBy('id')->firstOrFail();
+        $this->assertSame('44556677', $firstTarget->ig_user_id);
+        $this->assertSame('sent', $firstTarget->status);
+        $this->assertSame('44556677', $alphaItem->fresh()->ig_user_id);
+
+        Http::assertSent(fn ($req) => str_ends_with($req->url(), '/api/call/direct_send')
+            && data_get($req->data(), 'kwargs.user_ids') === [44556677]);
+
+        // 5. Revoke token blocks further extension requests
+        $this->deleteJson("/api/dm-automation/extension/tokens/{$tokenId}")
+            ->assertOk()
+            ->assertJsonPath('ok', true);
+
+        auth()->logout();
+        $this->withToken($plainToken)
+            ->getJson('/api/ext/dm/context')
+            ->assertStatus(401);
+    }
 }

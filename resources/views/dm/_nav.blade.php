@@ -146,6 +146,7 @@
   </div>
 
   <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+    <button type="button" class="btn-secondary" id="btn-open-dm-extension-modal" style="height:32px;padding:0 12px;font-size:12px;">Ekstensi Chrome</button>
     <a href="{{ route('akun.index') }}" class="btn-secondary" style="height:32px;padding:0 12px;font-size:12px;">Kelola Akun Aiograpi</a>
     <a href="{{ route('dm.export') }}" class="btn-secondary" style="height:32px;padding:0 12px;font-size:12px;">
       <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
@@ -323,3 +324,5 @@
     return { syncIndicators, state };
   };
 </script>
+
+@include('dm._extension-modal')

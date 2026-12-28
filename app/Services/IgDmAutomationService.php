@@ -519,6 +519,79 @@ class IgDmAutomationService
         // Render round-robin variant text first
         $rendered = $this->renderNextMessage($campaign, $target);
 
+        $minDelay = max(15, (int) $campaign->delay_min_seconds);
+        $maxDelay = max($minDelay, (int) $campaign->delay_max_seconds);
+        $nextDelay = random_int($minDelay, $maxDelay);
+
+        // If target came from Chrome Extension / Bulk Paste without numeric ig_user_id, resolve it lazily now
+        $idRes = $this->resolvePendingTargetNumericId($sender, $target, $campaign);
+        if (! $idRes['ok']) {
+            $errMsg = (string) ($idRes['error'] ?? 'Gagal mendapatkan ID numerik akun Instagram target.');
+            $target->update([
+                'status' => 'failed',
+                'sender_connection_id' => $sender->id,
+                'rendered_message' => $rendered['text'],
+                'variant_index' => $rendered['index'],
+                'error_message' => $errMsg,
+            ]);
+            if ($idRes['paused']) {
+                return [
+                    'status' => 'error_paused',
+                    'message' => $errMsg,
+                    'sent' => 0,
+                    'skipped' => $result['skipped'],
+                    'failed' => 1,
+                    'paused' => true,
+                ];
+            }
+
+            $remaining = $campaign->targets()
+                ->where('is_selected', true)
+                ->whereIn('status', ['pending', 'queued'])
+                ->count();
+            $campaign->update([
+                'status' => $remaining === 0 ? 'completed' : 'running',
+                'completed_at' => $remaining === 0 ? now() : null,
+                'next_run_at' => $remaining === 0 ? null : now()->addSeconds($nextDelay),
+            ]);
+
+            return [
+                'status' => 'failed',
+                'message' => 'Gagal kirim ke @'.$target->username.': '.$errMsg,
+                'sent' => 0,
+                'skipped' => $result['skipped'],
+                'failed' => 1,
+                'paused' => false,
+            ];
+        }
+
+        // Re-check skip history/optout now that numeric ig_user_id is guaranteed
+        if ($this->shouldSkipTarget($campaign, $target)) {
+            $target->update([
+                'status' => 'skipped',
+                'error_message' => 'Dilewati (sudah pernah di-DM atau ada di daftar abaikan).',
+            ]);
+            $result['skipped']++;
+            $remaining = $campaign->targets()
+                ->where('is_selected', true)
+                ->whereIn('status', ['pending', 'queued'])
+                ->count();
+            $campaign->update([
+                'status' => $remaining === 0 ? 'completed' : 'running',
+                'completed_at' => $remaining === 0 ? now() : null,
+                'next_run_at' => $remaining === 0 ? null : now()->addSeconds(5),
+            ]);
+
+            return [
+                'status' => 'skipped',
+                'message' => 'Target @'.$target->username.' dilewati.',
+                'sent' => 0,
+                'skipped' => $result['skipped'],
+                'failed' => 0,
+                'paused' => false,
+            ];
+        }
+
         // Optional: Follow target account via Aiograpi before sending DM
         if ($campaign->follow_before_dm && $target->followed_at === null) {
             $followRes = $this->aiograpi->callMethod(
@@ -704,6 +777,18 @@ class IgDmAutomationService
                 'handle' => ltrim((string) $target->username, '@'),
                 'keyword' => (string) ($campaign->keyword ?? ''),
             ]);
+        }
+
+        $idRes = $this->resolvePendingTargetNumericId($sender, $target, $campaign, 'saat resolve ID manual');
+        if (! $idRes['ok']) {
+            $errMsg = (string) ($idRes['error'] ?? 'Gagal mendapatkan ID numerik target Instagram.');
+            $target->update([
+                'status' => 'failed',
+                'sender_connection_id' => $sender->id,
+                'error_message' => $errMsg,
+            ]);
+
+            throw new RuntimeException($errMsg);
         }
 
         $shouldFollow = $followFirst ?? (bool) $campaign->follow_before_dm;
@@ -1029,10 +1114,17 @@ class IgDmAutomationService
 
     private function shouldSkipTarget(IgDmCampaign $campaign, IgDmTarget $target): bool
     {
+        $cleanUser = strtolower(ltrim(trim((string) $target->username), '@'));
+
         if (IgDmOptout::tableReady()) {
             $optedOut = IgDmOptout::query()
                 ->when($campaign->workspace_id !== null && $campaign->workspace_id !== '', fn ($q) => $q->where('workspace_id', $campaign->workspace_id))
-                ->where('ig_user_id', $target->ig_user_id)
+                ->where(function ($q) use ($target, $cleanUser): void {
+                    $q->where('ig_user_id', $target->ig_user_id);
+                    if ($cleanUser !== '') {
+                        $q->orWhereRaw('LOWER(username) = ?', [$cleanUser]);
+                    }
+                })
                 ->exists();
             if ($optedOut) {
                 return true;
@@ -1042,13 +1134,253 @@ class IgDmAutomationService
         if ($campaign->skip_already_dmed) {
             return IgDmTarget::query()
                 ->when($campaign->workspace_id !== null && $campaign->workspace_id !== '', fn ($q) => $q->where('workspace_id', $campaign->workspace_id))
-                ->where('ig_user_id', $target->ig_user_id)
                 ->where('status', 'sent')
                 ->where('id', '!=', $target->id)
+                ->where(function ($q) use ($target, $cleanUser): void {
+                    $q->where('ig_user_id', $target->ig_user_id);
+                    if ($cleanUser !== '') {
+                        $q->orWhereRaw('LOWER(username) = ?', [$cleanUser]);
+                    }
+                })
                 ->exists();
         }
 
         return false;
+    }
+
+    /**
+     * Resolve numeric Instagram user_id for extension-collected targets stored with `pending:<username>`.
+     *
+     * @return array{ok: bool, paused: bool, error: string|null}
+     */
+    private function resolvePendingTargetNumericId(
+        InstagramConnection $sender,
+        IgDmTarget $target,
+        ?IgDmCampaign $campaign = null,
+        string $phaseLabel = ''
+    ): array {
+        $currentId = trim((string) $target->ig_user_id);
+        if ($currentId !== '' && ctype_digit($currentId)) {
+            return ['ok' => true, 'paused' => false, 'error' => null];
+        }
+
+        $username = ltrim(trim((string) $target->username), '@');
+        if ($username === '') {
+            return ['ok' => false, 'paused' => false, 'error' => 'Username target kosong sehingga tidak bisa resolve ID Instagram.'];
+        }
+
+        $res = $this->aiograpi->callMethod(
+            'user_info_by_username',
+            $sender->session_name,
+            [],
+            ['username' => $username, 'use_cache' => true],
+            true,
+            $sender->proxy
+        );
+
+        if (! ($res['ok'] ?? false)) {
+            $errMsg = (string) ($res['message'] ?? 'Gagal mengambil profil @'.$username.' dari Aiograpi.');
+            if ($this->isFatalCircuitBreakerError($errMsg)) {
+                $friendly = $this->quarantineSenderOnFatalError($sender, $errMsg, $campaign, $phaseLabel);
+
+                return ['ok' => false, 'paused' => true, 'error' => $friendly];
+            }
+
+            return ['ok' => false, 'paused' => false, 'error' => $errMsg];
+        }
+
+        $userObj = is_array($res['result'] ?? null) ? $res['result'] : [];
+        $resolvedPk = trim((string) ($userObj['pk'] ?? $userObj['id'] ?? ''));
+        if ($resolvedPk === '' || ! ctype_digit($resolvedPk)) {
+            return ['ok' => false, 'paused' => false, 'error' => 'ID Instagram @'.$username.' tidak ditemukan pada respons Aiograpi.'];
+        }
+
+        $updates = ['ig_user_id' => $resolvedPk];
+        $fullName = trim((string) ($userObj['full_name'] ?? ''));
+        $avatar = trim((string) ($userObj['profile_pic_url'] ?? $userObj['profile_pic_url_hd'] ?? ''));
+        if (($target->full_name === null || trim((string) $target->full_name) === '') && $fullName !== '') {
+            $updates['full_name'] = $fullName;
+        }
+        if (($target->avatar_url === null || trim((string) $target->avatar_url) === '') && $avatar !== '') {
+            $updates['avatar_url'] = $avatar;
+        }
+        $target->update($updates);
+
+        if ($campaign && $campaign->target_group_id && IgDmTargetGroupItem::tableReady()) {
+            $alreadyGroupItem = IgDmTargetGroupItem::query()
+                ->where('group_id', $campaign->target_group_id)
+                ->where('ig_user_id', $resolvedPk)
+                ->exists();
+            if (! $alreadyGroupItem) {
+                IgDmTargetGroupItem::query()
+                    ->where('group_id', $campaign->target_group_id)
+                    ->whereRaw('LOWER(username) = ?', [strtolower($username)])
+                    ->update(['ig_user_id' => $resolvedPk]);
+            }
+        }
+
+        return ['ok' => true, 'paused' => false, 'error' => null];
+    }
+
+    /**
+     * Parse raw usernames or instagram.com profile URLs (multiline/comma/whitespace) into normalized target entries.
+     *
+     * @return array<int, array{username: string, ig_user_id: string, full_name: string|null, avatar_url: string|null, biography: string|null, is_private: bool, is_verified: bool, source_label: string}>
+     */
+    public function parseBulkInstagramInput(string $rawText, string $sourceLabel = 'chrome_ext_bulk'): array
+    {
+        $reserved = [
+            'explore', 'reels', 'reel', 'p', 'tv', 'stories', 'direct', 'accounts',
+            'about', 'legal', 'privacy', 'terms', 'developer', 'api', 'directory',
+            'nametag', 'challenge', 'session', 'emails', 'qr', 'your_activity',
+        ];
+
+        $tokens = preg_split('/[\r\n,;\s]+/', trim($rawText)) ?: [];
+        $parsed = [];
+        $seen = [];
+
+        foreach ($tokens as $tok) {
+            $tok = trim($tok);
+            if ($tok === '') {
+                continue;
+            }
+
+            $username = '';
+            if (preg_match('#(?:https?://)?(?:www\.)?instagram\.com/([^/?\#]+)#i', $tok, $m)) {
+                $username = ltrim(trim($m[1]), '@');
+            } else {
+                $username = ltrim($tok, '@/');
+                $username = explode('?', $username)[0];
+                $username = explode('/', $username)[0];
+            }
+
+            $lower = strtolower($username);
+            if (
+                $lower === ''
+                || in_array($lower, $reserved, true)
+                || preg_match('/^[a-z0-9._]{1,30}$/', $lower) !== 1
+                || isset($seen[$lower])
+            ) {
+                continue;
+            }
+
+            $seen[$lower] = true;
+            $parsed[] = [
+                'username' => $lower,
+                'ig_user_id' => 'pending:'.$lower,
+                'full_name' => null,
+                'avatar_url' => null,
+                'biography' => null,
+                'is_private' => false,
+                'is_verified' => false,
+                'source_label' => $sourceLabel,
+            ];
+        }
+
+        return $parsed;
+    }
+
+    /**
+     * Upsert Chrome-extension or bulk-pasted accounts into a target group without duplicating usernames or IDs.
+     *
+     * @param  array<int, array<string, mixed>>  $items
+     * @return array{added: int, updated: int, skipped: int, total_in_group: int}
+     */
+    public function upsertTargetsIntoGroup(
+        IgDmTargetGroup $group,
+        array $items,
+        ?string $workspaceId = null,
+        string $defaultSourceLabel = 'chrome_ext'
+    ): array {
+        $reserved = [
+            'explore', 'reels', 'reel', 'p', 'tv', 'stories', 'direct', 'accounts',
+            'about', 'legal', 'privacy', 'terms', 'developer', 'api', 'directory', 'nametag',
+        ];
+
+        $added = 0;
+        $updated = 0;
+        $skipped = 0;
+
+        foreach ($items as $raw) {
+            if (! is_array($raw)) {
+                $skipped++;
+                continue;
+            }
+
+            $username = ltrim(trim((string) ($raw['username'] ?? '')), '@/');
+            $username = explode('?', $username)[0];
+            $username = explode('/', $username)[0];
+            $lower = strtolower($username);
+
+            if ($lower === '' || in_array($lower, $reserved, true) || preg_match('/^[a-z0-9._]{1,30}$/', $lower) !== 1) {
+                $skipped++;
+                continue;
+            }
+
+            if (array_key_exists('is_selected', $raw) && ! $raw['is_selected']) {
+                $skipped++;
+                continue;
+            }
+
+            $rawId = trim((string) ($raw['ig_user_id'] ?? ''));
+            $effectiveId = ($rawId !== '' && ctype_digit($rawId)) ? $rawId : ('pending:'.$lower);
+
+            $existing = IgDmTargetGroupItem::query()
+                ->where('group_id', $group->id)
+                ->where(function ($q) use ($effectiveId, $lower): void {
+                    $q->where('ig_user_id', $effectiveId)
+                        ->orWhereRaw('LOWER(username) = ?', [$lower]);
+                })
+                ->first();
+
+            $fullName = isset($raw['full_name']) && trim((string) $raw['full_name']) !== '' ? trim((string) $raw['full_name']) : null;
+            $avatarUrl = isset($raw['avatar_url']) && trim((string) $raw['avatar_url']) !== '' ? trim((string) $raw['avatar_url']) : null;
+            $bio = isset($raw['biography']) && trim((string) $raw['biography']) !== '' ? trim((string) $raw['biography']) : null;
+
+            if ($existing) {
+                $patch = ['is_selected' => true];
+                if (ctype_digit($effectiveId) && ! ctype_digit((string) $existing->ig_user_id)) {
+                    $patch['ig_user_id'] = $effectiveId;
+                }
+                if ($fullName !== null && ($existing->full_name === null || trim((string) $existing->full_name) === '')) {
+                    $patch['full_name'] = $fullName;
+                }
+                if ($avatarUrl !== null && ($existing->avatar_url === null || trim((string) $existing->avatar_url) === '')) {
+                    $patch['avatar_url'] = $avatarUrl;
+                }
+                if ($bio !== null && ($existing->biography === null || trim((string) $existing->biography) === '')) {
+                    $patch['biography'] = $bio;
+                }
+                $existing->update($patch);
+                $updated++;
+                continue;
+            }
+
+            IgDmTargetGroupItem::query()->create([
+                'group_id' => $group->id,
+                'workspace_id' => $workspaceId ?: $group->workspace_id,
+                'ig_user_id' => $effectiveId,
+                'username' => $lower,
+                'full_name' => $fullName,
+                'avatar_url' => $avatarUrl,
+                'biography' => $bio,
+                'follower_count' => isset($raw['follower_count']) && is_numeric($raw['follower_count']) ? (int) $raw['follower_count'] : null,
+                'is_private' => (bool) ($raw['is_private'] ?? false),
+                'is_verified' => (bool) ($raw['is_verified'] ?? false),
+                'source_label' => isset($raw['source_label']) && trim((string) $raw['source_label']) !== ''
+                    ? trim((string) $raw['source_label'])
+                    : $defaultSourceLabel,
+                'is_selected' => true,
+            ]);
+            $added++;
+        }
+
+        return [
+            'added' => $added,
+            'updated' => $updated,
+            'skipped' => $skipped,
+            'total_in_group' => $group->items()->count(),
+        ];
     }
 
     /**

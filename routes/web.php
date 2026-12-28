@@ -9,6 +9,7 @@ use App\Http\Controllers\ContactController;
 use App\Http\Controllers\DraftController;
 use App\Http\Controllers\GalleryController;
 use App\Http\Controllers\IgDmAutomationController;
+use App\Http\Controllers\IgDmExtensionController;
 use App\Http\Controllers\InboxController;
 use App\Http\Controllers\InstagramController;
 use App\Http\Controllers\PostController;
@@ -25,6 +26,12 @@ Route::post('/connect/{token}/start', [WhatsappController::class, 'startInviteCo
 Route::get('/connect/{token}/status', [WhatsappController::class, 'checkInviteStatus'])->name('connect.invite.status');
 Route::post('/connect/{token}/pair', [WhatsappController::class, 'requestInvitePairingCode'])->name('connect.invite.pair');
 Route::post('/webhooks/gowa', [InboxController::class, 'gowaWebhook'])->name('webhooks.gowa');
+
+// Chrome Extension Bearer API for IG DM Target Groups (multi-profile safe, CORS enabled)
+Route::options('/api/ext/{any}', [IgDmExtensionController::class, 'preflight'])->where('any', '.*');
+Route::get('/api/ext/dm/context', [IgDmExtensionController::class, 'context'])->name('api.ext.dm.context');
+Route::post('/api/ext/dm/groups', [IgDmExtensionController::class, 'createGroup'])->name('api.ext.dm.groups.store');
+Route::post('/api/ext/dm/targets/add', [IgDmExtensionController::class, 'addTargets'])->name('api.ext.dm.targets.add');
 
 // Auth & SSO Damai Jaya
 Route::middleware('guest')->group(function () {
@@ -173,6 +180,11 @@ Route::middleware(['auth', 'active.user'])->group(function () {
     Route::get('/dm-automation/campaigns/{campaign}', [IgDmAutomationController::class, 'campaignShow'])->name('dm.campaigns.show');
     Route::get('/dm-automation/results', [IgDmAutomationController::class, 'resultsIndex'])->name('dm.results');
     Route::get('/dm-automation/export', [IgDmAutomationController::class, 'exportCsv'])->name('dm.export');
+    Route::get('/dm-automation/extension/download', [IgDmAutomationController::class, 'downloadExtensionZip'])->name('dm.extension.download');
+
+    Route::get('/api/dm-automation/extension/tokens', [IgDmAutomationController::class, 'extensionTokensIndex'])->name('api.dm.ext.tokens.index');
+    Route::post('/api/dm-automation/extension/tokens', [IgDmAutomationController::class, 'storeExtensionToken'])->name('api.dm.ext.tokens.store');
+    Route::delete('/api/dm-automation/extension/tokens/{token}', [IgDmAutomationController::class, 'destroyExtensionToken'])->name('api.dm.ext.tokens.destroy');
 
     Route::get('/api/dm-automation/avatar', [IgDmAutomationController::class, 'proxyAvatar'])->name('api.dm.avatar');
     Route::post('/api/dm-automation/search', [IgDmAutomationController::class, 'search'])->name('api.dm.search');
