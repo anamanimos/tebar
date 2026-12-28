@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\InstagramConnection;
 use App\Models\Setting;
 use App\Models\User;
+use App\Models\Workspace;
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Http;
@@ -134,7 +135,7 @@ class AiograpiService
      *
      * @return array{ok: bool, sessions: array<int, array<string, mixed>>, message?: string}
      */
-    public function listServerSessions(): array
+    public function listServerSessions(?string $activeWorkspaceId = null): array
     {
         $cfg = $this->resolveConfig();
         if (! $cfg['is_configured']) {
@@ -158,17 +159,31 @@ class AiograpiService
             ? InstagramConnection::query()->get()->keyBy('session_name')
             : collect();
 
+        $wsNames = Schema::hasTable('workspaces')
+            ? Workspace::query()->pluck('name', 'id')->all()
+            : [];
+
+        $activeWs = trim((string) $activeWorkspaceId);
         $loadedSet = array_flip($status['loaded']);
         $items = [];
         foreach ($status['sessions'] as $name) {
             /** @var InstagramConnection|null $local */
             $local = $localBySession->get($name);
+            $linkedWsId = $local && trim((string) $local->workspace_id) !== '' ? (string) $local->workspace_id : null;
+            $linkedWsName = $linkedWsId !== null ? (string) ($wsNames[$linkedWsId] ?? $linkedWsId) : null;
+            $isLinked = $local !== null;
+            $inActiveWs = $isLinked && $activeWs !== '' && $linkedWsId === $activeWs;
+
             $items[] = [
                 'session_name' => $name,
                 'is_loaded' => isset($loadedSet[$name]),
+                'is_linked' => $isLinked,
+                'linked_in_active_workspace' => $inActiveWs,
                 'linked_connection_id' => $local?->id,
                 'linked_username' => $local?->username,
-                'linked_workspace_id' => $local?->workspace_id,
+                'linked_display_name' => $local?->display_name,
+                'linked_workspace_id' => $linkedWsId,
+                'linked_workspace_name' => $linkedWsName,
                 'linked_tebar_account_id' => $local?->tebar_account_id,
             ];
         }

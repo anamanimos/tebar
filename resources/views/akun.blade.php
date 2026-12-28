@@ -872,7 +872,8 @@
         if (!listEl) return;
         listEl.innerHTML = '<div style="font-size:12.5px;color:var(--muted-text);padding:10px 0;">Memuat daftar session dari Aiograpi...</div>';
         try {
-          const res = await fetch(window.__TEBAR_IG_SESSIONS_URL__, { headers: { Accept: 'application/json' } });
+          const wsParam = encodeURIComponent(window.__TEBAR_ACTIVE_WORKSPACE_ID__ || '');
+          const res = await fetch(`${window.__TEBAR_IG_SESSIONS_URL__}?workspace_id=${wsParam}`, { headers: { Accept: 'application/json' } });
           const data = await res.json().catch(() => ({}));
           const sessions = data.sessions || [];
           if (!res.ok || !data.ok) {
@@ -885,20 +886,35 @@
           }
 
           listEl.innerHTML = sessions.map((s, idx) => {
+            const isLinked = Boolean(s.is_linked);
+            const inActiveWs = Boolean(s.linked_in_active_workspace);
+            const statusPill = isLinked
+              ? (inActiveWs
+                  ? '<span class="akun-conn-pill is-ok">Sudah Terhubung</span>'
+                  : `<span class="akun-conn-pill is-warn">Terhubung: ${s.linked_workspace_name || 'Workspace lain'}</span>`)
+              : '<span class="akun-conn-pill">Belum Terhubung</span>';
             const badges = [
               s.is_loaded ? '<span style="color:#047857;">Loaded</span>' : '<span>Idle</span>',
               s.linked_username ? '@' + s.linked_username : '',
-              s.linked_tebar_account_id ? 'Tertaut Tebar' : '',
+              s.linked_tebar_account_id ? '2 Koneksi (Tebar)' : '',
             ].filter(Boolean).join(' · ');
+
+            const connectBtnHtml = isLinked
+              ? `<button type="button" class="btn-secondary" disabled title="Satu sesi server hanya bisa terhubung ke 1 workspace" style="height:30px;padding:0 11px;font-size:11.5px;opacity:0.7;cursor:not-allowed;">${inActiveWs ? 'Terhubung' : 'Dipakai'}</button>`
+              : `<button type="button" class="btn-primary" data-ig-srv-idx="${idx}" style="height:30px;padding:0 11px;font-size:12px;">Hubungkan</button>`;
+
             return `
-              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:9px 11px;border:1px solid var(--border);border-radius:10px;">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:9px 11px;border:1px solid var(--border);border-radius:10px;${isLinked ? 'background:#f8fafc;' : ''}">
                 <div style="min-width:0;flex:1;">
-                  <div class="font-mono" style="font-size:12.5px;font-weight:700;color:var(--heading);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${s.session_name}</div>
-                  <div style="font-size:11px;color:var(--muted-text);">${badges}</div>
+                  <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+                    <span class="font-mono" style="font-size:12.5px;font-weight:700;color:var(--heading);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${s.session_name}</span>
+                    ${statusPill}
+                  </div>
+                  <div style="font-size:11px;color:var(--muted-text);margin-top:2px;">${badges}</div>
                 </div>
                 <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
                   <button type="button" class="btn-secondary" data-ig-srv-export="${idx}" style="height:30px;padding:0 10px;font-size:11.5px;">Ekspor</button>
-                  <button type="button" class="btn-primary" data-ig-srv-idx="${idx}" style="height:30px;padding:0 11px;font-size:12px;">Hubungkan</button>
+                  ${connectBtnHtml}
                 </div>
               </div>
             `;

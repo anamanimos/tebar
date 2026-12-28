@@ -271,11 +271,53 @@ class TebarInstagramAiograpiTest extends TestCase
 
         $this->getJson('/api/instagram/sessions')
             ->assertOk()
-            ->assertJsonPath('sessions.0.session_name', 'ig_srv_1');
+            ->assertJsonPath('sessions.0.session_name', 'ig_srv_1')
+            ->assertJsonPath('sessions.0.is_linked', false);
 
         $this->getJson('/api/instagram/sessions/ig_srv_1/export')
             ->assertOk()
             ->assertJsonPath('session_name', 'ig_srv_1')
             ->assertJsonPath('settings.cookies.sessionid', 'imported-1');
+
+        // Attach ig_srv_1 to workspace A, verify it's marked linked & cannot be attached to workspace B
+        $wsB = Workspace::query()->create([
+            'id' => 'ws-other-ig',
+            'name' => 'Workspace Lain',
+            'owner_id' => $admin->id,
+        ]);
+
+        $this->postJson('/api/instagram/connect', [
+            'mode' => 'server_session',
+            'session_name' => 'ig_srv_1',
+            'workspace_id' => $ws->id,
+        ])->assertCreated()
+            ->assertJsonPath('ok', true);
+
+        $this->getJson('/api/instagram/sessions?workspace_id='.$ws->id)
+            ->assertOk()
+            ->assertJsonPath('sessions.0.is_linked', true)
+            ->assertJsonPath('sessions.0.linked_in_active_workspace', true)
+            ->assertJsonPath('sessions.0.linked_workspace_name', 'WS User');
+
+        $this->getJson('/api/instagram/sessions?workspace_id='.$wsB->id)
+            ->assertOk()
+            ->assertJsonPath('sessions.0.is_linked', true)
+            ->assertJsonPath('sessions.0.linked_in_active_workspace', false)
+            ->assertJsonPath('sessions.0.linked_workspace_name', 'WS User');
+
+        $this->postJson('/api/instagram/connect', [
+            'mode' => 'server_session',
+            'session_name' => 'ig_srv_1',
+            'workspace_id' => $wsB->id,
+        ])->assertStatus(422)
+            ->assertJsonPath('ok', false);
+
+        // Also reject duplicate attach in same workspace
+        $this->postJson('/api/instagram/connect', [
+            'mode' => 'server_session',
+            'session_name' => 'ig_srv_1',
+            'workspace_id' => $ws->id,
+        ])->assertStatus(422)
+            ->assertJsonPath('ok', false);
     }
 }

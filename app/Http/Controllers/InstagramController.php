@@ -4,11 +4,13 @@ namespace App\Http\Controllers;
 
 use App\Models\InstagramConnection;
 use App\Models\User;
+use App\Models\Workspace;
 use App\Services\AiograpiService;
 use App\Services\WorkspaceContextResolver;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Throwable;
 
@@ -42,7 +44,8 @@ class InstagramController extends Controller
             ], 422);
         }
 
-        $res = $this->aiograpi->listServerSessions();
+        $activeWs = trim((string) ($request->query('workspace_id') ?: app(WorkspaceContextResolver::class)->activeWorkspaceId($request, $request->user())));
+        $res = $this->aiograpi->listServerSessions($activeWs);
 
         return response()->json([
             'ok' => $res['ok'],
@@ -128,6 +131,13 @@ class InstagramController extends Controller
             return response()->json(['ok' => false, 'message' => 'Pilih session yang tersedia di server Aiograpi.'], 422);
         }
 
+        if ($mode === 'server_session') {
+            $conflict = $this->findWorkspaceConflict($sessionName, null, $workspaceId, true, $tebarAccountId);
+            if ($conflict !== null) {
+                return response()->json(['ok' => false, 'message' => $conflict], 422);
+            }
+        }
+
         try {
             $authResult = match ($mode) {
                 'sessionid' => $this->handleSessionIdConnect($validated, $sessionName),
@@ -140,6 +150,17 @@ class InstagramController extends Controller
                 'ok' => false,
                 'message' => $e->getMessage(),
             ], 422);
+        }
+
+        $conflictAfter = $this->findWorkspaceConflict(
+            $authResult['session_name'],
+            $authResult['ig_user_id'] ?? null,
+            $workspaceId,
+            $mode === 'server_session',
+            $tebarAccountId
+        );
+        if ($conflictAfter !== null) {
+            return response()->json(['ok' => false, 'message' => $conflictAfter], 422);
         }
 
         // Persist connection locally; reuse existing row if session_name or tebar_account_id already exists
@@ -421,5 +442,70 @@ class InstagramController extends Controller
         }
 
         return $connection->user_id !== null && (int) $connection->user_id === (int) $user->id;
+    }
+
+    /**
+     * Ensure a server session (or Instagram account) can only belong to 1 workspace.
+     */
+    private function findWorkspaceConflict(
+        string $sessionName,
+        ?string $igUserId,
+        string $targetWorkspaceId,
+        bool $isServerAttach,
+        string $tebarAccountId = ''
+    ): ?string {
+        $existing = InstagramConnection::query()
+            ->where('session_name', $sessionName)
+            ->first();
+
+        if ($existing) {
+            $existingWs = trim((string) ($existing->workspace_id ?? ''));
+            if ($existingWs !== $targetWorkspaceId && ($existingWs !== '' || $targetWorkspaceId !== '')) {
+                $wsLabel = $this->resolveWorkspaceLabel($existingWs);
+
+                return "Session '{$sessionName}' sudah terhubung di workspace {$wsLabel}. Satu session hanya bisa terhubung ke 1 workspace.";
+            }
+
+            if ($isServerAttach && ! ($tebarAccountId !== '' && trim((string) $existing->tebar_account_id) === '')) {
+                $wsLabel = $this->resolveWorkspaceLabel($existingWs);
+
+                return "Session '{$sessionName}' sudah terhubung di workspace {$wsLabel}.";
+            }
+        }
+
+        $cleanIgId = trim((string) $igUserId);
+        if ($cleanIgId !== '') {
+            $otherByIg = InstagramConnection::query()
+                ->where('ig_user_id', $cleanIgId)
+                ->where('session_name', '!=', $sessionName)
+                ->first();
+
+            if ($otherByIg) {
+                $otherWs = trim((string) ($otherByIg->workspace_id ?? ''));
+                if ($otherWs !== $targetWorkspaceId) {
+                    $wsLabel = $this->resolveWorkspaceLabel($otherWs);
+                    $handle = $otherByIg->username ? '@'.$otherByIg->username : $otherByIg->session_name;
+
+                    return "Akun Instagram {$handle} sudah terhubung di workspace {$wsLabel}. Satu akun hanya bisa terhubung ke 1 workspace.";
+                }
+            }
+        }
+
+        return null;
+    }
+
+    private function resolveWorkspaceLabel(string $workspaceId): string
+    {
+        if ($workspaceId === '') {
+            return 'Workspace Utama';
+        }
+        if (Schema::hasTable('workspaces')) {
+            $name = Workspace::query()->whereKey($workspaceId)->value('name');
+            if (is_string($name) && trim($name) !== '') {
+                return '"'.$name.'"';
+            }
+        }
+
+        return $workspaceId;
     }
 }
