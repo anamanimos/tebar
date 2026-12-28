@@ -657,7 +657,7 @@
 
       akunMenu.querySelector('[data-akun-ig="link-new"]')?.addEventListener("click", () => {
         closeAkunMenu();
-        window.__TEBAR_OPEN_IG_LINK__?.(acc.id);
+        window.__TEBAR_OPEN_IG_LINK__?.(acc);
       });
 
       akunMenu.querySelector('[data-akun-ig="sync"]')?.addEventListener("click", async () => {
@@ -704,37 +704,9 @@
         }
       });
 
-      akunMenu.querySelector('[data-akun-ig="pair-tebar"]')?.addEventListener("click", async () => {
+      akunMenu.querySelector('[data-akun-ig="pair-tebar"]')?.addEventListener("click", () => {
         closeAkunMenu();
-        const tebarIg = accounts.filter((a) => a.platform === "instagram" && a.has_tebar_connection);
-        if (tebarIg.length === 0) {
-          Swal.fire({ icon: "info", title: "Tidak Ada Akun Tebar", text: "Belum ada akun Instagram dari Tebar API di workspace ini.", buttonsStyling: false, customClass: swalClass });
-          return;
-        }
-        const opts = tebarIg.map((a) => `<option value="${escapeHtml(a.id)}">${escapeHtml(a.username)} (${escapeHtml(a.display_name)})</option>`).join("");
-        const pick = await Swal.fire({
-          title: `Tautkan ${acc.display_name} ke Akun Tebar`,
-          html: `<select id="swal-link-tebar-select" style="width:100%;height:38px;padding:0 10px;border:1px solid #cbd5e1;border-radius:8px;">${opts}</select>`,
-          showCancelButton: true,
-          confirmButtonText: "Tautkan (2 Koneksi)",
-          cancelButtonText: "Batal",
-          buttonsStyling: false,
-          customClass: swalClass,
-          preConfirm: () => document.getElementById("swal-link-tebar-select")?.value || "",
-        });
-        if (!pick.isConfirmed || !pick.value) return;
-        const r = await fetch(`${window.__TEBAR_IG_BASE__ || "/api/instagram"}/${acc.aiograpi_connection_id}/link-tebar`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json", Accept: "application/json", "X-CSRF-TOKEN": csrfToken() },
-          body: JSON.stringify({ tebar_account_id: pick.value }),
-        });
-        const d = await r.json().catch(() => ({}));
-        if (r.ok && d.ok) {
-          await Swal.fire({ icon: "success", title: "Berhasil Ditautkan", text: d.message, buttonsStyling: false, customClass: swalClass });
-          window.location.reload();
-        } else {
-          Swal.fire({ icon: "error", title: "Gagal Menautkan", text: d.message || "Terjadi kesalahan.", buttonsStyling: false, customClass: swalClass });
-        }
+        window.__TEBAR_OPEN_IG_PAIR__?.(acc);
       });
 
       akunMenu.querySelector('[data-akun-ig="move"]')?.addEventListener("click", async () => {

@@ -111,11 +111,12 @@ class TebarInstagramAiograpiTest extends TestCase
             ], 200),
         ]);
 
-        // Modal option is present on /akun
+        // Main connect modal omits inline Tebar dropdown; dedicated dual-link modal is rendered separately
         $this->get('/akun')
             ->assertOk()
             ->assertSee('btn-choose-ig-aiograpi', false)
-            ->assertSee('ig-tebar-link-select', false);
+            ->assertSee('ig-dual-link-modal', false)
+            ->assertDontSee('ig-tebar-link-select', false);
 
         // Connect Aiograpi linked to the existing Tebar IG account
         $this->postJson('/api/instagram/connect', [

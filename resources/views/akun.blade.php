@@ -256,7 +256,7 @@
         </button>
       </div>
 
-      <!-- Step 2: Instagram (Aiograpi) + Tautkan ke Akun Tebar (Dual Connection) -->
+      <!-- Step 2: Instagram (Aiograpi) Standalone -->
       <div class="modal-body" id="connect-step-instagram" style="display:none;gap:12px;">
         @if (! $aiograpiConfigured)
           <div style="padding:10px 12px;border-radius:10px;background:#fffbeb;border:1px solid #fde68a;color:#92400e;font-size:12.5px;line-height:1.5;">
@@ -268,14 +268,6 @@
             @endif
           </div>
         @endif
-
-        <div style="display:flex;flex-direction:column;gap:5px;">
-          <label for="ig-tebar-link-select" style="font-size:12px;font-weight:600;color:var(--heading);">Tautkan ke Akun Tebar (Opsional &rarr; 2 Koneksi)</label>
-          <select id="ig-tebar-link-select" class="field-control" style="height:36px;font-size:12.5px;">
-            <option value="">Akun Instagram Baru (Aiograpi saja)</option>
-          </select>
-          <span style="font-size:11px;color:var(--muted-text);">Pilih akun Instagram yang sudah terhubung di Tebar API jika ingin memberinya koneksi ke-2 via Aiograpi.</span>
-        </div>
 
         <div class="ig-auth-tabs" role="tablist" aria-label="Metode Login Instagram">
           <button type="button" class="ig-auth-tab is-active" data-ig-tab="sessionid">Session ID</button>
@@ -424,6 +416,99 @@
         <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:6px;">
           <button type="button" class="btn-secondary" id="btn-nl-back">Kembali</button>
           <button type="button" class="btn-primary" id="btn-nl-done">Selesai</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal Khusus Koneksi ke-2 Instagram (Tebar API <-> Aiograpi) -->
+  <div class="modal-backdrop" id="ig-dual-link-modal" role="dialog" aria-modal="true" aria-labelledby="ig-dual-link-title">
+    <div class="modal-card" style="max-width:500px;">
+      <div class="modal-head">
+        <div>
+          <h3 id="ig-dual-link-title" style="margin:0;">Hubungkan Koneksi ke-2</h3>
+          <p id="ig-dual-link-subtitle" style="margin:2px 0 0;font-size:12px;color:var(--muted-text);"></p>
+        </div>
+        <button type="button" class="btn-icon" style="width:30px;height:30px;" id="btn-close-dual-modal" aria-label="Tutup">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+
+      <!-- Mode A: Tambah koneksi Aiograpi ke akun Tebar -->
+      <div class="modal-body" id="dual-mode-add-aiograpi" style="display:none;gap:12px;">
+        <div id="dual-existing-standalone-box" style="display:none;flex-direction:column;gap:8px;padding:10px 12px;border-radius:10px;background:#f0fdfa;border:1px solid #99f6e4;">
+          <div style="font-size:12px;font-weight:700;color:#0f766e;">Tautkan dari Akun Aiograpi yang Sudah Ada</div>
+          <div style="display:flex;gap:8px;align-items:center;">
+            <select id="dual-existing-aiograpi-select" class="field-control" style="flex:1;height:34px;font-size:12.5px;"></select>
+            <button type="button" class="btn-primary" id="btn-dual-pair-existing" style="height:34px;padding:0 12px;font-size:12px;flex-shrink:0;">Tautkan</button>
+          </div>
+        </div>
+
+        <div class="ig-auth-tabs" role="tablist" aria-label="Metode Koneksi ke-2 Aiograpi">
+          <button type="button" class="ig-auth-tab is-active" data-dual-tab="sessionid">Session ID</button>
+          <button type="button" class="ig-auth-tab" data-dual-tab="import">Import JSON</button>
+          @if ($isAdminUser)
+            <button type="button" class="ig-auth-tab" data-dual-tab="server">Sesi Server</button>
+          @endif
+        </div>
+
+        <div id="dual-panel-sessionid" style="display:flex;flex-direction:column;gap:8px;">
+          <div>
+            <label for="dual-ig-sessionid" style="display:block;font-size:12px;font-weight:600;color:var(--heading);margin-bottom:4px;">Cookie <code>sessionid</code> Instagram</label>
+            <input type="text" id="dual-ig-sessionid" class="field-control font-mono" style="width:100%;height:36px;font-size:12px;" placeholder="Tempel cookie sessionid akun ini..." />
+          </div>
+          <div>
+            <label for="dual-ig-proxy" style="display:block;font-size:12px;font-weight:600;color:var(--heading);margin-bottom:4px;">Proxy <span style="font-weight:400;color:var(--muted-text);">(opsional)</span></label>
+            <input type="text" id="dual-ig-proxy" class="field-control font-mono" style="width:100%;height:34px;font-size:12px;" placeholder="http://user:pass@host:port" />
+          </div>
+        </div>
+
+        <div id="dual-panel-import" style="display:none;flex-direction:column;gap:8px;">
+          <div>
+            <label for="dual-ig-import-file" style="display:block;font-size:12px;font-weight:600;color:var(--heading);margin-bottom:4px;">Upload File <code>.json</code> Session</label>
+            <input type="file" id="dual-ig-import-file" accept=".json,application/json" class="field-control" style="width:100%;padding:6px 8px;font-size:12px;" />
+          </div>
+          <div>
+            <label for="dual-ig-import-json" style="display:block;font-size:12px;font-weight:600;color:var(--heading);margin-bottom:4px;">Atau Tempel JSON Settings Session</label>
+            <textarea id="dual-ig-import-json" class="field-control font-mono" style="width:100%;height:82px;padding:8px 10px;font-size:11.5px;resize:vertical;" placeholder='{"uuids": {...}, "cookies": {...}}'></textarea>
+          </div>
+          <label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;color:var(--muted-text);cursor:pointer;">
+            <input type="checkbox" id="dual-ig-override-ver" />
+            <span>Override versi aplikasi (<code>override_app_version</code>)</span>
+          </label>
+        </div>
+
+        @if ($isAdminUser)
+          <div id="dual-panel-server" style="display:none;flex-direction:column;gap:8px;">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+              <span style="font-size:12px;color:var(--muted-text);">Pilih sesi server yang belum terhubung:</span>
+              <button type="button" class="filter-clear-link" id="btn-dual-refresh-sessions" style="font-size:12px;">Muat Ulang</button>
+            </div>
+            <div id="dual-server-sessions-list" style="display:flex;flex-direction:column;gap:8px;max-height:210px;overflow-y:auto;"></div>
+          </div>
+        @endif
+
+        <div id="dual-connect-error" style="display:none;padding:9px 11px;border-radius:8px;background:#fef2f2;border:1px solid #fecaca;color:#b91c1c;font-size:12px;line-height:1.45;"></div>
+
+        <div style="display:flex;justify-content:flex-end;gap:8px;border-top:1px solid var(--border-subtle);padding-top:10px;">
+          <button type="button" class="btn-secondary" id="btn-dual-cancel-a">Batal</button>
+          <button type="button" class="btn-primary" id="btn-dual-submit-aiograpi" {{ $aiograpiConfigured ? '' : 'disabled' }}>Hubungkan (2 Koneksi)</button>
+        </div>
+      </div>
+
+      <!-- Mode B: Tautkan akun Aiograpi standalone ke akun Tebar yang sudah ada -->
+      <div class="modal-body" id="dual-mode-pair-tebar" style="display:none;gap:12px;">
+        <div style="font-size:12.5px;color:var(--muted-text);line-height:1.5;">
+          Pilih akun Instagram dari Tebar API yang ingin ditautkan agar akun ini memiliki <strong>2 koneksi</strong> (Tebar API &amp; Aiograpi).
+        </div>
+        <div>
+          <label for="dual-pair-tebar-select" style="display:block;font-size:12px;font-weight:600;color:var(--heading);margin-bottom:5px;">Akun Instagram Tebar Tujuan</label>
+          <select id="dual-pair-tebar-select" class="field-control" style="width:100%;height:38px;font-size:12.5px;"></select>
+        </div>
+        <div id="dual-pair-error" style="display:none;padding:9px 11px;border-radius:8px;background:#fef2f2;border:1px solid #fecaca;color:#b91c1c;font-size:12px;line-height:1.45;"></div>
+        <div style="display:flex;justify-content:flex-end;gap:8px;border-top:1px solid var(--border-subtle);padding-top:10px;">
+          <button type="button" class="btn-secondary" id="btn-dual-cancel-b">Batal</button>
+          <button type="button" class="btn-primary" id="btn-dual-submit-pair">Tautkan (2 Koneksi)</button>
         </div>
       </div>
     </div>
@@ -751,8 +836,7 @@
       document.getElementById('btn-nl-back')?.addEventListener('click', () => showStep(step1));
       document.getElementById('btn-nl-done')?.addEventListener('click', () => window.location.reload());
 
-      // Instagram (Aiograpi) Connect & Dual-Connection Linker
-      const igTebarSelect = document.getElementById('ig-tebar-link-select');
+      // Instagram (Aiograpi) Standalone Connect
       const igExportSection = document.getElementById('ig-export-section');
       const igExportSelect = document.getElementById('ig-export-account-select');
       const igErrorEl = document.getElementById('ig-connect-error');
@@ -775,26 +859,8 @@
         }
       }
 
-      function populateTebarIgOptions(preselectId = '') {
-        if (!igTebarSelect) return;
+      function populateIgExportOptions() {
         const rawList = Array.isArray(window.__TEBAR_DATA__?.accounts) ? window.__TEBAR_DATA__.accounts : [];
-        const igTebarAccounts = rawList.filter((a) => a.platform === 'instagram' && a.has_tebar_connection);
-
-        igTebarSelect.innerHTML = '<option value="">Akun Instagram Baru (Aiograpi saja)</option>';
-        igTebarAccounts.forEach((acc) => {
-          const opt = document.createElement('option');
-          opt.value = String(acc.id);
-          opt.dataset.username = String(acc.username || '').replace(/^@/, '');
-          const linkedNote = acc.has_aiograpi_connection ? ' · Sudah ada Aiograpi' : ' · Belum ada Aiograpi';
-          opt.textContent = `${acc.username || acc.display_name} (${acc.display_name})${linkedNote}`;
-          igTebarSelect.appendChild(opt);
-        });
-
-        if (preselectId) {
-          igTebarSelect.value = String(preselectId);
-        }
-
-        // Populate Export dropdown with already connected Aiograpi accounts
         if (igExportSection && igExportSelect) {
           const igAiAccounts = rawList.filter((a) => a.platform === 'instagram' && a.has_aiograpi_connection && a.aiograpi_connection_id);
           if (igAiAccounts.length > 0) {
@@ -809,8 +875,8 @@
         }
       }
 
-      async function handleExportResponse(fetchUrl, actionMode) {
-        showIgError('');
+      async function handleExportResponse(fetchUrl, actionMode, errorTargetEl = igErrorEl) {
+        if (errorTargetEl) { errorTargetEl.style.display = 'none'; errorTargetEl.textContent = ''; }
         try {
           const r = await fetch(fetchUrl, { headers: { Accept: 'application/json' } });
           const d = await r.json().catch(() => ({}));
@@ -832,7 +898,10 @@
             }
           }
         } catch (err) {
-          showIgError(err.message || 'Gagal mengekspor session JSON.');
+          if (errorTargetEl) {
+            errorTargetEl.style.display = 'block';
+            errorTargetEl.textContent = err.message || 'Gagal mengekspor session JSON.';
+          }
         }
       }
 
@@ -859,7 +928,7 @@
           igSubmitBtn.style.display = tab === 'server' ? 'none' : '';
         }
         if (tab === 'server') {
-          loadIgServerSessions();
+          loadServerSessionsInto(document.getElementById('ig-server-sessions-list'), (s) => submitIgConnect({ mode: 'server_session', session_name: s.session_name }), true, igErrorEl);
         }
       }
 
@@ -867,8 +936,7 @@
         b.addEventListener('click', () => switchIgTab(b.getAttribute('data-ig-tab') || 'sessionid'));
       });
 
-      async function loadIgServerSessions() {
-        const listEl = document.getElementById('ig-server-sessions-list');
+      async function loadServerSessionsInto(listEl, onConnectSession, showExportBtn, errTargetEl) {
         if (!listEl) return;
         listEl.innerHTML = '<div style="font-size:12.5px;color:var(--muted-text);padding:10px 0;">Memuat daftar session dari Aiograpi...</div>';
         try {
@@ -899,6 +967,9 @@
               s.linked_tebar_account_id ? '2 Koneksi (Tebar)' : '',
             ].filter(Boolean).join(' · ');
 
+            const exportBtnHtml = showExportBtn
+              ? `<button type="button" class="btn-secondary" data-ig-srv-export="${idx}" style="height:30px;padding:0 10px;font-size:11.5px;">Ekspor</button>`
+              : '';
             const connectBtnHtml = isLinked
               ? `<button type="button" class="btn-secondary" disabled title="Satu sesi server hanya bisa terhubung ke 1 workspace" style="height:30px;padding:0 11px;font-size:11.5px;opacity:0.7;cursor:not-allowed;">${inActiveWs ? 'Terhubung' : 'Dipakai'}</button>`
               : `<button type="button" class="btn-primary" data-ig-srv-idx="${idx}" style="height:30px;padding:0 11px;font-size:12px;">Hubungkan</button>`;
@@ -913,7 +984,7 @@
                   <div style="font-size:11px;color:var(--muted-text);margin-top:2px;">${badges}</div>
                 </div>
                 <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
-                  <button type="button" class="btn-secondary" data-ig-srv-export="${idx}" style="height:30px;padding:0 10px;font-size:11.5px;">Ekspor</button>
+                  ${exportBtnHtml}
                   ${connectBtnHtml}
                 </div>
               </div>
@@ -924,7 +995,7 @@
             btn.addEventListener('click', () => {
               const s = sessions[Number(btn.dataset.igSrvExport)];
               if (!s) return;
-              handleExportResponse(`${window.__TEBAR_IG_SESSIONS_URL__}/${encodeURIComponent(s.session_name)}/export`, 'download');
+              handleExportResponse(`${window.__TEBAR_IG_SESSIONS_URL__}/${encodeURIComponent(s.session_name)}/export`, 'download', errTargetEl);
             });
           });
 
@@ -934,14 +1005,14 @@
               if (!s) return;
               btn.disabled = true;
               btn.textContent = 'Menghubungkan...';
-              showIgError('');
+              if (errTargetEl) { errTargetEl.style.display = 'none'; errTargetEl.textContent = ''; }
               try {
-                await submitIgConnect({
-                  mode: 'server_session',
-                  session_name: s.session_name,
-                });
+                await onConnectSession(s);
               } catch (err) {
-                showIgError(err.message || 'Gagal menghubungkan session.');
+                if (errTargetEl) {
+                  errTargetEl.style.display = 'block';
+                  errTargetEl.textContent = err.message || 'Gagal menghubungkan session.';
+                }
                 btn.disabled = false;
                 btn.textContent = 'Hubungkan';
               }
@@ -952,18 +1023,16 @@
         }
       }
 
-      document.getElementById('btn-ig-refresh-sessions')?.addEventListener('click', loadIgServerSessions);
+      document.getElementById('btn-ig-refresh-sessions')?.addEventListener('click', () => {
+        loadServerSessionsInto(document.getElementById('ig-server-sessions-list'), (s) => submitIgConnect({ mode: 'server_session', session_name: s.session_name }), true, igErrorEl);
+      });
 
-      async function submitIgConnect(extraPayload) {
-        const tebarId = igTebarSelect?.value || '';
-        const selectedOpt = igTebarSelect?.options[igTebarSelect.selectedIndex];
-        const tebarUsername = selectedOpt?.dataset?.username || '';
-
+      async function sendIgConnectRequest(extraPayload, linkTarget = null) {
         let res;
         if (extraPayload instanceof FormData) {
           extraPayload.append('workspace_id', window.__TEBAR_ACTIVE_WORKSPACE_ID__ || '');
-          if (tebarId) extraPayload.append('tebar_account_id', tebarId);
-          if (tebarUsername) extraPayload.append('tebar_username', tebarUsername);
+          if (linkTarget?.id) extraPayload.append('tebar_account_id', linkTarget.id);
+          if (linkTarget?.username) extraPayload.append('tebar_username', String(linkTarget.username).replace(/^@/, ''));
 
           res = await fetch(window.__TEBAR_IG_CONNECT_URL__, {
             method: 'POST',
@@ -977,8 +1046,8 @@
             body: JSON.stringify({
               ...extraPayload,
               workspace_id: window.__TEBAR_ACTIVE_WORKSPACE_ID__ || '',
-              tebar_account_id: tebarId || null,
-              tebar_username: tebarUsername || null,
+              tebar_account_id: linkTarget?.id || null,
+              tebar_username: linkTarget?.username ? String(linkTarget.username).replace(/^@/, '') : null,
             }),
           });
         }
@@ -987,8 +1056,11 @@
         if (!res.ok || !data.ok) {
           throw new Error(data.message || 'Gagal menghubungkan akun Instagram.');
         }
-
         window.location.reload();
+      }
+
+      function submitIgConnect(extraPayload) {
+        return sendIgConnectRequest(extraPayload, null);
       }
 
       igSubmitBtn?.addEventListener('click', async () => {
@@ -1030,16 +1102,206 @@
         }
       });
 
-      function openIgStep(preselectTebarId = '') {
-        populateTebarIgOptions(preselectTebarId);
+      function openIgStep() {
+        populateIgExportOptions();
         switchIgTab('sessionid');
         showStep(stepIg);
         modal?.classList.add('open');
       }
 
-      document.getElementById('btn-choose-ig-aiograpi')?.addEventListener('click', () => openIgStep(''));
+      document.getElementById('btn-choose-ig-aiograpi')?.addEventListener('click', openIgStep);
       document.getElementById('btn-ig-back')?.addEventListener('click', () => showStep(step1));
-      window.__TEBAR_OPEN_IG_LINK__ = (tebarAccountId) => openIgStep(tebarAccountId || '');
+
+      // Dedicated Dual-Connection Modal (#ig-dual-link-modal)
+      const dualModal = document.getElementById('ig-dual-link-modal');
+      const dualTitleEl = document.getElementById('ig-dual-link-title');
+      const dualSubEl = document.getElementById('ig-dual-link-subtitle');
+      const dualModeAddEl = document.getElementById('dual-mode-add-aiograpi');
+      const dualModePairEl = document.getElementById('dual-mode-pair-tebar');
+      const dualAddErrEl = document.getElementById('dual-connect-error');
+      const dualPairErrEl = document.getElementById('dual-pair-error');
+      const dualSubmitBtn = document.getElementById('btn-dual-submit-aiograpi');
+      const dualPairBtn = document.getElementById('btn-dual-submit-pair');
+      const dualTabs = Array.from(document.querySelectorAll('[data-dual-tab]'));
+      const dualPanels = {
+        sessionid: document.getElementById('dual-panel-sessionid'),
+        import: document.getElementById('dual-panel-import'),
+        server: document.getElementById('dual-panel-server'),
+      };
+
+      let dualActiveTab = 'sessionid';
+      let dualTargetTebarAcc = null;
+      let dualTargetAiConn = null;
+
+      function closeDualModal() {
+        dualModal?.classList.remove('open');
+        dualTargetTebarAcc = null;
+        dualTargetAiConn = null;
+      }
+
+      document.getElementById('btn-close-dual-modal')?.addEventListener('click', closeDualModal);
+      document.getElementById('btn-dual-cancel-a')?.addEventListener('click', closeDualModal);
+      document.getElementById('btn-dual-cancel-b')?.addEventListener('click', closeDualModal);
+      dualModal?.addEventListener('click', (e) => {
+        if (e.target === dualModal) closeDualModal();
+      });
+
+      function switchDualTab(tab) {
+        if (tab === 'server' && !window.__TEBAR_IS_ADMIN__) tab = 'sessionid';
+        dualActiveTab = tab;
+        if (dualAddErrEl) { dualAddErrEl.style.display = 'none'; dualAddErrEl.textContent = ''; }
+        dualTabs.forEach((b) => b.classList.toggle('is-active', b.getAttribute('data-dual-tab') === tab));
+        Object.entries(dualPanels).forEach(([k, el]) => {
+          if (el) el.style.display = k === tab ? 'flex' : 'none';
+        });
+        if (dualSubmitBtn) dualSubmitBtn.style.display = tab === 'server' ? 'none' : '';
+        if (tab === 'server') {
+          loadServerSessionsInto(
+            document.getElementById('dual-server-sessions-list'),
+            (s) => sendIgConnectRequest({ mode: 'server_session', session_name: s.session_name }, dualTargetTebarAcc),
+            false,
+            dualAddErrEl
+          );
+        }
+      }
+
+      dualTabs.forEach((b) => {
+        b.addEventListener('click', () => switchDualTab(b.getAttribute('data-dual-tab') || 'sessionid'));
+      });
+
+      document.getElementById('btn-dual-refresh-sessions')?.addEventListener('click', () => {
+        loadServerSessionsInto(
+          document.getElementById('dual-server-sessions-list'),
+          (s) => sendIgConnectRequest({ mode: 'server_session', session_name: s.session_name }, dualTargetTebarAcc),
+          false,
+          dualAddErrEl
+        );
+      });
+
+      document.getElementById('btn-dual-pair-existing')?.addEventListener('click', async () => {
+        const aiConnId = document.getElementById('dual-existing-aiograpi-select')?.value;
+        if (!aiConnId || !dualTargetTebarAcc) return;
+        const btn = document.getElementById('btn-dual-pair-existing');
+        btn.disabled = true;
+        btn.textContent = 'Menautkan...';
+        try {
+          const r = await fetch(`${window.__TEBAR_IG_BASE__}/${aiConnId}/link-tebar`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-CSRF-TOKEN': csrf },
+            body: JSON.stringify({ tebar_account_id: dualTargetTebarAcc.id }),
+          });
+          const d = await r.json().catch(() => ({}));
+          if (!r.ok || !d.ok) throw new Error(d.message || 'Gagal menautkan akun.');
+          window.location.reload();
+        } catch (err) {
+          if (dualAddErrEl) { dualAddErrEl.style.display = 'block'; dualAddErrEl.textContent = err.message; }
+          btn.disabled = false;
+          btn.textContent = 'Tautkan';
+        }
+      });
+
+      dualSubmitBtn?.addEventListener('click', async () => {
+        if (!dualTargetTebarAcc) return;
+        if (dualAddErrEl) { dualAddErrEl.style.display = 'none'; dualAddErrEl.textContent = ''; }
+        dualSubmitBtn.disabled = true;
+        const orig = dualSubmitBtn.textContent;
+        dualSubmitBtn.textContent = 'Menghubungkan...';
+        try {
+          if (dualActiveTab === 'sessionid') {
+            const sessionid = document.getElementById('dual-ig-sessionid')?.value.trim() || '';
+            const proxy = document.getElementById('dual-ig-proxy')?.value.trim() || '';
+            await sendIgConnectRequest({ mode: 'sessionid', sessionid, proxy: proxy || null }, dualTargetTebarAcc);
+          } else if (dualActiveTab === 'import') {
+            const file = document.getElementById('dual-ig-import-file')?.files?.[0] || null;
+            const rawJson = document.getElementById('dual-ig-import-json')?.value.trim() || '';
+            const overrideVer = Boolean(document.getElementById('dual-ig-override-ver')?.checked);
+            if (file) {
+              const fd = new FormData();
+              fd.append('mode', 'import_file');
+              fd.append('session_file', file);
+              fd.append('override_app_version', overrideVer ? '1' : '0');
+              await sendIgConnectRequest(fd, dualTargetTebarAcc);
+            } else {
+              await sendIgConnectRequest({ mode: 'import_json', settings_json: rawJson, override_app_version: overrideVer }, dualTargetTebarAcc);
+            }
+          }
+        } catch (err) {
+          if (dualAddErrEl) { dualAddErrEl.style.display = 'block'; dualAddErrEl.textContent = err.message || 'Gagal menghubungkan Aiograpi.'; }
+        } finally {
+          dualSubmitBtn.disabled = false;
+          dualSubmitBtn.textContent = orig;
+        }
+      });
+
+      dualPairBtn?.addEventListener('click', async () => {
+        const tebarId = document.getElementById('dual-pair-tebar-select')?.value;
+        if (!dualTargetAiConn || !tebarId) return;
+        if (dualPairErrEl) { dualPairErrEl.style.display = 'none'; dualPairErrEl.textContent = ''; }
+        dualPairBtn.disabled = true;
+        try {
+          const r = await fetch(`${window.__TEBAR_IG_BASE__}/${dualTargetAiConn.aiograpi_connection_id}/link-tebar`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-CSRF-TOKEN': csrf },
+            body: JSON.stringify({ tebar_account_id: tebarId }),
+          });
+          const d = await r.json().catch(() => ({}));
+          if (!r.ok || !d.ok) throw new Error(d.message || 'Gagal menautkan ke akun Tebar.');
+          window.location.reload();
+        } catch (err) {
+          if (dualPairErrEl) { dualPairErrEl.style.display = 'block'; dualPairErrEl.textContent = err.message; }
+        } finally {
+          dualPairBtn.disabled = false;
+        }
+      });
+
+      // Open dedicated modal from Tebar IG row -> Add Aiograpi (2nd connection)
+      window.__TEBAR_OPEN_IG_LINK__ = (acc) => {
+        const targetObj = (acc && typeof acc === 'object') ? acc : { id: String(acc || ''), username: '', display_name: '' };
+        dualTargetTebarAcc = targetObj;
+        dualTargetAiConn = null;
+        if (dualTitleEl) dualTitleEl.textContent = 'Hubungkan Aiograpi (Koneksi 2)';
+        if (dualSubEl) dualSubEl.textContent = `${targetObj.username || targetObj.display_name} (${targetObj.display_name || 'Tebar API'})`;
+        if (dualModeAddEl) dualModeAddEl.style.display = 'flex';
+        if (dualModePairEl) dualModePairEl.style.display = 'none';
+
+        const rawList = Array.isArray(window.__TEBAR_DATA__?.accounts) ? window.__TEBAR_DATA__.accounts : [];
+        const standaloneAi = rawList.filter((a) => a.provider === 'aiograpi_instagram' && a.aiograpi_connection_id);
+        const existingBox = document.getElementById('dual-existing-standalone-box');
+        const existingSelect = document.getElementById('dual-existing-aiograpi-select');
+        if (existingBox && existingSelect) {
+          if (standaloneAi.length > 0) {
+            existingBox.style.display = 'flex';
+            existingSelect.innerHTML = standaloneAi.map((a) => `<option value="${a.aiograpi_connection_id}">${a.username || a.display_name} (${a.display_name})</option>`).join('');
+          } else {
+            existingBox.style.display = 'none';
+          }
+        }
+
+        switchDualTab('sessionid');
+        dualModal?.classList.add('open');
+      };
+
+      // Open dedicated modal from Standalone Aiograpi IG row -> Pair to Tebar account
+      window.__TEBAR_OPEN_IG_PAIR__ = (acc) => {
+        dualTargetAiConn = acc;
+        dualTargetTebarAcc = null;
+        if (dualTitleEl) dualTitleEl.textContent = 'Tautkan ke Akun Tebar';
+        if (dualSubEl) dualSubEl.textContent = `${acc.username || acc.display_name} (Aiograpi)`;
+        if (dualModeAddEl) dualModeAddEl.style.display = 'none';
+        if (dualModePairEl) dualModePairEl.style.display = 'flex';
+        if (dualPairErrEl) { dualPairErrEl.style.display = 'none'; dualPairErrEl.textContent = ''; }
+
+        const rawList = Array.isArray(window.__TEBAR_DATA__?.accounts) ? window.__TEBAR_DATA__.accounts : [];
+        const tebarIg = rawList.filter((a) => a.platform === 'instagram' && a.has_tebar_connection && !a.has_aiograpi_connection);
+        const pairSelect = document.getElementById('dual-pair-tebar-select');
+        if (pairSelect) {
+          pairSelect.innerHTML = tebarIg.length
+            ? tebarIg.map((a) => `<option value="${a.id}">${a.username || a.display_name} (${a.display_name})</option>`).join('')
+            : '<option value="">Belum ada akun Instagram Tebar yang belum tertaut</option>';
+        }
+        if (dualPairBtn) dualPairBtn.disabled = tebarIg.length === 0;
+        dualModal?.classList.add('open');
+      };
     })();
   </script>
 @endsection
