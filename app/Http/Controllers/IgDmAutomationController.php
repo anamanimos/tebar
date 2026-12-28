@@ -112,6 +112,7 @@ class IgDmAutomationController extends Controller
             'group' => $group,
             'sentMap' => $sentMap,
             'senders' => $this->dmService->listEligibleAiograpiSenders($user, $workspaceId),
+            'targetGroups' => $this->dmService->listTargetGroups($user, $workspaceId),
         ]);
     }
 

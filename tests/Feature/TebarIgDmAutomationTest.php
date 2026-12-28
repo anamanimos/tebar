@@ -276,15 +276,21 @@ class TebarIgDmAutomationTest extends TestCase
         $group = IgDmTargetGroup::query()->findOrFail($groupId);
         $this->assertNotEmpty($groupRes->json('detail_url'));
 
-        // Separate Target Groups & Detail pages render 200
+        // Separate Target Groups & Detail pages render 200 with standard filter/search & static research modal
         $this->get('/dm-automation/targets')
             ->assertOk()
-            ->assertSee('Sekolah Malang Batch 1');
+            ->assertSee('Sekolah Malang Batch 1')
+            ->assertSee('id="dm-research-modal"', false)
+            ->assertSee('data-backdrop="static"', false)
+            ->assertSee('id="search-dm-groups"', false)
+            ->assertSee('id="btn-open-filter"', false);
 
         $this->get('/dm-automation/targets/' . $group->id)
             ->assertOk()
             ->assertSee('sma_satu')
-            ->assertSee('smp_dua');
+            ->assertSee('smp_dua')
+            ->assertSee('id="dm-research-modal"', false)
+            ->assertSee('id="search-dm-group-items"', false);
 
         // 2. Curate items inside the Target Group (deselect 8002, delete 8003)
         $item2 = IgDmTargetGroupItem::query()->where('group_id', $group->id)->where('ig_user_id', '8002')->firstOrFail();
@@ -328,12 +334,15 @@ class TebarIgDmAutomationTest extends TestCase
         $this->get('/dm-automation')
             ->assertOk()
             ->assertSee('Promo Seragam SMA')
-            ->assertSee('Sekolah Malang Batch 1');
+            ->assertSee('Sekolah Malang Batch 1')
+            ->assertSee('id="search-dm-campaigns"', false)
+            ->assertSee('id="btn-open-filter"', false);
 
         $this->get('/dm-automation/campaigns/' . $campaign->id)
             ->assertOk()
             ->assertSee('Promo Seragam SMA')
-            ->assertSee('sma_satu');
+            ->assertSee('sma_satu')
+            ->assertSee('id="camp-target-search"', false);
 
         $this->getJson('/api/dm-automation/campaigns/' . $campaign->id)
             ->assertOk()
@@ -342,7 +351,8 @@ class TebarIgDmAutomationTest extends TestCase
             ->assertJsonCount(1, 'targets');
 
         $this->get('/dm-automation/results')
-            ->assertOk();
+            ->assertOk()
+            ->assertSee('id="dm-res-search"', false);
 
         // 5. Delete target group cleanly (campaign keeps null target_group_id)
         $this->deleteJson('/api/dm-automation/targets/groups/' . $group->id)

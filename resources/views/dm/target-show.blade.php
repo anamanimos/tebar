@@ -23,26 +23,33 @@
 @section('content')
   @include('dm._nav', ['subtitle' => 'Kurasi akun di dalam Grup Target ini kapan saja sebelum dipakai untuk Campaign DM.'])
 
-  <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px;flex-wrap:wrap;">
+  <div class="card" style="padding:14px 18px;margin-bottom:14px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
     <div>
-      <a href="{{ route('dm.targets.index') }}" style="font-size:12.5px;color:var(--muted-text);text-decoration:none;">&larr; Kembali ke Daftar Grup Target</a>
-      <h2 style="margin:4px 0 2px;font-size:20px;font-weight:800;color:var(--heading);">{{ $group->name }}</h2>
-      <div style="font-size:12px;color:var(--muted-text);">
-        Keyword: <strong>{{ $group->keyword ?: '-' }}</strong>
-        &middot; Sumber: {{ $group->search_source }}
-        &middot; <strong id="grp-selected-total">{{ $group->items->where('is_selected', true)->count() }}</strong> dari {{ $group->items->count() }} akun terpilih siap DM
+      <a href="{{ route('dm.targets.index') }}" style="font-size:12px;font-weight:600;color:var(--primary);text-decoration:none;">&larr; Kembali ke Daftar Grup Target</a>
+      <div style="display:flex;align-items:center;gap:8px;margin-top:4px;flex-wrap:wrap;">
+        <h2 style="margin:0;font-size:18px;font-weight:800;color:var(--heading);">{{ $group->name }}</h2>
+        <span class="badge-type"><span id="grp-selected-total">{{ $group->items->where('is_selected', true)->count() }}</span> / {{ $group->items->count() }} siap DM</span>
+      </div>
+      <div style="font-size:12px;color:var(--muted-text);margin-top:3px;">
+        Keyword: <strong>{{ $group->keyword ?: '-' }}</strong> &middot; Sumber: {{ $group->search_source }}
       </div>
     </div>
 
     <div style="display:flex;gap:8px;flex-wrap:wrap;">
-      <a href="{{ route('dm.targets.index') }}" class="btn-secondary" style="height:34px;padding:0 12px;font-size:12.5px;text-decoration:none;display:inline-flex;align-items:center;">+ Tambah Target dari Keyword</a>
+      <button type="button" class="btn-secondary" id="btn-group-add-research" style="height:34px;padding:0 12px;font-size:12.5px;" {{ $senders->isEmpty() ? 'disabled' : '' }}>+ Tambah Target dari Keyword</button>
       <a href="{{ route('dm.index', ['group_id' => $group->id]) }}" class="btn-primary" style="height:34px;padding:0 14px;font-size:12.5px;text-decoration:none;display:inline-flex;align-items:center;">Buat Campaign dari Grup Ini</a>
     </div>
   </div>
 
-  <section class="card" style="overflow:hidden;">
+  @include('partials.filter-toolbar', [
+    'searchId' => 'search-dm-group-items',
+    'searchPlaceholder' => 'Cari username, nama, atau bio target...',
+    'modalTitle' => 'Filter Target dalam Grup',
+  ])
+
+  <section class="card">
     <div class="table-wrap">
-      <table class="hidro-table">
+      <table class="hidro-table" id="dm-group-items-table" @if($group->items->isEmpty()) style="display:none;" @endif>
         <thead>
           <tr>
             <th style="width:46px;">Masuk</th>
@@ -52,27 +59,36 @@
             <th style="text-align:right;">Aksi</th>
           </tr>
         </thead>
-        <tbody>
-          @forelse ($group->items as $item)
-            <tr data-item-row="{{ $item->id }}">
+        <tbody id="dm-group-items-tbody">
+          @foreach ($group->items as $item)
+            @php
+              $hasSentBefore = isset($sentMap[$item->ig_user_id]);
+            @endphp
+            <tr
+              data-item-row="{{ $item->id }}"
+              data-search="{{ strtolower($item->username.' '.($item->full_name ?? '').' '.($item->biography ?? '')) }}"
+              data-selected="{{ $item->is_selected ? 'selected' : 'unselected' }}"
+              data-privacy="{{ $item->is_private ? 'private' : 'public' }}"
+              data-history="{{ $hasSentBefore ? 'sent' : 'fresh' }}"
+            >
               <td>
                 <input type="checkbox" class="js-item-toggle" data-id="{{ $item->id }}" {{ $item->is_selected ? 'checked' : '' }} style="width:16px;height:16px;accent-color:var(--primary);cursor:pointer;" />
               </td>
               <td>
-                <div style="display:flex;align-items:center;gap:9px;">
+                <div class="akun-cell">
                   @if ($item->avatar_url)
-                    <img src="{{ $item->avatar_url }}" alt="" style="width:34px;height:34px;border-radius:50%;object-fit:cover;flex-shrink:0;" />
+                    <div class="akun-avatar"><img src="{{ $item->avatar_url }}" alt="" /></div>
                   @else
-                    <div style="width:34px;height:34px;border-radius:50%;background:#e2e8f0;color:#334155;font-weight:700;display:flex;align-items:center;justify-content:center;flex-shrink:0;">{{ strtoupper(substr($item->username, 0, 1)) }}</div>
+                    <div class="ws-row-initial" style="width:34px;height:34px;font-size:12px;">{{ strtoupper(substr($item->username, 0, 1)) }}</div>
                   @endif
-                  <div>
-                    <div style="font-weight:700;color:var(--heading);">
+                  <div class="akun-info">
+                    <span class="akun-name">
                       {{ '@'.$item->username }}
                       @if ($item->is_private)
-                        <span class="badge-type" style="color:#b45309;background:#fffbeb;">Privat</span>
+                        <span class="badge-type" style="color:var(--warning-text);background:var(--warning-bg);margin-left:4px;">Privat</span>
                       @endif
-                    </div>
-                    <div style="font-size:11.5px;color:var(--muted-text);">{{ $item->full_name ?: '' }}</div>
+                    </span>
+                    <span class="akun-username">{{ $item->full_name ?: '—' }}</span>
                   </div>
                 </div>
               </td>
@@ -80,37 +96,113 @@
                 <div style="white-space:normal;">{{ $item->biography ?: '—' }}</div>
               </td>
               <td style="font-size:12px;">
-                @if (isset($sentMap[$item->ig_user_id]))
-                  <span class="badge-type" style="color:#1d4ed8;background:#eff6ff;">Sudah di-DM ({{ $sentMap[$item->ig_user_id] }})</span>
+                @if ($hasSentBefore)
+                  <span class="badge-type" style="color:var(--primary);background:var(--surface-blue-tint);">Sudah di-DM ({{ $sentMap[$item->ig_user_id] }})</span>
                 @else
-                  <span style="color:var(--muted-text);">Belum pernah di-DM</span>
+                  <span class="badge-type">Belum pernah di-DM</span>
                 @endif
               </td>
               <td style="text-align:right;">
                 <button type="button" class="btn-secondary js-item-del" data-id="{{ $item->id }}" data-user="{{ $item->username }}" style="height:28px;padding:0 10px;font-size:11.5px;color:#b91c1c;">Hapus</button>
               </td>
             </tr>
-          @empty
-            <tr>
-              <td colspan="5" style="text-align:center;padding:28px;color:var(--muted-text);">Belum ada target di dalam grup ini.</td>
-            </tr>
-          @endforelse
+          @endforeach
         </tbody>
       </table>
+
+      <div class="empty-state" id="dm-group-items-empty" @if($group->items->isNotEmpty()) hidden @endif>
+        <strong>Tidak ada target ditemukan</strong>
+        <span>Gunakan tombol <strong>+ Tambah Target dari Keyword</strong> atau ubah filter pencarian di atas.</span>
+      </div>
+    </div>
+
+    <div class="table-footer">
+      <span id="dm-group-items-footer">{{ $group->items->count() }} dari {{ $group->items->count() }} target ditampilkan</span>
+      <span class="font-mono">Grup ID #{{ $group->id }}</span>
     </div>
   </section>
+
+  @include('dm._research-modal', ['preselectSaveGroupId' => $group->id])
 
   <script>
     (() => {
       const csrf = document.querySelector('meta[name="csrf-token"]')?.content || '';
       const baseUrl = @json(url('/api/dm-automation/targets/groups/'.$group->id.'/items'));
+      const groupId = @json($group->id);
       const swalClass = { popup: 'tebar-swal-popup', title: 'tebar-swal-title', htmlContainer: 'tebar-swal-html', actions: 'tebar-swal-actions', confirmButton: 'btn-primary', cancelButton: 'btn-secondary' };
+
+      document.getElementById('btn-group-add-research')?.addEventListener('click', () => window.openDmResearchModal?.(groupId));
+
+      function getRows() {
+        return Array.from(document.querySelectorAll('#dm-group-items-tbody tr'));
+      }
 
       function syncCount() {
         const cnt = document.querySelectorAll('.js-item-toggle:checked').length;
         const el = document.getElementById('grp-selected-total');
         if (el) el.textContent = String(cnt);
       }
+
+      function applyItemFilter(state) {
+        const q = (state.search || '').toLowerCase();
+        const selF = state.selected || [];
+        const privF = state.privacy || [];
+        const histF = state.history || [];
+        const rows = getRows();
+        let visible = 0;
+
+        rows.forEach((tr) => {
+          const matchQ = !q || (tr.dataset.search || '').includes(q);
+          const matchSel = selF.length === 0 || selF.includes(tr.dataset.selected);
+          const matchPriv = privF.length === 0 || privF.includes(tr.dataset.privacy);
+          const matchHist = histF.length === 0 || histF.includes(tr.dataset.history);
+          const show = matchQ && matchSel && matchPriv && matchHist;
+          tr.style.display = show ? '' : 'none';
+          if (show) visible++;
+        });
+
+        const tableEl = document.getElementById('dm-group-items-table');
+        const emptyEl = document.getElementById('dm-group-items-empty');
+        const footerEl = document.getElementById('dm-group-items-footer');
+        if (tableEl) tableEl.style.display = visible === 0 ? 'none' : '';
+        if (emptyEl) emptyEl.hidden = visible > 0;
+        if (footerEl) footerEl.textContent = `${visible} dari ${rows.length} target ditampilkan`;
+      }
+
+      const filterCtrl = window.TebarDmFilter({
+        searchId: 'search-dm-group-items',
+        state: { search: '', selected: [], privacy: [], history: [] },
+        getGroups: () => {
+          const rows = getRows();
+          return [
+            {
+              key: 'selected',
+              title: 'Status Pilihan Campaign',
+              options: [
+                { key: 'selected', label: 'Masuk Campaign', count: rows.filter((r) => r.dataset.selected === 'selected').length },
+                { key: 'unselected', label: 'Tidak Dipilih', count: rows.filter((r) => r.dataset.selected === 'unselected').length },
+              ],
+            },
+            {
+              key: 'privacy',
+              title: 'Privasi Akun',
+              options: [
+                { key: 'public', label: 'Akun Publik', count: rows.filter((r) => r.dataset.privacy === 'public').length },
+                { key: 'private', label: 'Akun Privat', count: rows.filter((r) => r.dataset.privacy === 'private').length },
+              ],
+            },
+            {
+              key: 'history',
+              title: 'Riwayat DM',
+              options: [
+                { key: 'fresh', label: 'Belum pernah di-DM', count: rows.filter((r) => r.dataset.history === 'fresh').length },
+                { key: 'sent', label: 'Sudah pernah di-DM', count: rows.filter((r) => r.dataset.history === 'sent').length },
+              ],
+            },
+          ];
+        },
+        onChange: applyItemFilter,
+      });
 
       document.querySelectorAll('.js-item-toggle').forEach((cb) => {
         cb.addEventListener('change', async () => {
@@ -119,8 +211,14 @@
             headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-CSRF-TOKEN': csrf },
             body: JSON.stringify({ is_selected: cb.checked }),
           });
-          if (!r.ok) cb.checked = !cb.checked;
+          if (!r.ok) {
+            cb.checked = !cb.checked;
+          } else {
+            const tr = cb.closest('tr');
+            if (tr) tr.dataset.selected = cb.checked ? 'selected' : 'unselected';
+          }
           syncCount();
+          applyItemFilter(filterCtrl.state);
         });
       });
 
@@ -144,6 +242,7 @@
           if (r.ok) {
             document.querySelector(`tr[data-item-row="${btn.dataset.id}"]`)?.remove();
             syncCount();
+            applyItemFilter(filterCtrl.state);
           }
         });
       });

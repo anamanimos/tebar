@@ -27,16 +27,16 @@
 
   @include('dm._nav', ['subtitle' => 'Pantau progress real-time, kuota per jam, serta status pengiriman tiap target pada campaign ini.'])
 
-  <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px;flex-wrap:wrap;">
+  <div class="card" style="padding:14px 18px;margin-bottom:14px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
     <div>
-      <a href="{{ route('dm.index') }}" style="font-size:12.5px;color:var(--muted-text);text-decoration:none;">&larr; Kembali ke Daftar Campaign</a>
+      <a href="{{ route('dm.index') }}" style="font-size:12px;font-weight:600;color:var(--primary);text-decoration:none;">&larr; Kembali ke Daftar Campaign</a>
       <div style="display:flex;align-items:center;gap:10px;margin-top:4px;flex-wrap:wrap;">
-        <h2 style="margin:0;font-size:20px;font-weight:800;color:var(--heading);">{{ $c['name'] }}</h2>
+        <h2 style="margin:0;font-size:18px;font-weight:800;color:var(--heading);">{{ $c['name'] }}</h2>
         <span id="camp-status-badge">
           @if ($c['status'] === 'running')
             <span class="badge-status connected"><span class="dot"></span><span>Berjalan</span></span>
           @elseif ($c['status'] === 'completed')
-            <span class="badge-type" style="background:#ecfdf5;color:#047857;">Selesai</span>
+            <span class="badge-status connected"><span class="dot"></span><span>Selesai</span></span>
           @elseif ($c['status'] === 'error_paused')
             <span class="badge-status offline"><span class="dot"></span><span>Auto-Pause</span></span>
           @else
@@ -55,41 +55,44 @@
 
     <div style="display:flex;gap:8px;flex-wrap:wrap;">
       @if ($c['status'] === 'running')
-        <button type="button" class="btn-secondary js-detail-act" data-act="pause" style="height:34px;padding:0 12px;">Jeda Campaign</button>
+        <button type="button" class="btn-secondary js-detail-act" data-act="pause" style="height:34px;padding:0 12px;font-size:12.5px;">Jeda Campaign</button>
       @elseif ($c['status'] !== 'completed')
-        <button type="button" class="btn-primary js-detail-act" data-act="start" style="height:34px;padding:0 14px;">Jalankan Campaign</button>
+        <button type="button" class="btn-primary js-detail-act" data-act="start" style="height:34px;padding:0 14px;font-size:12.5px;">Jalankan Campaign</button>
       @endif
       @if ($c['status'] !== 'completed')
-        <button type="button" class="btn-secondary js-detail-act" data-act="run_now" style="height:34px;padding:0 12px;">Kirim 1 Sekarang</button>
+        <button type="button" class="btn-secondary js-detail-act" data-act="run_now" style="height:34px;padding:0 12px;font-size:12.5px;">Kirim 1 Sekarang</button>
       @endif
-      <button type="button" class="btn-secondary" id="btn-detail-delete" style="height:34px;padding:0 12px;color:#b91c1c;">Hapus</button>
+      <button type="button" class="btn-secondary" id="btn-detail-delete" style="height:34px;padding:0 12px;font-size:12.5px;color:#b91c1c;">Hapus</button>
     </div>
   </div>
 
-  <div id="camp-pause-banner" style="display:{{ !empty($c['pause_reason']) ? 'block' : 'none' }};padding:10px 14px;border-radius:10px;background:#fffbeb;border:1px solid #fde68a;color:#92400e;font-size:12.5px;margin-bottom:14px;">
-    <strong>Info / Alasan Jeda:</strong> <span id="camp-pause-text">{{ $c['pause_reason'] }}</span>
+  <div id="camp-pause-banner" class="api-notice" style="display:{{ !empty($c['pause_reason']) ? 'flex' : 'none' }};margin-bottom:14px;background:var(--warning-bg);border-color:#fde68a;color:var(--warning-text);">
+    <div class="api-notice-left">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+      <span><strong>Info / Alasan Jeda:</strong> <span id="camp-pause-text">{{ $c['pause_reason'] }}</span></span>
+    </div>
   </div>
 
   <!-- Progress Card + KPIs -->
   <div class="card" style="padding:16px 18px;margin-bottom:14px;">
     <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:8px;flex-wrap:wrap;">
       <strong style="font-size:13.5px;color:var(--heading);">Progress Pengiriman</strong>
-      <span style="font-size:13px;font-weight:700;color:#047857;">
+      <span style="font-size:13px;font-weight:700;color:var(--primary);">
         <span id="camp-progress-pct">{{ $c['progress_pct'] }}%</span>
         (<span id="camp-processed-count">{{ $c['processed_count'] }}</span> / <span id="camp-selected-count">{{ $c['selected_count'] }}</span> diproses)
       </span>
     </div>
-    <div style="height:9px;border-radius:999px;background:#e2e8f0;overflow:hidden;margin-bottom:12px;">
-      <div id="camp-progress-bar" style="height:100%;background:#047857;width:{{ $c['progress_pct'] }}%;transition:width 0.3s ease;"></div>
+    <div class="dm-progress-track" style="height:9px;margin-bottom:12px;">
+      <div id="camp-progress-bar" class="dm-progress-fill {{ $c['status'] === 'completed' ? 'is-done' : '' }}" style="width:{{ $c['progress_pct'] }}%;"></div>
     </div>
     <div style="display:flex;justify-content:space-between;gap:12px;font-size:12px;color:var(--muted-text);flex-wrap:wrap;">
-      <span>Batas aman: <strong>{{ $c['hourly_limit'] }}/jam</strong> &middot; <strong>{{ $c['daily_limit'] }}/hari</strong> &middot; Jeda acak <strong>{{ $c['delay_min_seconds'] }}–{{ $c['delay_max_seconds'] }} dtk</strong></span>
+      <span>Batas aman: <strong>{{ $c['hourly_limit'] }}/jam</strong> &middot; <strong>{{ $c['daily_limit'] }}/hari</strong> &middot; Jeda acak <strong>{{ $c['delay_min_seconds'] }}&ndash;{{ $c['delay_max_seconds'] }} dtk</strong></span>
       <span>Jadwal kirim berikutnya: <strong id="camp-next-run">{{ $c['next_run_wib'] ?: '—' }}</strong></span>
     </div>
   </div>
 
-  <div class="dm-stats-grid" style="margin-bottom:14px;">
-    <div class="card dm-stat-card is-emerald">
+  <div class="dm-stats-grid">
+    <div class="card dm-stat-card is-accent">
       <span class="dm-stat-label">Terkirim</span>
       <strong class="dm-stat-val" id="camp-sent-count">{{ $c['sent_count'] }}</strong>
     </div>
@@ -112,23 +115,15 @@
     </div>
   </div>
 
-  <!-- Filter & Targets Table -->
-  <div class="card" style="padding:12px 14px;margin-bottom:12px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
-    <input type="text" id="camp-target-search" class="field-control" style="flex:1;min-width:190px;height:34px;font-size:12.5px;" placeholder="Cari username atau isi pesan..." />
-    <select id="camp-target-status" class="field-control" style="width:150px;height:34px;font-size:12.5px;">
-      <option value="all">Semua Status</option>
-      <option value="sent">Terkirim</option>
-      <option value="queued">Antre</option>
-      <option value="pending">Pending</option>
-      <option value="skipped">Dilewati</option>
-      <option value="failed">Gagal</option>
-    </select>
-    <button type="button" class="btn-secondary" id="btn-camp-refresh" style="height:34px;padding:0 12px;font-size:12.5px;">Muat Ulang</button>
-  </div>
+  @include('partials.filter-toolbar', [
+    'searchId' => 'camp-target-search',
+    'searchPlaceholder' => 'Cari username target atau isi pesan DM...',
+    'modalTitle' => 'Filter Target Campaign',
+  ])
 
-  <section class="card" style="overflow:hidden;">
+  <section class="card">
     <div class="table-wrap">
-      <table class="hidro-table">
+      <table class="hidro-table" id="camp-targets-table">
         <thead>
           <tr>
             <th>Target Instagram</th>
@@ -139,6 +134,15 @@
         </thead>
         <tbody id="camp-targets-tbody"></tbody>
       </table>
+      <div class="empty-state" id="camp-targets-empty" hidden>
+        <strong>Tidak ada target pada filter ini</strong>
+        <span>Ubah filter status atau kata kunci pencarian di atas untuk melihat daftar target.</span>
+      </div>
+    </div>
+
+    <div class="table-footer">
+      <span id="camp-targets-footer-count">0 target ditampilkan</span>
+      <button type="button" class="filter-clear-link" id="btn-camp-refresh">Muat Ulang Data</button>
     </div>
   </section>
 
@@ -153,6 +157,7 @@
       const swalClass = { popup: 'tebar-swal-popup', title: 'tebar-swal-title', htmlContainer: 'tebar-swal-html', actions: 'tebar-swal-actions', confirmButton: 'btn-primary', cancelButton: 'btn-secondary' };
 
       let currentDetail = @json($detail);
+      const filterState = { search: '', status: [] };
 
       function esc(s) {
         return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -175,52 +180,84 @@
         const banner = document.getElementById('camp-pause-banner');
         const pauseTxt = document.getElementById('camp-pause-text');
         if (banner && pauseTxt) {
-          banner.style.display = c.pause_reason ? 'block' : 'none';
+          banner.style.display = c.pause_reason ? 'flex' : 'none';
           pauseTxt.textContent = c.pause_reason || '';
         }
 
-        const tbody = document.getElementById('camp-targets-tbody');
-        const rows = d.targets || [];
-        if (!tbody) return;
-        tbody.innerHTML = rows.length === 0
-          ? '<tr><td colspan="4" style="text-align:center;padding:28px;color:var(--muted-text);">Belum ada target pada filter ini.</td></tr>'
-          : rows.map((t) => {
-              const badge = t.status === 'sent'
-                ? '<span class="badge-status connected"><span class="dot"></span><span>Terkirim</span></span>'
-                : t.status === 'failed'
-                  ? '<span class="badge-status offline"><span class="dot"></span><span>Gagal</span></span>'
-                  : t.status === 'skipped'
-                    ? '<span class="badge-type">Dilewati</span>'
-                    : '<span class="badge-type" style="background:#eff6ff;color:#1d4ed8;">Antre</span>';
+        const q = (filterState.search || '').toLowerCase();
+        const st = filterState.status || [];
+        const allRows = d.targets || [];
+        const rows = allRows.filter((t) => {
+          const matchSt = st.length === 0 || st.includes(t.status);
+          const matchQ = !q || `${t.username} ${t.full_name || ''} ${t.rendered_message || ''}`.toLowerCase().includes(q);
+          return matchSt && matchQ;
+        });
 
-              return `
-                <tr>
-                  <td>
-                    <div style="font-weight:700;color:var(--heading);">@${esc(t.username)}</div>
-                    <div style="font-size:11.5px;color:var(--muted-text);">${esc(t.full_name || '')}</div>
-                  </td>
-                  <td style="max-width:340px;">
-                    <div style="font-size:12px;color:var(--body);white-space:normal;">${esc(t.rendered_message || 'Menunggu giliran kirim...')}</div>
-                    ${t.error_message ? `<div style="font-size:11px;color:#b91c1c;margin-top:2px;">${esc(t.error_message)}</div>` : ''}
-                  </td>
-                  <td>
-                    ${badge}
-                    ${t.sent_at_wib ? `<div style="font-size:11px;color:var(--muted-text);margin-top:3px;">${esc(t.sent_at_wib)}</div>` : ''}
-                  </td>
-                  <td style="text-align:right;">
-                    <button type="button" class="btn-secondary js-optout-btn" data-ig="${esc(t.ig_user_id)}" data-user="${esc(t.username)}" style="height:28px;padding:0 9px;font-size:11px;">Jangan DM Lagi</button>
-                  </td>
-                </tr>
-              `;
-            }).join('');
+        const tableEl = document.getElementById('camp-targets-table');
+        const emptyEl = document.getElementById('camp-targets-empty');
+        const footerEl = document.getElementById('camp-targets-footer-count');
+        const tbody = document.getElementById('camp-targets-tbody');
+
+        if (tableEl) tableEl.style.display = rows.length === 0 ? 'none' : '';
+        if (emptyEl) emptyEl.hidden = rows.length > 0;
+        if (footerEl) footerEl.textContent = `${rows.length} dari ${allRows.length} target ditampilkan`;
+        if (!tbody) return;
+
+        tbody.innerHTML = rows.map((t) => {
+          const badge = t.status === 'sent'
+            ? '<span class="badge-status connected"><span class="dot"></span><span>Terkirim</span></span>'
+            : t.status === 'failed'
+              ? '<span class="badge-status offline"><span class="dot"></span><span>Gagal</span></span>'
+              : t.status === 'skipped'
+                ? '<span class="badge-type">Dilewati</span>'
+                : '<span class="badge-type" style="background:var(--surface-blue-tint);color:var(--primary);">Antre</span>';
+
+          return `
+            <tr>
+              <td>
+                <div style="font-weight:700;color:var(--heading);">@${esc(t.username)}</div>
+                <div style="font-size:11.5px;color:var(--muted-text);">${esc(t.full_name || '')}</div>
+              </td>
+              <td style="max-width:340px;">
+                <div style="font-size:12px;color:var(--body);white-space:normal;">${esc(t.rendered_message || 'Menunggu giliran kirim...')}</div>
+                ${t.error_message ? `<div style="font-size:11px;color:#b91c1c;margin-top:2px;">${esc(t.error_message)}</div>` : ''}
+              </td>
+              <td>
+                ${badge}
+                ${t.sent_at_wib ? `<div style="font-size:11px;color:var(--muted-text);margin-top:3px;">${esc(t.sent_at_wib)}</div>` : ''}
+              </td>
+              <td style="text-align:right;">
+                <button type="button" class="btn-secondary js-optout-btn" data-ig="${esc(t.ig_user_id)}" data-user="${esc(t.username)}" style="height:28px;padding:0 9px;font-size:11px;">Jangan DM Lagi</button>
+              </td>
+            </tr>
+          `;
+        }).join('');
       }
 
+      window.TebarDmFilter({
+        searchId: 'camp-target-search',
+        state: filterState,
+        getGroups: () => {
+          const all = currentDetail?.targets || [];
+          return [
+            {
+              key: 'status',
+              title: 'Status Target',
+              options: [
+                { key: 'sent', label: 'Terkirim', count: all.filter((t) => t.status === 'sent').length },
+                { key: 'queued', label: 'Antre', count: all.filter((t) => t.status === 'queued').length },
+                { key: 'pending', label: 'Pending', count: all.filter((t) => t.status === 'pending').length },
+                { key: 'skipped', label: 'Dilewati', count: all.filter((t) => t.status === 'skipped').length },
+                { key: 'failed', label: 'Gagal', count: all.filter((t) => t.status === 'failed').length },
+              ],
+            },
+          ];
+        },
+        onChange: () => renderDetail(currentDetail),
+      });
+
       async function refreshDetail() {
-        const qs = new URLSearchParams({
-          status: document.getElementById('camp-target-status')?.value || 'all',
-          q: document.getElementById('camp-target-search')?.value.trim() || '',
-        });
-        const r = await fetch(`${jsonUrl}?${qs.toString()}`, { headers: { Accept: 'application/json' } });
+        const r = await fetch(jsonUrl, { headers: { Accept: 'application/json' } });
         const d = await r.json().catch(() => ({}));
         if (r.ok && d.ok) {
           currentDetail = d;
@@ -229,11 +266,6 @@
       }
 
       document.getElementById('btn-camp-refresh')?.addEventListener('click', refreshDetail);
-      document.getElementById('camp-target-status')?.addEventListener('change', refreshDetail);
-      document.getElementById('camp-target-search')?.addEventListener('input', () => {
-        clearTimeout(window.__campSearchTimer);
-        window.__campSearchTimer = setTimeout(refreshDetail, 300);
-      });
 
       document.querySelectorAll('.js-detail-act').forEach((btn) => {
         btn.addEventListener('click', async () => {
@@ -298,7 +330,7 @@
       });
 
       renderDetail(currentDetail);
-      if (currentDetail?.campaign?.status === 'running') {
+      if ((currentDetail?.campaign?.status || '') === 'running') {
         setInterval(refreshDetail, 10000);
       }
     })();
