@@ -185,19 +185,77 @@ class TebarIdeasTest extends TestCase
         ])->assertCreated();
         $headers = ['Authorization' => 'Bearer '.$tokenRes->json('token')];
 
-        // Preflight OPTIONS succeeds with CORS
-        $this->options('/api/ext/ideas')
+        // Preflight OPTIONS with browser preview Origin & Authorization/Content-Type headers succeeds cleanly
+        $this->withHeaders([
+            'Origin' => 'https://preview-abc.scf.usercontent.goog',
+            'Access-Control-Request-Method' => 'POST',
+            'Access-Control-Request-Headers' => 'authorization, content-type',
+        ])->options('/api/ext/ideas')
             ->assertStatus(204)
             ->assertHeader('Access-Control-Allow-Origin', '*');
 
-        // 1. Fetch context (workspaces + default Kanban columns)
-        $this->getJson('/api/ext/ideas/context', $headers)
+        // 1. Fetch context (workspaces with per-workspace columns + active columns with workspace_id)
+        $ctxRes = $this->getJson('/api/ext/ideas/context', $headers)
             ->assertOk()
             ->assertHeader('Access-Control-Allow-Origin', '*')
             ->assertJsonPath('ok', true)
+            ->assertJsonPath('active_workspace_id', $ws->id)
             ->assertJsonPath('workspaces.0.id', $ws->id)
+            ->assertJsonPath('workspaces.0.columns.0.workspace_id', $ws->id)
+            ->assertJsonPath('workspaces.0.columns.2.name', 'Siap')
+            ->assertJsonPath('columns.0.workspace_id', $ws->id)
             ->assertJsonPath('columns.0.name', 'Ide')
             ->assertJsonPath('columns.2.name', 'Siap');
+
+        $ctxColId = (int) $ctxRes->json('columns.0.id');
+
+        // Validation error (422) from preview origin MUST include CORS headers
+        $previewHeaders = array_merge($headers, ['Origin' => 'https://preview-abc.scf.usercontent.goog']);
+        $this->postJson('/api/ext/ideas', [
+            'workspace_id' => $ws->id,
+            'image_url' => 'not-a-valid-url',
+        ], $previewHeaders)
+            ->assertStatus(422)
+            ->assertHeader('Access-Control-Allow-Origin', '*')
+            ->assertHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type, X-Extension-Token, X-API-Key, Accept, Origin, X-Requested-With');
+
+        // Admin token without explicit workspace_id uses the exact same default workspace in context() and store()
+        $admin = User::factory()->admin()->create();
+        $adminTokenRes = $this->actingAs($admin)->postJson('/api/dm-automation/extension/tokens', [
+            'name' => 'Admin Canvas Key',
+        ])->assertCreated();
+        $adminHeaders = [
+            'Authorization' => 'Bearer '.$adminTokenRes->json('token'),
+            'Origin' => 'https://gemini.google.com',
+        ];
+        $adminCtx = $this->getJson('/api/ext/ideas/context', $adminHeaders)
+            ->assertOk()
+            ->assertHeader('Access-Control-Allow-Origin', '*');
+
+        $adminActiveWs = (string) $adminCtx->json('active_workspace_id');
+        $adminColId = (int) $adminCtx->json('columns.0.id');
+        $this->assertNotSame('', $adminActiveWs);
+        $this->assertSame($adminActiveWs, $adminCtx->json('columns.0.workspace_id'));
+
+        // Posting with column_id from context() and omitted workspace_id resolves identically
+        $this->postJson('/api/ext/ideas', [
+            'column_id' => $adminColId,
+            'content' => 'Admin Canvas Omitted Workspace Sync',
+        ], $adminHeaders)
+            ->assertCreated()
+            ->assertHeader('Access-Control-Allow-Origin', '*')
+            ->assertJsonPath('idea.workspace_id', $adminActiveWs)
+            ->assertJsonPath('idea.column_id', $adminColId);
+
+        // Posting with mismatched workspace_id (otherWs) + column_id (ctxColId from ws) is rejected cleanly with CORS
+        $otherWs->update(['owner_id' => $admin->id]);
+        $this->postJson('/api/ext/ideas', [
+            'workspace_id' => $otherWs->id,
+            'column_id' => $ctxColId,
+            'content' => 'Mismatched Workspace Column',
+        ], $adminHeaders)
+            ->assertStatus(404)
+            ->assertHeader('Access-Control-Allow-Origin', '*');
 
         // Forbidden workspace returns 403
         $this->postJson('/api/ext/ideas', [

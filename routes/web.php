@@ -31,13 +31,15 @@ Route::post('/connect/{token}/pair', [WhatsappController::class, 'requestInviteP
 Route::post('/webhooks/gowa', [InboxController::class, 'gowaWebhook'])->name('webhooks.gowa');
 Route::post('/webhooks/aiograpi', [AutomationController::class, 'webhook'])->name('webhooks.aiograpi');
 
-// Chrome Extension Bearer API for IG DM Target Groups (multi-profile safe, CORS enabled)
-Route::options('/api/ext/{any}', [IgDmExtensionController::class, 'preflight'])->where('any', '.*');
-Route::get('/api/ext/dm/context', [IgDmExtensionController::class, 'context'])->name('api.ext.dm.context');
-Route::post('/api/ext/dm/groups', [IgDmExtensionController::class, 'createGroup'])->name('api.ext.dm.groups.store');
-Route::post('/api/ext/dm/targets/add', [IgDmExtensionController::class, 'addTargets'])->name('api.ext.dm.targets.add');
-Route::get('/api/ext/ideas/context', [IdeaExtensionController::class, 'context'])->name('api.ext.ideas.context');
-Route::post('/api/ext/ideas', [IdeaExtensionController::class, 'store'])->name('api.ext.ideas.store');
+// External Bearer APIs for Chrome Extension & Gemini Canvas (multi-profile safe, CORS enabled)
+Route::middleware(\App\Http\Middleware\ExternalApiCors::class)->group(function () {
+    Route::options('/api/ext/{any}', [IgDmExtensionController::class, 'preflight'])->where('any', '.*');
+    Route::get('/api/ext/dm/context', [IgDmExtensionController::class, 'context'])->name('api.ext.dm.context');
+    Route::post('/api/ext/dm/groups', [IgDmExtensionController::class, 'createGroup'])->name('api.ext.dm.groups.store');
+    Route::post('/api/ext/dm/targets/add', [IgDmExtensionController::class, 'addTargets'])->name('api.ext.dm.targets.add');
+    Route::get('/api/ext/ideas/context', [IdeaExtensionController::class, 'context'])->name('api.ext.ideas.context');
+    Route::post('/api/ext/ideas', [IdeaExtensionController::class, 'store'])->name('api.ext.ideas.store');
+});
 
 // Auth & SSO Damai Jaya
 Route::middleware('guest')->group(function () {

@@ -44,13 +44,22 @@ Opsional query parameter: `?workspace_id=<id>` (jika ingin mengambil kolom pada 
     },
     "token_name": "Gemini Canvas Poster",
     "workspaces": [
-      { "id": "ws-1", "name": "Seragam Malang", "is_default": true }
+      {
+        "id": "ws-1",
+        "name": "Seragam Malang",
+        "is_default": true,
+        "columns": [
+          { "id": 1, "workspace_id": "ws-1", "name": "Ide", "sort_order": 1, "is_ready_column": false },
+          { "id": 2, "workspace_id": "ws-1", "name": "Dikerjakan", "sort_order": 2, "is_ready_column": false },
+          { "id": 3, "workspace_id": "ws-1", "name": "Siap", "sort_order": 3, "is_ready_column": true }
+        ]
+      }
     ],
     "active_workspace_id": "ws-1",
     "columns": [
-      { "id": 1, "name": "Ide", "sort_order": 1, "is_ready_column": false },
-      { "id": 2, "name": "Dikerjakan", "sort_order": 2, "is_ready_column": false },
-      { "id": 3, "name": "Siap", "sort_order": 3, "is_ready_column": true }
+      { "id": 1, "workspace_id": "ws-1", "name": "Ide", "sort_order": 1, "is_ready_column": false },
+      { "id": 2, "workspace_id": "ws-1", "name": "Dikerjakan", "sort_order": 2, "is_ready_column": false },
+      { "id": 3, "workspace_id": "ws-1", "name": "Siap", "sort_order": 3, "is_ready_column": true }
     ],
     "ideas_url": "https://tebar.damaijaya.my.id/ideas"
   }

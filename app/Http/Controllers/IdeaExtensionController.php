@@ -21,7 +21,8 @@ use Throwable;
 class IdeaExtensionController extends Controller
 {
     /**
-     * Return user profile, accessible workspaces, and Kanban columns for external apps (e.g. Gemini Canvas).
+     * Return user profile, accessible workspaces (each with its columns), and active Kanban columns
+     * for external apps (e.g. Gemini Canvas) scoped strictly to the token's workspace access.
      */
     public function context(Request $request): JsonResponse
     {
@@ -32,20 +33,27 @@ class IdeaExtensionController extends Controller
 
         /** @var User $user */
         $user = $auth->user;
-        $workspaces = $this->accessibleWorkspaces($user);
         $requestedWs = trim((string) $request->query('workspace_id', ''));
+        $activeWs = $this->resolveTargetWorkspaceId($user, $requestedWs);
 
-        if ($requestedWs !== '' && ! $user->canAccessWorkspaceId($requestedWs)) {
+        if ($activeWs === false) {
             return $this->jsonCors(['ok' => false, 'message' => 'Tidak memiliki akses ke workspace tersebut.'], 403);
         }
 
-        $activeWs = $requestedWs !== '' ? $requestedWs : null;
-        if ($activeWs === null && ! $user->isAdmin() && $workspaces !== []) {
-            $defaultWs = collect($workspaces)->firstWhere('is_default', true);
-            $activeWs = (string) ($defaultWs['id'] ?? $workspaces[0]['id']);
-        }
+        $workspaces = collect($this->accessibleWorkspaces($user))->map(function (array $ws) use ($user) {
+            $cols = IdeaColumn::ensureDefaults($user, $ws['id']);
+            $ws['columns'] = $this->serializeColumns($cols);
 
-        $columns = IdeaColumn::ensureDefaults($user, $activeWs);
+            return $ws;
+        })->values()->all();
+
+        $activeWorkspaceObj = $activeWs !== null
+            ? collect($workspaces)->firstWhere('id', $activeWs)
+            : null;
+
+        $activeColumns = is_array($activeWorkspaceObj['columns'] ?? null)
+            ? $activeWorkspaceObj['columns']
+            : $this->serializeColumns(IdeaColumn::ensureDefaults($user, $activeWs));
 
         return $this->jsonCors([
             'ok' => true,
@@ -58,12 +66,7 @@ class IdeaExtensionController extends Controller
             'token_name' => $auth->name,
             'workspaces' => $workspaces,
             'active_workspace_id' => $activeWs,
-            'columns' => $columns->map(fn (IdeaColumn $c) => [
-                'id' => (int) $c->id,
-                'name' => (string) $c->name,
-                'sort_order' => (int) $c->sort_order,
-                'is_ready_column' => (bool) $c->is_ready_column,
-            ])->values()->all(),
+            'columns' => $activeColumns,
             'ideas_url' => route('ideas.index'),
         ]);
     }
@@ -353,6 +356,21 @@ class IdeaExtensionController extends Controller
         } catch (Throwable) {
             return null;
         }
+    }
+
+    /**
+     * @param  Collection<int, IdeaColumn>  $columns
+     * @return array<int, array<string, mixed>>
+     */
+    private function serializeColumns(Collection $columns): array
+    {
+        return $columns->map(fn (IdeaColumn $c) => [
+            'id' => (int) $c->id,
+            'workspace_id' => $c->workspace_id !== null ? (string) $c->workspace_id : null,
+            'name' => (string) $c->name,
+            'sort_order' => (int) $c->sort_order,
+            'is_ready_column' => (bool) $c->is_ready_column,
+        ])->values()->all();
     }
 
     /**
