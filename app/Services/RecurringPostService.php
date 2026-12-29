@@ -100,6 +100,7 @@ class RecurringPostService
             } else {
                 unset(
                     $opts['publish_via'],
+                    $opts['ig_media_mode'],
                     $opts['video_as'],
                     $opts['reel_cover_mode'],
                     $opts['cover_name'],

@@ -2226,9 +2226,14 @@
         const hasCustomCover = o.reel_cover_mode === "custom" && Boolean((o.cover_media_id || "").trim() || o.cover_media_asset_id);
         const hasOffsetCover = o.reel_cover_mode === "offset" && o.thumb_offset_ms !== "" && o.thumb_offset_ms !== undefined && o.thumb_offset_ms !== null;
         const hasReelCover = o.format !== "story" && isSingleVideo && (hasCustomCover || hasOffsetCover);
-        const formatLabel = viaAiograpi
-          ? (o.format === "story" ? "Story" : (mediaTotal >= 2 ? `Carousel (${mediaTotal})` : (o.video_as === "video" ? "Video Feed" : "Reel")))
-          : (o.format === "story" ? "Story" : (mediaTotal >= 2 ? `Carousel (${mediaTotal})` : "Reel"));
+        const formatLabel = o.format === "story"
+          ? "Story"
+          : (o.ig_media_mode === "post" || (isSingleVideo && o.video_as === "video")
+            ? "Post"
+            : (isSingleVideo || o.ig_media_mode === "reel" ? "Reel" : (mediaTotal >= 2 ? `Carousel (${mediaTotal})` : "Post")));
+        const formatIcon = formatLabel === "Reel"
+          ? '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2" width="20" height="20" rx="2.18" ry="2.18"/><line x1="7" y1="2" x2="7" y2="22"/><line x1="17" y1="2" x2="17" y2="22"/><line x1="2" y1="12" x2="22" y2="12"/><line x1="2" y1="7" x2="7" y2="7"/><line x1="2" y1="17" x2="7" y2="17"/><line x1="17" y1="17" x2="22" y2="17"/><line x1="17" y1="7" x2="22" y2="7"/></svg>'
+          : "";
         const pills = [
           {
             key: "ig_channel",
@@ -2238,8 +2243,9 @@
           },
           {
             key: "ig_format",
+            iconHtml: formatIcon,
             label: formatLabel,
-            active: o.format === "story" || mediaTotal >= 2 || Boolean(o.trial) || o.share_to_feed === false || (viaAiograpi && o.video_as === "video"),
+            active: o.format === "story" || formatLabel === "Reel" || mediaTotal >= 2 || Boolean(o.trial) || o.share_to_feed === false || (viaAiograpi && o.video_as === "video"),
             caret: true
           }
         ];
@@ -2390,56 +2396,65 @@
         }
       } else if (openPillKey === "ig_format") {
         const viaAiograpi = isAiograpiRoute(acc, cfg);
+        const stats = getMediaStats();
+        const isSingleVideo = stats.videoCount === 1 && stats.imageCount === 0;
+        const selectedMode = o.format === "story"
+          ? "story"
+          : (o.ig_media_mode === "reel"
+            ? "reel"
+            : (o.ig_media_mode === "post"
+              ? "post"
+              : (isSingleVideo && o.video_as !== "video" ? "reel" : "post")));
+        const checkSvg = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#059669" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>';
+
         title = viaAiograpi ? "Format Instagram (Aiograpi)" : "Format Instagram";
-        if (viaAiograpi) {
-          const mediaTotal = getMediaStats().total;
-          bodyHtml = `
-            <div class="field-group">
-              <label>Format Post</label>
-              <select class="field-control" data-opt-acc="${escapeHtml(acc.id)}" data-opt-key="format">
-                <option value="feed" ${o.format !== "story" ? "selected" : ""}>Feed / Carousel / Reels (1–10 media)</option>
-                <option value="story" ${o.format === "story" ? "selected" : ""}>Story (wajib 1 foto atau 1 video)</option>
-              </select>
-            </div>
-            ${o.format !== "story" && mediaTotal < 2 ? `
-            <div class="field-group">
-              <label>Jika Mengunggah 1 Video</label>
-              <select class="field-control" data-opt-acc="${escapeHtml(acc.id)}" data-opt-key="video_as">
-                <option value="clip" ${o.video_as !== "video" ? "selected" : ""}>Upload sebagai Reels (/api/upload/clip)</option>
-                <option value="video" ${o.video_as === "video" ? "selected" : ""}>Upload sebagai Video Feed (/api/upload/video)</option>
-              </select>
-            </div>` : (o.format !== "story" && mediaTotal >= 2 ? `<div style="font-size:11.5px;color:var(--primary);font-weight:600;">${mediaTotal} media terlampir akan dikirim sebagai Carousel / Album (<code>/api/upload/album</code>).</div>` : "")}`;
-        } else {
-          const stats = getMediaStats();
-          const isSingleVideoReel = stats.videoCount === 1 && stats.imageCount === 0;
-          bodyHtml = `
-            <div class="field-group">
-              <label>Format Post</label>
-              <select class="field-control" data-opt-acc="${escapeHtml(acc.id)}" data-opt-key="format">
-                <option value="feed" ${o.format !== "story" ? "selected" : ""}>Feed / Reels / Carousel</option>
-                <option value="story" ${o.format === "story" ? "selected" : ""}>Story (1 media, tanpa caption)</option>
-              </select>
-            </div>
-            ${o.format !== "story" ? `
-            <div class="field-group">
-              <label>Trial Reel (khusus 1 video)</label>
-              <select class="field-control" data-opt-acc="${escapeHtml(acc.id)}" data-opt-key="trial">
-                <option value="" ${!o.trial ? "selected" : ""}>Nonaktif (Reguler)</option>
-                <option value="manual" ${o.trial === "manual" ? "selected" : ""}>Manual</option>
-                <option value="auto" ${o.trial === "auto" ? "selected" : ""}>Auto</option>
-              </select>
-            </div>
-            <label class="option-check-row">
-              <input type="checkbox" data-opt-acc="${escapeHtml(acc.id)}" data-opt-key="share_to_feed" ${o.share_to_feed !== false ? "checked" : ""} />
-              <span>Tampilkan Reel di Feed (share_to_feed)</span>
+        bodyHtml = `
+          <div class="ig-format-list" role="radiogroup" aria-label="Format Instagram">
+            <button type="button" class="ig-format-option ${selectedMode === "post" ? "is-selected" : ""}" data-ig-mode-pick="post">
+              <div>
+                <div class="ig-format-option-title">Post</div>
+                <div class="ig-format-option-desc">${viaAiograpi ? "Foto, video feed, atau carousel hingga 10 item" : "Foto atau carousel hingga 20 item, tampil di feed"}</div>
+              </div>
+              ${selectedMode === "post" ? checkSvg : ""}
+            </button>
+            <button type="button" class="ig-format-option ${selectedMode === "reel" ? "is-selected" : ""}" data-ig-mode-pick="reel">
+              <div>
+                <div class="ig-format-option-title">Reel</div>
+                <div class="ig-format-option-desc">1 video, 3 detik sampai 15 menit</div>
+              </div>
+              ${selectedMode === "reel" ? checkSvg : ""}
+            </button>
+            <button type="button" class="ig-format-option ${selectedMode === "story" ? "is-selected" : ""}" data-ig-mode-pick="story">
+              <div>
+                <div class="ig-format-option-title">Story</div>
+                <div class="ig-format-option-desc">1 foto atau video 3&ndash;60 detik, tampil 24 jam, tanpa caption</div>
+              </div>
+              ${selectedMode === "story" ? checkSvg : ""}
+            </button>
+          </div>
+          ${selectedMode !== "story" && !viaAiograpi ? `
+            <div class="ig-format-divider"></div>
+            <label class="ig-format-switch-row">
+              <div>
+                <div class="ig-format-option-title">Tampil di feed</div>
+                <div class="ig-format-option-desc">Kalau dimatikan, reel hanya muncul di tab Reels</div>
+              </div>
+              <span class="ig-switch-control">
+                <input type="checkbox" data-opt-acc="${escapeHtml(acc.id)}" data-opt-key="share_to_feed" ${o.share_to_feed !== false ? "checked" : ""} />
+                <span class="ig-switch-slider"></span>
+              </span>
             </label>
-            ${isSingleVideoReel ? `
-            <button type="button" class="btn-secondary" id="btn-jump-ig-cover" style="height:32px;justify-content:space-between;padding:0 10px;font-size:12px;">
-              <span>Atur Cover Video (${escapeHtml(getCoverPillLabel(o))})</span>
-              <span>&rarr;</span>
-            </button>` : ""}
-            ` : ""}`;
-        }
+            <label class="ig-format-switch-row">
+              <div>
+                <div class="ig-format-option-title">Trial Reel</div>
+                <div class="ig-format-option-desc">Awalnya hanya ditampilkan ke non-pengikut. Instagram yang menentukan akun mana yang bisa.</div>
+              </div>
+              <span class="ig-switch-control">
+                <input type="checkbox" id="chk-ig-trial-toggle" data-trial-acc="${escapeHtml(acc.id)}" ${o.trial ? "checked" : ""} />
+                <span class="ig-switch-slider"></span>
+              </span>
+            </label>
+          ` : ""}`;
       } else if (openPillKey === "ig_cover") {
         title = "Cover video";
         const stats = getMediaStats();
@@ -2708,11 +2723,38 @@
         el.addEventListener("change", handler);
       });
 
-      document.getElementById("btn-jump-ig-cover")?.addEventListener("click", (e) => {
-        e.stopPropagation();
-        openPillKey = "ig_cover";
+      optionPopoverEl.querySelectorAll("[data-ig-mode-pick]").forEach((pickBtn) => {
+        pickBtn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          const mode = pickBtn.getAttribute("data-ig-mode-pick");
+          o.ig_media_mode = mode;
+          if (mode === "story") {
+            o.format = "story";
+          } else if (mode === "reel") {
+            o.format = "feed";
+            o.video_as = "clip";
+          } else {
+            o.format = "feed";
+            o.video_as = "video";
+          }
+          syncTextareaForActiveTab();
+          renderTabsBar();
+          renderToolbarPills();
+          renderOptionPopover();
+          renderValidationAndNotices();
+          renderLivePreviews();
+        });
+      });
+
+      document.getElementById("chk-ig-trial-toggle")?.addEventListener("change", (e) => {
+        const cb = e.currentTarget;
+        const id = cb.getAttribute("data-trial-acc");
+        if (!targetConfigs[id]) return;
+        targetConfigs[id].options.trial = cb.checked ? "auto" : "";
+        renderTabsBar();
         renderToolbarPills();
-        renderOptionPopover();
+        renderValidationAndNotices();
+        renderLivePreviews();
       });
 
       optionPopoverEl.querySelectorAll("[data-cover-tab]").forEach((tabBtn) => {
