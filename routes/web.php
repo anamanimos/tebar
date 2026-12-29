@@ -10,6 +10,7 @@ use App\Http\Controllers\ContactController;
 use App\Http\Controllers\DraftController;
 use App\Http\Controllers\GalleryController;
 use App\Http\Controllers\IdeaController;
+use App\Http\Controllers\IdeaExtensionController;
 use App\Http\Controllers\IgDmAutomationController;
 use App\Http\Controllers\IgDmExtensionController;
 use App\Http\Controllers\InboxController;
@@ -35,6 +36,8 @@ Route::options('/api/ext/{any}', [IgDmExtensionController::class, 'preflight'])-
 Route::get('/api/ext/dm/context', [IgDmExtensionController::class, 'context'])->name('api.ext.dm.context');
 Route::post('/api/ext/dm/groups', [IgDmExtensionController::class, 'createGroup'])->name('api.ext.dm.groups.store');
 Route::post('/api/ext/dm/targets/add', [IgDmExtensionController::class, 'addTargets'])->name('api.ext.dm.targets.add');
+Route::get('/api/ext/ideas/context', [IdeaExtensionController::class, 'context'])->name('api.ext.ideas.context');
+Route::post('/api/ext/ideas', [IdeaExtensionController::class, 'store'])->name('api.ext.ideas.store');
 
 // Auth & SSO Damai Jaya
 Route::middleware('guest')->group(function () {

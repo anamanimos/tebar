@@ -8,6 +8,7 @@ use App\Models\MediaAsset;
 use App\Models\User;
 use App\Models\Workspace;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
@@ -150,5 +151,103 @@ class TebarIdeasTest extends TestCase
         $this->patchJson("/api/ideas/{$idea->id}", ['content' => 'Hack'])->assertForbidden();
         $this->deleteJson("/api/ideas/{$idea->id}")->assertForbidden();
         $this->patchJson("/api/ideas/columns/{$col->id}", ['name' => 'Hack'])->assertForbidden();
+    }
+
+    public function test_external_gemini_canvas_ideas_api_supports_base64_multipart_and_cors(): void
+    {
+        Storage::fake('local');
+
+        $user = User::factory()->create(['role' => User::ROLE_USER]);
+        $ws = Workspace::query()->create([
+            'id' => 'ws-canvas-1',
+            'name' => 'Canvas Studio',
+            'owner_id' => $user->id,
+        ]);
+        $otherWs = Workspace::query()->create([
+            'id' => 'ws-canvas-locked',
+            'name' => 'Locked WS',
+            'owner_id' => User::factory()->create()->id,
+        ]);
+
+        // Ensure /ideas renders the Gemini Canvas integration modal
+        $this->actingAs($user)->get('/ideas')
+            ->assertOk()
+            ->assertSee('btn-open-canvas-api-modal', false)
+            ->assertSee('idea-canvas-modal', false);
+
+        // Unauthenticated / invalid bearer returns 401 with CORS header
+        $this->getJson('/api/ext/ideas/context')
+            ->assertStatus(401)
+            ->assertHeader('Access-Control-Allow-Origin', '*');
+
+        $tokenRes = $this->actingAs($user)->postJson('/api/dm-automation/extension/tokens', [
+            'name' => 'Gemini Canvas Key',
+        ])->assertCreated();
+        $headers = ['Authorization' => 'Bearer '.$tokenRes->json('token')];
+
+        // Preflight OPTIONS succeeds with CORS
+        $this->options('/api/ext/ideas')
+            ->assertStatus(204)
+            ->assertHeader('Access-Control-Allow-Origin', '*');
+
+        // 1. Fetch context (workspaces + default Kanban columns)
+        $this->getJson('/api/ext/ideas/context', $headers)
+            ->assertOk()
+            ->assertHeader('Access-Control-Allow-Origin', '*')
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('workspaces.0.id', $ws->id)
+            ->assertJsonPath('columns.0.name', 'Ide')
+            ->assertJsonPath('columns.2.name', 'Siap');
+
+        // Forbidden workspace returns 403
+        $this->postJson('/api/ext/ideas', [
+            'workspace_id' => $otherWs->id,
+            'content' => 'Blocked',
+        ], $headers)->assertForbidden();
+
+        // Empty payload without content or image returns 422
+        $this->postJson('/api/ext/ideas', [
+            'workspace_id' => $ws->id,
+        ], $headers)->assertStatus(422);
+
+        // 2. Save idea with base64 image Data URI into "Siap" column by name
+        $tinyPngBase64 = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=';
+        $b64Res = $this->postJson('/api/ext/ideas', [
+            'workspace_id' => $ws->id,
+            'column_name' => 'Siap',
+            'content' => 'Caption promo dari Gemini Canvas',
+            'images_base64' => [$tinyPngBase64],
+        ], $headers);
+
+        $b64Res->assertCreated()
+            ->assertHeader('Access-Control-Allow-Origin', '*')
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('idea.column_name', 'Siap')
+            ->assertJsonPath('idea.content', 'Caption promo dari Gemini Canvas')
+            ->assertJsonCount(1, 'idea.media_asset_ids');
+
+        $b64AssetId = (int) $b64Res->json('idea.media_asset_ids.0');
+        $b64Asset = MediaAsset::query()->findOrFail($b64AssetId);
+        $this->assertSame('gemini_canvas', $b64Asset->source_type);
+        Storage::disk('local')->assertExists($b64Asset->disk_path);
+
+        // 3. Save idea via multipart/form-data file upload
+        $file = UploadedFile::fake()->image('poster-seragam.png', 400, 400);
+        $mpRes = $this->post('/api/ext/ideas', [
+            'workspace_id' => $ws->id,
+            'caption' => 'Poster Upload Multipart Canvas',
+            'images' => [$file],
+        ], array_merge($headers, ['Accept' => 'application/json']));
+
+        $mpRes->assertCreated()
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('idea.column_name', 'Ide')
+            ->assertJsonPath('idea.content', 'Poster Upload Multipart Canvas')
+            ->assertJsonCount(1, 'idea.media_asset_ids');
+
+        $this->assertDatabaseHas('ideas', [
+            'workspace_id' => $ws->id,
+            'content' => 'Poster Upload Multipart Canvas',
+        ]);
     }
 }

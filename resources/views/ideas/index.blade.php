@@ -333,7 +333,11 @@
       <p class="section-sub" style="margin:3px 0 0;">Catat ide konten, atur per kolom, lalu jadikan post saat siap.</p>
     </div>
 
-    <div style="display:flex;align-items:center;gap:8px;">
+    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+      <button type="button" class="btn-secondary" id="btn-open-canvas-api-modal" style="height:36px;padding:0 13px;font-size:12.5px;display:inline-flex;align-items:center;gap:6px;">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z"/></svg>
+        <span>Integrasi Gemini Canvas</span>
+      </button>
       <button type="button" class="btn-primary js-open-new-idea" id="btn-new-idea-top" style="background:#00795E;border-color:#00795E;height:36px;padding:0 15px;font-size:13px;">
         <span>+ Catat ide</span>
       </button>
@@ -403,6 +407,73 @@
   <div class="idea-floating-menu" id="idea-media-source-menu" role="menu">
     <button type="button" class="idea-menu-item" id="btn-idea-media-upload">Upload Foto / Video</button>
     <button type="button" class="idea-menu-item" id="btn-idea-media-gallery">Pilih dari Galeri</button>
+  </div>
+
+  <!-- Modal Static: Integrasi Gemini Canvas & Token API -->
+  <div class="modal-backdrop" id="idea-canvas-modal" role="dialog" aria-modal="true" aria-labelledby="idea-canvas-modal-title" data-backdrop="static">
+    <div class="modal-card" style="max-width:680px;width:100%;">
+      <div class="modal-head">
+        <div>
+          <h3 id="idea-canvas-modal-title" style="margin:0;">Integrasi Gemini Canvas &rarr; Ide TEBAR</h3>
+          <p style="margin:3px 0 0;font-size:12px;color:var(--muted-text);">Simpan gambar &amp; caption hasil Gemini Canvas langsung ke papan Kanban Ide.</p>
+        </div>
+        <button type="button" class="btn-icon" style="width:30px;height:30px;flex-shrink:0;" id="btn-close-canvas-modal" aria-label="Tutup">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+
+      <div class="modal-body" style="gap:14px;max-height:74vh;overflow-y:auto;">
+        <!-- 1. Endpoints -->
+        <div style="padding:12px 14px;border-radius:10px;background:var(--surface-blue-tint,#eff6ff);border:1px solid var(--border-blue-tint,#bfdbfe);display:flex;flex-direction:column;gap:8px;">
+          <div style="font-size:12.5px;font-weight:700;color:var(--heading);">1. Endpoint API (Bebas CSRF &amp; CORS Aktif)</div>
+          <div style="display:flex;gap:6px;align-items:center;">
+            <span class="badge-type" style="width:52px;justify-content:center;">POST</span>
+            <input type="text" id="canvas-api-store-url" class="field-control font-mono" readonly value="{{ route('api.ext.ideas.store') }}" style="flex:1;height:34px;font-size:11.5px;background:#fff;" />
+            <button type="button" class="btn-secondary js-copy-field" data-copy-target="canvas-api-store-url" style="height:34px;padding:0 11px;font-size:12px;">Salin</button>
+          </div>
+          <div style="display:flex;gap:6px;align-items:center;">
+            <span class="badge-type" style="width:52px;justify-content:center;">GET</span>
+            <input type="text" id="canvas-api-ctx-url" class="field-control font-mono" readonly value="{{ route('api.ext.ideas.context') }}" style="flex:1;height:34px;font-size:11.5px;background:#fff;" />
+            <button type="button" class="btn-secondary js-copy-field" data-copy-target="canvas-api-ctx-url" style="height:34px;padding:0 11px;font-size:12px;">Salin</button>
+          </div>
+        </div>
+
+        <!-- 2. Bearer Token Generator -->
+        <div style="padding:12px 14px;border-radius:10px;background:var(--surface-subtle,#f8fafc);border:1px solid var(--border,#e2e8f0);display:flex;flex-direction:column;gap:10px;">
+          <div>
+            <div style="font-size:12.5px;font-weight:700;color:var(--heading);">2. Token Integrasi (Header <code>Authorization: Bearer &lt;TOKEN&gt;</code>)</div>
+            <div style="font-size:11.5px;color:var(--muted-text);margin-top:2px;">Buat token baru untuk ditempel di halaman Gemini Canvas Anda (bisa dicabut kapan saja).</div>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <input type="text" id="idea-canvas-token-name" class="field-control" placeholder="cth: Gemini Canvas Poster" style="flex:1;min-width:200px;height:36px;" />
+            <button type="button" class="btn-primary" id="btn-create-canvas-token" style="height:36px;padding:0 14px;font-size:12.5px;background:#00795E;border-color:#00795E;">+ Buat Token Baru</button>
+          </div>
+          <div id="idea-canvas-tokens-list" style="display:flex;flex-direction:column;gap:6px;max-height:145px;overflow-y:auto;">
+            <div style="font-size:12px;color:var(--muted-text);">Memuat daftar token...</div>
+          </div>
+        </div>
+
+        <!-- 3. Prompt & Code Snippets -->
+        <div style="border:1px solid var(--border,#e2e8f0);border-radius:10px;overflow:hidden;">
+          <div style="display:flex;align-items:center;justify-content:space-between;padding:8px 12px;background:#f8fafc;border-bottom:1px solid var(--border,#e2e8f0);gap:8px;flex-wrap:wrap;">
+            <div style="display:flex;gap:6px;">
+              <button type="button" class="ig-auth-tab is-active" data-canvas-doc-tab="prompt">Prompt untuk Gemini</button>
+              <button type="button" class="ig-auth-tab" data-canvas-doc-tab="code">Kode Fetch JS</button>
+              <button type="button" class="ig-auth-tab" data-canvas-doc-tab="payload">Spesifikasi Payload</button>
+            </div>
+            <button type="button" class="btn-secondary" id="btn-copy-canvas-doc" style="height:28px;padding:0 10px;font-size:11.5px;">Salin Isi Tab</button>
+          </div>
+          <div style="padding:10px 12px;background:#fff;">
+            <textarea id="canvas-doc-textarea" readonly class="field-control font-mono" style="width:100%;height:175px;padding:9px 11px;font-size:11.5px;line-height:1.5;resize:vertical;"></textarea>
+          </div>
+        </div>
+      </div>
+
+      <div class="modal-foot" style="justify-content:space-between;">
+        <span style="font-size:11.5px;color:var(--muted-text);">Dokumentasi lengkap juga tersimpan di file <code>GEMINI_CANVAS_API.md</code>.</span>
+        <button type="button" class="btn-secondary" id="btn-cancel-canvas-modal">Tutup</button>
+      </div>
+    </div>
   </div>
 
   <script>
@@ -1047,6 +1118,143 @@
       });
 
       renderBoard();
+
+      // Gemini Canvas Integration Modal
+      const canvasModal = document.getElementById('idea-canvas-modal');
+      const canvasModalCard = canvasModal?.querySelector('.modal-card');
+      const tokensIndexUrl = @json(route('api.dm.ext.tokens.index'));
+      const tokensStoreUrl = @json(route('api.dm.ext.tokens.store'));
+      const tokensDeleteBase = @json(url('/api/dm-automation/extension/tokens'));
+      const canvasStoreEndpoint = @json(route('api.ext.ideas.store'));
+      const canvasContextEndpoint = @json(route('api.ext.ideas.context'));
+      const canvasTokensList = document.getElementById('idea-canvas-tokens-list');
+      const canvasTokenInput = document.getElementById('idea-canvas-token-name');
+      const createCanvasTokenBtn = document.getElementById('btn-create-canvas-token');
+      const docTextarea = document.getElementById('canvas-doc-textarea');
+
+      const DOC_TABS = {
+        prompt: `Tambahkan fitur simpan ke TEBAR di halaman Gemini Canvas ini:\n1. Tambahkan input Token API TEBAR (simpan di localStorage) dan tombol "Muat Workspace & Kolom" yang memanggil:\n   GET ${canvasContextEndpoint}\n   Header: Authorization: Bearer <TOKEN>\n2. Tambahkan tombol "Simpan ke Ide TEBAR" di bawah hasil gambar dan caption yang mengirim:\n   POST ${canvasStoreEndpoint}\n   Header: Authorization: Bearer <TOKEN>, Content-Type: application/json\n   Body JSON: { "content": caption, "workspace_id": selectedWorkspaceId, "column_id": selectedColumnId, "images_base64": [canvasDataUrl] }\n3. Tampilkan notifikasi sukses beserta link response.idea.create_post_url.`,
+        code: `async function saveToTebarIdeas({ token, caption, imagesBase64 = [], workspaceId = '', columnName = 'Ide' }) {\n  const res = await fetch('${canvasStoreEndpoint}', {\n    method: 'POST',\n    headers: {\n      'Content-Type': 'application/json',\n      'Accept': 'application/json',\n      'Authorization': \`Bearer \${token}\`,\n    },\n    body: JSON.stringify({\n      content: caption,\n      workspace_id: workspaceId || undefined,\n      column_name: columnName,\n      images_base64: imagesBase64,\n    }),\n  });\n  const data = await res.json();\n  if (!res.ok || !data.ok) throw new Error(data.message || 'Gagal menyimpan ide');\n  return data;\n}`,
+        payload: `Endpoint: POST ${canvasStoreEndpoint}\nHeader Wajib: Authorization: Bearer <TOKEN> (atau X-Extension-Token)\n\nField Body (JSON atau multipart/form-data):\n- content / caption : string (wajib jika tanpa gambar)\n- workspace_id      : string opsional (default workspace pertama/default user)\n- column_id         : int opsional (ID kolom dari GET /api/ext/ideas/context)\n- column_name       : string opsional ("Ide", "Dikerjakan", "Siap")\n- images_base64     : array Data URI base64 (data:image/png;base64,...) maks 10 gambar\n- images[]          : file upload multipart/form-data maks 10 file\n- image_urls        : array URL gambar publik https://...\n\nResponse 201:\n{ "ok": true, "idea": { "id": 1, "column_name": "Ide", "media_asset_ids": [10], "ideas_url": "...", "create_post_url": "..." } }`,
+      };
+
+      function switchCanvasDocTab(tab) {
+        document.querySelectorAll('[data-canvas-doc-tab]').forEach((b) => {
+          b.classList.toggle('is-active', b.dataset.canvasDocTab === tab);
+        });
+        if (docTextarea) docTextarea.value = DOC_TABS[tab] || DOC_TABS.prompt;
+      }
+
+      async function loadCanvasTokens() {
+        if (!canvasTokensList) return;
+        try {
+          const r = await fetch(tokensIndexUrl, { headers: { Accept: 'application/json' } });
+          const d = await r.json().catch(() => ({}));
+          const tokens = Array.isArray(d.tokens) ? d.tokens : [];
+          if (!tokens.length) {
+            canvasTokensList.innerHTML = '<div style="font-size:12px;color:var(--muted-text);">Belum ada token integrasi. Buat 1 token di atas.</div>';
+            return;
+          }
+          canvasTokensList.innerHTML = tokens.map((t) => `
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:7px 10px;border-radius:8px;background:#fff;border:1px solid var(--border-subtle,#e2e8f0);">
+              <div style="min-width:0;">
+                <div style="font-size:12px;font-weight:700;color:var(--heading);">${esc(t.name)} <code style="font-size:11px;font-weight:500;">${esc(t.token_prefix)}</code></div>
+                <div style="font-size:11px;color:var(--muted-text);">Dibuat: ${esc(t.created_wib)} &middot; Terakhir dipakai: ${esc(t.last_used_wib)}</div>
+              </div>
+              <button type="button" class="btn-secondary js-revoke-canvas-token" data-id="${esc(t.id)}" data-name="${esc(t.name)}" style="height:28px;padding:0 9px;font-size:11px;color:#b91c1c;">Cabut</button>
+            </div>
+          `).join('');
+        } catch {
+          canvasTokensList.innerHTML = '<div style="font-size:12px;color:#b91c1c;">Gagal memuat daftar token.</div>';
+        }
+      }
+
+      document.getElementById('btn-open-canvas-api-modal')?.addEventListener('click', () => {
+        switchCanvasDocTab('prompt');
+        canvasModal?.classList.add('open');
+        loadCanvasTokens();
+      });
+      document.getElementById('btn-close-canvas-modal')?.addEventListener('click', () => canvasModal?.classList.remove('open'));
+      document.getElementById('btn-cancel-canvas-modal')?.addEventListener('click', () => canvasModal?.classList.remove('open'));
+      canvasModal?.addEventListener('click', (e) => {
+        if (e.target === canvasModal && canvasModalCard) {
+          canvasModalCard.classList.remove('dm-static-nudge');
+          void canvasModalCard.offsetWidth;
+          canvasModalCard.classList.add('dm-static-nudge');
+        }
+      });
+
+      document.querySelectorAll('[data-canvas-doc-tab]').forEach((b) => {
+        b.addEventListener('click', () => switchCanvasDocTab(b.dataset.canvasDocTab || 'prompt'));
+      });
+
+      document.querySelectorAll('.js-copy-field').forEach((b) => {
+        b.addEventListener('click', async () => {
+          const val = document.getElementById(b.dataset.copyTarget)?.value || '';
+          if (!val) return;
+          await navigator.clipboard?.writeText(val);
+          window.TebarApp?.showToast?.('URL endpoint disalin');
+        });
+      });
+
+      document.getElementById('btn-copy-canvas-doc')?.addEventListener('click', async () => {
+        const val = docTextarea?.value || '';
+        if (!val) return;
+        await navigator.clipboard?.writeText(val);
+        window.TebarApp?.showToast?.('Teks disalin ke clipboard');
+      });
+
+      createCanvasTokenBtn?.addEventListener('click', async () => {
+        const name = (canvasTokenInput?.value || '').trim() || 'Gemini Canvas';
+        createCanvasTokenBtn.disabled = true;
+        createCanvasTokenBtn.textContent = 'Membuat...';
+        try {
+          const r = await fetch(tokensStoreUrl, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-CSRF-TOKEN': csrf },
+            body: JSON.stringify({ name }),
+          });
+          const d = await r.json().catch(() => ({}));
+          if (!r.ok || !d.ok || !d.token) throw new Error(d.message || 'Gagal membuat token.');
+          if (canvasTokenInput) canvasTokenInput.value = '';
+          await loadCanvasTokens();
+          const box = await Swal.fire({
+            icon: 'success',
+            title: 'Token Integrasi Siap',
+            html: `<div style="text-align:left;font-size:12.5px;color:#475569;margin-bottom:8px;">Salin token ini dan tempelkan ke halaman Gemini Canvas Anda (hanya tampil satu kali):</div><input type="text" readonly value="${esc(d.token)}" onclick="this.select()" style="width:100%;height:38px;padding:0 10px;border:1px solid #cbd5e1;border-radius:8px;font-family:'JetBrains Mono',monospace;font-size:12px;background:#f8fafc;" />`,
+            confirmButtonText: 'Salin Token & Tutup',
+            buttonsStyling: false,
+            customClass: swalClass,
+          });
+          if (box.isConfirmed) navigator.clipboard?.writeText(d.token);
+        } catch (err) {
+          Swal.fire({ icon: 'error', title: 'Gagal', text: err.message, buttonsStyling: false, customClass: swalClass });
+        } finally {
+          createCanvasTokenBtn.disabled = false;
+          createCanvasTokenBtn.textContent = '+ Buat Token Baru';
+        }
+      });
+
+      canvasTokensList?.addEventListener('click', async (e) => {
+        const btn = e.target.closest('.js-revoke-canvas-token');
+        if (!btn) return;
+        const c = await Swal.fire({
+          icon: 'warning',
+          title: 'Cabut Token Integrasi?',
+          text: `Token "${btn.dataset.name}" tidak lagi bisa menyimpan ide dari Gemini Canvas.`,
+          showCancelButton: true,
+          confirmButtonText: 'Ya, Cabut',
+          cancelButtonText: 'Batal',
+          buttonsStyling: false,
+          customClass: swalClass,
+        });
+        if (!c.isConfirmed) return;
+        const r = await fetch(`${tokensDeleteBase}/${btn.dataset.id}`, {
+          method: 'DELETE',
+          headers: { Accept: 'application/json', 'X-CSRF-TOKEN': csrf },
+        });
+        if (r.ok) await loadCanvasTokens();
+      });
     })();
   </script>
 @endsection
