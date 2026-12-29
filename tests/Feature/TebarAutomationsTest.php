@@ -86,18 +86,21 @@ class TebarAutomationsTest extends TestCase
             'https://aiograpi.nams.my.id/api/webhook/followers/stop' => Http::response(['ok' => true, 'message' => 'Followers watcher stopped'], 200),
         ]);
 
-        // 1. Sidebar has Automation under Interaksi, simplified overview + static modal with Account Picker
+        // 1. Sidebar has Automation under Interaksi, card preset layout + static 2-col modal with Account Picker & Live Preview
         $this->get('/automations')
             ->assertOk()
-            ->assertSee('Automation')
+            ->assertSee('Automations')
             ->assertSee('Instagram (Aiograpi)')
             ->assertSee('WhatsApp (GOWA)')
-            ->assertSee('Auto DM Follower Baru')
-            ->assertSee('Auto Respon DM Masuk')
+            ->assertSee('Balas semua DM dengan AI')
+            ->assertSee('Sambut follower baru (Auto DM)')
+            ->assertSee('Balas otomatis DM dengan kata kunci')
             ->assertSee('@toko_auto')
             ->assertSee('id="ig-automation-modal"', false)
             ->assertSee('data-backdrop="static"', false)
             ->assertSee('id="ig-auto-account-picker"', false)
+            ->assertSee('id="btn-ig-account-picker"', false)
+            ->assertSee('id="auto-preview-body"', false)
             ->assertSee('id="ig-picker-search"', false)
             ->assertSee('WA CS Auto')
             ->assertSee('CS Seragam AI');

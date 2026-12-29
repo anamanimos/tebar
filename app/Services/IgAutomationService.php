@@ -147,7 +147,7 @@ class IgAutomationService
             'seed_existing' => array_key_exists('seed_existing', $data) ? (bool) $data['seed_existing'] : true,
             'ignore_self' => array_key_exists('ignore_self', $data) ? (bool) $data['ignore_self'] : true,
             'skip_already_dmed' => array_key_exists('skip_already_dmed', $data) ? (bool) $data['skip_already_dmed'] : true,
-            'cooldown_minutes' => max(0, min(1440, (int) ($data['cooldown_minutes'] ?? ($replyMode === 'agent' ? 0 : 30)))),
+            'cooldown_minutes' => max(0, min(10080, (int) ($data['cooldown_minutes'] ?? ($replyMode === 'agent' ? 0 : 1440)))),
         ]);
         $rule->save();
 

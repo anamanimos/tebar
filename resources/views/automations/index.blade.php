@@ -1,22 +1,22 @@
 @extends('layouts.app')
 
-@section('title', 'Automation — TEBAR')
+@section('title', 'Automations — TEBAR')
 
 @section('breadcrumb')
   <a href="{{ route('home') }}">Beranda</a>
   <span class="sep">&rsaquo;</span>
   <span>Interaksi</span>
   <span class="sep">&rsaquo;</span>
-  <span class="current">Automation</span>
+  <span class="current">Automations</span>
 @endsection
 
 @section('mobile-header')
   <header class="mobile-header">
     <div>
-      <h1 style="margin:0;font-size:20px;font-weight:700;color:var(--foreground);">Automation</h1>
-      <p style="margin:2px 0 0;font-size:11.5px;color:var(--muted-text);">Aturan otomatis per platform</p>
+      <h1 style="margin:0;font-size:20px;font-weight:700;color:var(--foreground);">Automations</h1>
+      <p style="margin:2px 0 0;font-size:11.5px;color:var(--muted-text);">Balas komentar dan DM secara otomatis</p>
     </div>
-    <button type="button" class="btn-primary js-open-ig-modal" style="height:32px;padding:0 12px;font-size:12px;" {{ $igConnections->isEmpty() ? 'disabled' : '' }}>+ Atur IG</button>
+    <button type="button" class="btn-secondary js-sync-webhooks" style="height:32px;padding:0 11px;font-size:12px;">Sync</button>
   </header>
 @endsection
 
@@ -27,7 +27,7 @@
       align-items: center;
       gap: 6px;
       border-bottom: 1px solid var(--border);
-      margin-bottom: 16px;
+      margin-bottom: 18px;
       overflow-x: auto;
       padding-bottom: 1px;
     }
@@ -53,23 +53,114 @@
       color: var(--primary);
       border-bottom-color: var(--primary);
     }
-    .auto-feature-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
-      gap: 12px;
-      margin-bottom: 14px;
+    .auto-panel[hidden] {
+      display: none !important;
     }
-    .auto-feature-card {
-      padding: 15px 17px;
+    .auto-section-label {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--muted-text);
+      margin: 0 0 8px 0;
+    }
+    .auto-cards-2col {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+    }
+    @media (max-width: 860px) {
+      .auto-cards-2col {
+        grid-template-columns: 1fr;
+      }
+    }
+    .auto-cols-wrap {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 16px;
+      align-items: start;
+    }
+    @media (max-width: 860px) {
+      .auto-cols-wrap {
+        grid-template-columns: 1fr;
+      }
+    }
+    .auto-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .auto-preset-card {
+      width: 100%;
+      text-align: left;
+      background: var(--surface, #ffffff);
+      border: 1px solid var(--border, #e2e8f0);
+      border-radius: 12px;
+      padding: 14px 16px;
+      cursor: pointer;
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 12px;
+      transition: border-color 140ms ease, box-shadow 140ms ease, background-color 140ms ease;
+    }
+    .auto-preset-card:hover {
+      border-color: #16a34a;
+      box-shadow: 0 4px 14px rgba(15, 23, 42, 0.05);
+    }
+    .auto-preset-card.is-active {
+      border-color: #16a34a;
+      background: #fcfffd;
+    }
+    .auto-preset-body {
+      min-width: 0;
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .auto-preset-title {
+      font-size: 13.5px;
+      font-weight: 700;
+      color: var(--heading);
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      flex-wrap: wrap;
+    }
+    .auto-preset-sub {
+      font-size: 12px;
+      color: var(--muted-text);
+    }
+    .auto-preset-bubble {
+      display: inline-block;
+      align-self: flex-start;
+      margin-top: 4px;
+      padding: 6px 11px;
+      border-radius: 10px;
+      background: #f1f5f9;
+      color: var(--heading);
+      font-size: 12px;
+      line-height: 1.45;
+      max-width: 100%;
+    }
+    .auto-active-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 7px;
+      border-radius: 999px;
+      font-size: 10.5px;
+      font-weight: 700;
+      background: #ecfdf5;
+      color: #065f46;
+      border: 1px solid #a7f3d0;
     }
     .auto-switch {
       position: relative;
       display: inline-block;
-      width: 40px;
+      width: 38px;
       height: 22px;
       flex-shrink: 0;
     }
@@ -98,75 +189,186 @@
       background: #16a34a;
     }
     .auto-switch input:checked + .auto-switch-slider:before {
-      transform: translateX(18px);
+      transform: translateX(16px);
     }
-    .auto-panel[hidden] {
-      display: none !important;
-    }
-    .auto-modal-static-card {
-      max-width: 660px;
+
+    /* Static Modal matching Reference Screenshot 2 */
+    .auto-modal-card {
+      max-width: 820px;
       width: 100%;
-      max-height: calc(100vh - 36px);
+      max-height: calc(100vh - 34px);
       display: flex;
       flex-direction: column;
+      border-radius: 14px;
     }
-    .auto-modal-static-card .modal-body {
+    .auto-modal-split {
+      display: grid;
+      grid-template-columns: minmax(0, 1.35fr) minmax(240px, 0.85fr);
+      gap: 20px;
       flex: 1 1 auto;
-      overflow-y: auto;
       min-height: 0;
+      overflow-y: auto;
+      padding: 18px 22px;
     }
-    .auto-modal-static-card .modal-body > * {
+    @media (max-width: 780px) {
+      .auto-modal-split {
+        grid-template-columns: 1fr;
+      }
+    }
+    .auto-acct-picker-wrap {
+      position: relative;
       flex-shrink: 0;
     }
-    .auto-picker-list {
-      max-height: 170px;
-      overflow-y: auto;
-      border: 1px solid var(--border);
+    .auto-acct-pill-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      height: 32px;
+      padding: 0 10px 0 6px;
       border-radius: 9px;
-      background: var(--surface);
+      border: 1px solid var(--border, #e2e8f0);
+      background: #ffffff;
+      color: var(--heading);
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      max-width: 225px;
     }
-    .auto-picker-row {
+    .auto-acct-pill-btn:hover {
+      border-color: #94a3b8;
+    }
+    .auto-acct-popover {
+      position: absolute;
+      right: 0;
+      top: calc(100% + 6px);
+      width: 280px;
+      background: #ffffff;
+      border: 1px solid var(--border, #e2e8f0);
+      border-radius: 11px;
+      box-shadow: 0 16px 36px rgba(15, 23, 42, 0.16);
+      padding: 8px;
+      z-index: 40;
+      display: none;
+    }
+    .auto-acct-popover.is-open {
+      display: block;
+    }
+    .auto-acct-popover-list {
+      max-height: 195px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      margin-top: 6px;
+    }
+    .auto-acct-opt {
+      width: 100%;
+      border: none;
+      background: transparent;
+      border-radius: 8px;
+      padding: 7px 8px;
       display: flex;
       align-items: center;
-      gap: 10px;
-      padding: 8px 11px;
-      border-bottom: 1px solid var(--border-subtle);
+      gap: 8px;
+      text-align: left;
       cursor: pointer;
-      transition: background-color 120ms ease;
     }
-    .auto-picker-row:last-child {
-      border-bottom: none;
+    .auto-acct-opt:hover {
+      background: #f8fafc;
     }
-    .auto-picker-row:hover {
-      background: var(--surface-subtle);
+    .auto-acct-opt.is-selected {
+      background: #ecfdf5;
     }
-    .auto-picker-row.is-selected {
-      background: var(--surface-blue-tint);
-    }
-    .auto-seg-tabs {
+    .auto-seg-3 {
       display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 4px;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 3px;
       padding: 3px;
       border-radius: 9px;
-      background: var(--surface-subtle);
-      border: 1px solid var(--border);
+      background: #f1f5f9;
     }
-    .auto-seg-btn {
-      height: 33px;
+    .auto-seg-3 button {
+      height: 30px;
       border: none;
       border-radius: 7px;
       background: transparent;
-      font-size: 12.5px;
+      font-size: 12px;
       font-weight: 600;
-      color: var(--muted-text);
+      color: #64748b;
       cursor: pointer;
-      transition: all 140ms ease;
     }
-    .auto-seg-btn.is-active {
-      background: var(--surface);
+    .auto-seg-3 button.is-active {
+      background: #ffffff;
       color: var(--heading);
-      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
+      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+    }
+    .auto-action-row {
+      padding: 11px 13px;
+      border-radius: 10px;
+      border: 1px solid var(--border, #e2e8f0);
+      background: #ffffff;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .auto-action-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .auto-preview-box {
+      border: 1px solid var(--border, #e2e8f0);
+      border-radius: 12px;
+      background: #ffffff;
+      overflow: hidden;
+    }
+    .auto-preview-head {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--border-subtle, #f1f5f9);
+      font-size: 12.5px;
+      font-weight: 700;
+      color: var(--heading);
+    }
+    .auto-preview-body {
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+      min-height: 185px;
+      background: #fafbfc;
+    }
+    .auto-bubble-in {
+      align-self: flex-end;
+      background: #00795E;
+      color: #ffffff;
+      font-size: 12px;
+      padding: 7px 12px;
+      border-radius: 14px 14px 4px 14px;
+      max-width: 85%;
+    }
+    .auto-bubble-out {
+      align-self: flex-start;
+      background: #f1f5f9;
+      color: var(--heading);
+      font-size: 12px;
+      line-height: 1.45;
+      padding: 9px 12px;
+      border-radius: 14px 14px 14px 4px;
+      max-width: 92%;
+      white-space: pre-line;
+    }
+    .auto-bubble-sys {
+      align-self: center;
+      background: #eef2ff;
+      color: #3730a3;
+      font-size: 11px;
+      font-weight: 600;
+      padding: 4px 10px;
+      border-radius: 999px;
     }
   </style>
 
@@ -179,25 +381,26 @@
         $flRemoteOn = ! empty($remoteSess['followers']['enabled']);
         $flOn = $flRule ? (bool) $flRule->is_enabled : $flRemoteOn;
         $flVariants = is_array($flRule?->message_variants)
-            ? implode("\n", $flRule->message_variants)
-            : "Halo Kak @{{nama}}, terima kasih sudah follow {$handle}! Ada yang bisa kami bantu?";
+            ? array_values($flRule->message_variants)
+            : ["Halo Kak @{{nama}}, terima kasih sudah follow {$handle}! Ada yang bisa kami bantu?"];
 
         $rtRule = $rulesMap[$conn->id.':auto_reply_dm'] ?? null;
         $rtRemoteOn = ! empty($remoteSess['realtime']['enabled']);
         $rtOn = $rtRule ? (bool) $rtRule->is_enabled : $rtRemoteOn;
         $rtVariants = is_array($rtRule?->message_variants)
-            ? implode("\n", $rtRule->message_variants)
-            : "Halo Kak @{{nama}}, terima kasih sudah menghubungi {$handle}. Ada yang bisa kami bantu?";
+            ? array_values($rtRule->message_variants)
+            : ["Halo Kak @{{nama}}, terima kasih sudah menghubungi {$handle}! Kami akan membalas secepatnya ya."];
         $rtKeywords = is_array($rtRule?->keyword_filters) ? implode(', ', $rtRule->keyword_filters) : '';
 
         $rtAgentName = $rtRule?->agent_id ? $agents->firstWhere('id', $rtRule->agent_id)?->name : null;
-        $rtTplName = $rtRule?->wa_template_id ? $templates->firstWhere('id', $rtRule->wa_template_id)?->name : null;
 
         return [
             'id' => (int) $conn->id,
             'session_name' => (string) $conn->session_name,
             'handle' => $handle,
             'display_name' => (string) ($conn->display_name ?: $handle),
+            'avatar_url' => $conn->avatar_url ? route('api.dm.avatar', ['u' => $conn->avatar_url, 'n' => ltrim($handle, '@')]) : '',
+            'initial' => strtoupper(substr(ltrim($handle, '@'), 0, 1) ?: 'I'),
             'status' => (string) $conn->status,
             'has_proxy' => trim((string) ($conn->proxy ?? '')) !== '',
             'new_follower' => [
@@ -206,7 +409,7 @@
                 'interval_minutes' => (int) ($flRule?->interval_minutes ?? 60),
                 'fetch_amount' => (int) ($flRule?->fetch_amount ?? 50),
                 'wa_template_id' => $flRule?->wa_template_id ? (string) $flRule->wa_template_id : '',
-                'message_variants_text' => $flVariants,
+                'variants' => $flVariants,
                 'seed_existing' => $flRule ? (bool) $flRule->seed_existing : true,
                 'skip_already_dmed' => $flRule ? (bool) $flRule->skip_already_dmed : true,
                 'last_triggered_wib' => $flRule?->last_triggered_at?->setTimezone('Asia/Jakarta')->format('d M H:i').' WIB',
@@ -219,47 +422,39 @@
                 'agent_id' => $rtRule?->agent_id ? (string) $rtRule->agent_id : '',
                 'agent_name' => $rtAgentName,
                 'wa_template_id' => $rtRule?->wa_template_id ? (string) $rtRule->wa_template_id : '',
-                'template_name' => $rtTplName,
-                'message_variants_text' => $rtVariants,
+                'variants' => $rtVariants,
                 'keyword_filters_text' => $rtKeywords,
                 'ignore_self' => $rtRule ? (bool) $rtRule->ignore_self : true,
-                'cooldown_minutes' => (int) ($rtRule?->cooldown_minutes ?? 30),
+                'cooldown_minutes' => (int) ($rtRule?->cooldown_minutes ?? 1440),
                 'last_triggered_wib' => $rtRule?->last_triggered_at?->setTimezone('Asia/Jakarta')->format('d M H:i').' WIB',
                 'last_error' => $rtRule?->last_error,
             ],
         ];
     })->values()->all();
 
-    $activeFollowerCount = count(array_filter($igAccountsState, fn ($a) => $a['new_follower']['is_enabled']));
-    $activeReplyCount = count(array_filter($igAccountsState, fn ($a) => $a['auto_reply_dm']['is_enabled']));
+    $activeAiDm = array_values(array_filter($igAccountsState, fn ($a) => $a['auto_reply_dm']['is_enabled'] && $a['auto_reply_dm']['reply_mode'] === 'agent'));
+    $activeKwDm = array_values(array_filter($igAccountsState, fn ($a) => $a['auto_reply_dm']['is_enabled'] && $a['auto_reply_dm']['reply_mode'] === 'template' && trim($a['auto_reply_dm']['keyword_filters_text']) !== ''));
+    $activeFirstDm = array_values(array_filter($igAccountsState, fn ($a) => $a['auto_reply_dm']['is_enabled'] && $a['auto_reply_dm']['reply_mode'] === 'template' && trim($a['auto_reply_dm']['keyword_filters_text']) === ''));
+    $activeNewFollower = array_values(array_filter($igAccountsState, fn ($a) => $a['new_follower']['is_enabled']));
   @endphp
 
-  <div class="section-header-bar">
-    <div class="section-heading-group">
-      <div class="section-icon-tile">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
-      </div>
-      <div>
-        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-          <h1 class="section-title" style="font-size:18px;">Automation</h1>
-          <span class="badge-type">Per Platform</span>
-        </div>
-        <p class="section-sub">Ringkasan aturan interaksi otomatis per platform. Klik detail akun untuk mengatur atau memilih akun di modal.</p>
-      </div>
+  <!-- Clean Page Header matching Reference Screenshot 1 -->
+  <div class="section-header-bar" style="margin-bottom:14px;">
+    <div>
+      <h1 class="section-title" style="font-size:21px;margin:0;">Automations</h1>
+      <p class="section-sub" style="margin:3px 0 0;">Balas DM dan sambut follower baru secara otomatis per platform.</p>
     </div>
 
     <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-      <button type="button" class="btn-secondary js-sync-webhooks" style="height:32px;padding:0 12px;font-size:12px;">
-        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg>
-        <span>Sync Status</span>
-      </button>
-      <button type="button" class="btn-primary js-open-ig-modal" id="btn-open-ig-auto-modal" style="height:32px;padding:0 13px;font-size:12.5px;" {{ empty($igAccountsState) ? 'disabled' : '' }}>
-        + Atur Automation IG
-      </button>
+      <a href="{{ route('templates.index') }}" class="btn-secondary" style="height:34px;padding:0 12px;font-size:12.5px;text-decoration:none;display:inline-flex;align-items:center;gap:6px;">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
+        <span>Template</span>
+      </a>
+      <button type="button" class="btn-secondary js-sync-webhooks" style="height:34px;padding:0 12px;font-size:12.5px;">Sync Status</button>
     </div>
   </div>
 
-  <!-- Platform Switcher Tabs -->
+  <!-- Per-Platform Tabs -->
   <nav class="auto-platform-tabs" role="tablist" aria-label="Platform Automation">
     <button type="button" class="auto-platform-tab {{ $activePlatform === 'instagram' ? 'is-active' : '' }}" data-auto-platform="instagram">
       <span>Instagram (Aiograpi)</span>
@@ -273,115 +468,133 @@
 
   <!-- PLATFORM 1: INSTAGRAM (AIOGRAPI) -->
   <div id="auto-panel-instagram" class="auto-panel" @if($activePlatform !== 'instagram') hidden @endif>
-    <!-- 2 Ringkasan Fitur Instagram -->
-    <div class="auto-feature-grid">
-      <div class="card auto-feature-card">
-        <div style="min-width:0;">
-          <div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap;">
-            <strong style="font-size:14.5px;color:var(--heading);">Auto DM Follower Baru</strong>
-            <span class="badge-type" style="{{ $activeFollowerCount > 0 ? 'background:#ecfdf5;color:#065f46;border-color:#a7f3d0;' : '' }}">{{ $activeFollowerCount }} aktif</span>
-          </div>
-          <p style="margin:3px 0 0;font-size:12px;color:var(--muted-text);">Kirim DM sambutan otomatis setiap ada follower baru (opt-in webhook).</p>
-        </div>
-        <button type="button" class="btn-secondary js-open-ig-modal" data-type="new_follower" style="height:32px;padding:0 12px;font-size:12px;white-space:nowrap;" {{ empty($igAccountsState) ? 'disabled' : '' }}>Atur / Pilih Akun</button>
+    <div style="display:flex;align-items:flex-end;justify-content:space-between;gap:12px;margin-bottom:14px;flex-wrap:wrap;">
+      <div>
+        <h2 style="margin:0;font-size:15.5px;font-weight:700;color:var(--heading);">Automation Instagram</h2>
+        <p style="margin:2px 0 0;font-size:12.5px;color:var(--muted-text);">Pilih satu kartu di bawah, pilih akun Instagram di modal, sesuaikan balasannya, lalu aktifkan.</p>
       </div>
-
-      <div class="card auto-feature-card">
-        <div style="min-width:0;">
-          <div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap;">
-            <strong style="font-size:14.5px;color:var(--heading);">Auto Respon DM Masuk</strong>
-            <span class="badge-type" style="{{ $activeReplyCount > 0 ? 'background:#ecfdf5;color:#065f46;border-color:#a7f3d0;' : '' }}">{{ $activeReplyCount }} aktif</span>
-          </div>
-          <p style="margin:3px 0 0;font-size:12px;color:var(--muted-text);">Balas DM masuk secara real-time (MQTT) via Template atau Agent AI.</p>
-        </div>
-        <button type="button" class="btn-secondary js-open-ig-modal" data-type="auto_reply_dm" style="height:32px;padding:0 12px;font-size:12px;white-space:nowrap;" {{ empty($igAccountsState) ? 'disabled' : '' }}>Atur / Pilih Akun</button>
+      <div style="display:flex;align-items:center;gap:10px;">
+        <button type="button" class="filter-clear-link" id="btn-toggle-logs-drawer">Riwayat Log ({{ $logs->count() }})</button>
+        <a href="{{ route('dm.index') }}" class="filter-clear-link" style="text-decoration:none;">Campaign Broadcast DM &rarr;</a>
       </div>
     </div>
 
-    <!-- Tabel Ringkas Status Per Akun IG -->
-    <section class="card" style="margin-bottom:18px;">
-      @if (empty($igAccountsState))
-        <div class="empty-state" style="padding:32px 16px;">
-          <strong>Belum ada akun Instagram Aiograpi di workspace ini</strong>
-          <span>Hubungkan akun Instagram terlebih dahulu di halaman Akun untuk mengatur Auto DM Follower Baru &amp; Auto Respon DM.</span>
-          <a href="{{ route('akun.index') }}" class="btn-primary" style="margin-top:10px;height:34px;padding:0 14px;font-size:12.5px;text-decoration:none;display:inline-flex;align-items:center;">Hubungkan Akun</a>
-        </div>
-      @else
-        <div class="table-wrap">
-          <table class="hidro-table">
-            <thead>
-              <tr>
-                <th>Akun Instagram</th>
-                <th>Auto DM Follower Baru</th>
-                <th>Auto Respon DM Masuk</th>
-                <th style="text-align:right;">Detail</th>
-              </tr>
-            </thead>
-            <tbody>
-              @foreach ($igAccountsState as $acc)
-                @php
-                  $fl = $acc['new_follower'];
-                  $rt = $acc['auto_reply_dm'];
-                @endphp
-                <tr>
-                  <td>
-                    <div style="display:flex;align-items:center;gap:9px;">
-                      <div class="ws-row-initial" style="width:34px;height:34px;font-size:12.5px;flex-shrink:0;">{{ strtoupper(substr(ltrim($acc['handle'], '@'), 0, 1)) }}</div>
-                      <div>
-                        <div style="font-weight:700;color:var(--heading);font-size:13px;">{{ $acc['handle'] }}</div>
-                        <div style="font-size:11.5px;color:var(--muted-text);">
-                          {{ $acc['status'] === 'active' ? 'Sesi Aktif' : 'Perlu Cek Sesi' }}
-                          &middot; {{ $acc['has_proxy'] ? 'Proxy OK' : 'Tanpa Proxy' }}
-                        </div>
-                      </div>
-                    </div>
-                  </td>
-                  <td>
-                    @if ($fl['is_enabled'])
-                      <span class="badge-status connected"><span class="dot"></span><span>Aktif &middot; tiap {{ $fl['interval_minutes'] }} mnt</span></span>
-                    @else
-                      <span class="badge-type">Nonaktif</span>
-                    @endif
-                    @if (!empty($fl['last_error']))
-                      <div style="font-size:11px;color:#b91c1c;margin-top:2px;">Ada catatan error (klik Detail)</div>
-                    @endif
-                  </td>
-                  <td>
-                    @if ($rt['is_enabled'])
-                      <span class="badge-status connected">
-                        <span class="dot"></span>
-                        <span>Aktif &middot; {{ $rt['reply_mode'] === 'agent' ? ('Agent: '.($rt['agent_name'] ?: 'AI')) : 'Template/Teks' }}</span>
-                      </span>
-                    @else
-                      <span class="badge-type">Nonaktif</span>
-                    @endif
-                    @if (!empty($rt['last_error']))
-                      <div style="font-size:11px;color:#b91c1c;margin-top:2px;">Ada catatan error (klik Detail)</div>
-                    @endif
-                  </td>
-                  <td style="text-align:right;white-space:nowrap;">
-                    <div style="display:inline-flex;gap:6px;">
-                      <button type="button" class="btn-secondary js-open-ig-modal" data-conn-id="{{ $acc['id'] }}" data-type="new_follower" style="height:28px;padding:0 9px;font-size:11.5px;">Follower</button>
-                      <button type="button" class="btn-primary js-open-ig-modal" data-conn-id="{{ $acc['id'] }}" data-type="auto_reply_dm" style="height:28px;padding:0 10px;font-size:11.5px;">Detail / Atur</button>
-                    </div>
-                  </td>
-                </tr>
-              @endforeach
-            </tbody>
-          </table>
-        </div>
-        <div class="table-footer">
-          <span>{{ count($igAccountsState) }} akun Aiograpi tersedia</span>
-          <span>Status Server: <strong>{{ ($remoteStatus['ok'] ?? false) ? 'Tersinkron' : 'Offline / Periksa Aiograpi' }}</strong></span>
-        </div>
-      @endif
-    </section>
+    @if (empty($igAccountsState))
+      <section class="card" style="padding:28px 20px;text-align:center;margin-bottom:18px;">
+        <strong style="font-size:14px;color:var(--heading);display:block;margin-bottom:4px;">Belum ada akun Instagram Aiograpi di workspace ini</strong>
+        <p style="margin:0 0 14px;font-size:12.5px;color:var(--muted-text);">Hubungkan akun Instagram lewat Session ID atau Session JSON di halaman Akun untuk mulai mengaktifkan automasi.</p>
+        <a href="{{ route('akun.index') }}" class="btn-primary" style="height:34px;padding:0 14px;font-size:12.5px;text-decoration:none;display:inline-flex;align-items:center;">Hubungkan Akun Instagram</a>
+      </section>
+    @endif
 
-    <!-- Log Eksekusi Ringkas -->
-    <div>
+    <!-- Group 1: Dijawab AI (matching Screenshot 1) -->
+    <div style="margin-bottom:18px;">
+      <div class="auto-section-label">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l1.9 4.5L18.5 9l-4.6 1.5L12 15l-1.9-4.5L5.5 9l4.6-1.5L12 3z"/></svg>
+        <span>Dijawab AI</span>
+      </div>
+
+      <div class="auto-cards-2col">
+        <button type="button" class="auto-preset-card js-open-preset {{ count($activeAiDm) > 0 ? 'is-active' : '' }}" data-preset="ai_dm" {{ empty($igAccountsState) ? 'disabled' : '' }}>
+          <div class="auto-preset-body">
+            <div class="auto-preset-title">
+              <span>Balas semua DM dengan AI</span>
+              @if (count($activeAiDm) > 0)
+                <span class="auto-active-pill">{{ count($activeAiDm) }} aktif</span>
+              @endif
+            </div>
+            <div class="auto-preset-sub">DM apa saja yang masuk secara realtime (MQTT)</div>
+            <span class="auto-preset-bubble">&#10023; Agent menjawab dari instruksi dan Knowledge-nya</span>
+          </div>
+          <span style="color:var(--muted-text);font-size:16px;">&rsaquo;</span>
+        </button>
+
+        <button type="button" class="auto-preset-card js-open-preset" data-preset="ai_dm_lead" {{ empty($igAccountsState) ? 'disabled' : '' }}>
+          <div class="auto-preset-body">
+            <div class="auto-preset-title">
+              <span>Agent AI CS &amp; Penjualan DM</span>
+            </div>
+            <div class="auto-preset-sub">DM bertopik harga, stok, atau pemesanan produk</div>
+            <span class="auto-preset-bubble">&#10023; Agent membalas + cek kata kunci pemicu &amp; handoff</span>
+          </div>
+          <span style="color:var(--muted-text);font-size:16px;">&rsaquo;</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Group 2: Two Columns like Screenshot 1 (Follower Baru & DM) -->
+    <div class="auto-cols-wrap" style="margin-bottom:20px;">
+      <!-- Kolom Kiri: Auto DM Follower Baru -->
+      <div>
+        <div class="auto-section-label">Follower Baru (Auto DM)</div>
+        <div class="auto-stack">
+          <button type="button" class="auto-preset-card js-open-preset {{ count($activeNewFollower) > 0 ? 'is-active' : '' }}" data-preset="follower_welcome" {{ empty($igAccountsState) ? 'disabled' : '' }}>
+            <div class="auto-preset-body">
+              <div class="auto-preset-title">
+                <span>Sambut follower baru (Auto DM)</span>
+                @if (count($activeNewFollower) > 0)
+                  <span class="auto-active-pill">{{ count($activeNewFollower) }} aktif</span>
+                @endif
+              </div>
+              <div class="auto-preset-sub">Setiap ada follower baru terdeteksi (seed_existing aktif)</div>
+              <span class="auto-preset-bubble">Halo Kak @{{nama}}, terima kasih sudah follow! Ada yang bisa kami bantu?</span>
+            </div>
+            <span style="color:var(--muted-text);font-size:16px;">&rsaquo;</span>
+          </button>
+
+          <button type="button" class="auto-preset-card js-open-preset" data-preset="follower_promo" {{ empty($igAccountsState) ? 'disabled' : '' }}>
+            <div class="auto-preset-body">
+              <div class="auto-preset-title">
+                <span>Kirim katalog ke follower baru</span>
+              </div>
+              <div class="auto-preset-sub">Follower baru, sapaan ramah + info katalog</div>
+              <span class="auto-preset-bubble">Makasih sudah follow kami! Kalau butuh katalog atau info produk, tinggal balas DM ini ya &#128071;</span>
+            </div>
+            <span style="color:var(--muted-text);font-size:16px;">&rsaquo;</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Kolom Kanan: DM Masuk -->
+      <div>
+        <div class="auto-section-label">DM Masuk (Teks / Template)</div>
+        <div class="auto-stack">
+          <button type="button" class="auto-preset-card js-open-preset {{ count($activeKwDm) > 0 ? 'is-active' : '' }}" data-preset="dm_keyword" {{ empty($igAccountsState) ? 'disabled' : '' }}>
+            <div class="auto-preset-body">
+              <div class="auto-preset-title">
+                <span>Balas otomatis DM dengan kata kunci</span>
+                @if (count($activeKwDm) > 0)
+                  <span class="auto-active-pill">{{ count($activeKwDm) }} aktif</span>
+                @endif
+              </div>
+              <div class="auto-preset-sub">DM &ldquo;harga&rdquo;, &ldquo;katalog&rdquo;, &ldquo;order&rdquo;</div>
+              <span class="auto-preset-bubble">Halo kak, terima kasih sudah tanya! Untuk info harga &amp; katalog lengkap...</span>
+            </div>
+            <span style="color:var(--muted-text);font-size:16px;">&rsaquo;</span>
+          </button>
+
+          <button type="button" class="auto-preset-card js-open-preset {{ count($activeFirstDm) > 0 ? 'is-active' : '' }}" data-preset="dm_first" {{ empty($igAccountsState) ? 'disabled' : '' }}>
+            <div class="auto-preset-body">
+              <div class="auto-preset-title">
+                <span>Sambut DM pertama</span>
+                @if (count($activeFirstDm) > 0)
+                  <span class="auto-active-pill">{{ count($activeFirstDm) }} aktif</span>
+                @endif
+              </div>
+              <div class="auto-preset-sub">DM apa saja, sekali sehari per pengirim</div>
+              <span class="auto-preset-bubble">Halo kak, terima kasih sudah menghubungi kami! Kami akan membalas secepatnya ya.</span>
+            </div>
+            <span style="color:var(--muted-text);font-size:16px;">&rsaquo;</span>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Compact Log Section (Collapsible / Searchable) -->
+    <div id="ig-auto-logs-section" @if($logs->isEmpty()) hidden @endif>
       <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px;flex-wrap:wrap;">
         <h3 style="margin:0;font-size:14.5px;font-weight:700;color:var(--heading);">Riwayat Eksekusi Instagram</h3>
-        <span style="font-size:12px;color:var(--muted-text);">Menampilkan hingga 60 aktivitas terbaru</span>
+        <span style="font-size:12px;color:var(--muted-text);">Webhook: <code class="font-mono">{{ $webhookUrl }}</code></span>
       </div>
 
       @include('partials.filter-toolbar', [
@@ -447,12 +660,12 @@
 
           <div class="empty-state" id="ig-auto-logs-empty" @if($logs->isNotEmpty()) hidden @endif>
             <strong>Belum ada riwayat webhook Automation Instagram</strong>
-            <span>Klik <strong>+ Atur Automation IG</strong> di atas untuk memilih akun dan menyalakan automasi.</span>
+            <span>Klik salah satu kartu automation di atas lalu aktifkan pada akun Instagram Anda.</span>
           </div>
         </div>
         <div class="table-footer">
           <span id="ig-auto-logs-footer-count">{{ $logs->count() }} log ditampilkan</span>
-          <span class="font-mono">Webhook: {{ $webhookUrl }}</span>
+          <span class="font-mono">{{ ($remoteStatus['ok'] ?? false) ? 'Server Aiograpi Tersinkron' : 'Cek Status Aiograpi' }}</span>
         </div>
       </section>
     </div>
@@ -464,9 +677,9 @@
       <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:14px;">
         <div>
           <h3 style="margin:0;font-size:15px;font-weight:700;color:var(--heading);">Auto Respon WhatsApp (Agent AI &amp; GOWA)</h3>
-          <p style="margin:2px 0 0;font-size:12px;color:var(--muted-text);">Menampilkan perangkat WhatsApp di workspace ini beserta Agent AI yang otomatis membalas pesan masuk.</p>
+          <p style="margin:2px 0 0;font-size:12px;color:var(--muted-text);">Perangkat WhatsApp di workspace ini dan Agent AI yang membalas pesan masuk otomatis.</p>
         </div>
-        <a href="{{ route('agents.index') }}" class="btn-primary" style="height:32px;padding:0 13px;font-size:12px;text-decoration:none;">Kelola Agent AI</a>
+        <a href="{{ route('agents.index') }}" class="btn-primary" style="height:32px;padding:0 13px;font-size:12px;text-decoration:none;display:inline-flex;align-items:center;">Kelola Agent AI</a>
       </div>
 
       @if ($waConnections->isEmpty())
@@ -527,158 +740,175 @@
     </section>
   </div>
 
-  <!-- MODAL STATIC: DETAIL & PENGATURAN AUTOMATION INSTAGRAM + ACCOUNT PICKER -->
+  <!-- MODAL STATIC 2-KOLOM + ACCOUNT PICKER (MATCHING REFERENCE SCREENSHOT 2) -->
   <div class="modal-backdrop" id="ig-automation-modal" role="dialog" aria-modal="true" aria-labelledby="ig-auto-modal-title" data-backdrop="static">
-    <div class="modal-card auto-modal-static-card">
-      <div class="modal-head">
+    <div class="modal-card auto-modal-card">
+      <div class="modal-head" style="padding:16px 22px;">
         <div>
-          <h3 id="ig-auto-modal-title">Pengaturan Automation Instagram</h3>
-          <p style="margin:3px 0 0;font-size:12px;color:var(--muted-text);">Pilih akun Instagram Aiograpi di bawah untuk melihat detail atau menerapkan aturan.</p>
+          <div style="font-size:11.5px;font-weight:600;color:var(--muted-text);" id="ig-auto-modal-eyebrow">Balasan DM otomatis</div>
+          <h3 id="ig-auto-modal-title" style="margin:2px 0 0;font-size:17px;">Balas semua DM dengan AI</h3>
         </div>
         <button type="button" class="btn-icon" style="width:30px;height:30px;flex-shrink:0;" id="btn-close-ig-auto-modal" aria-label="Tutup">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
         </button>
       </div>
 
-      <div class="modal-body" style="gap:14px;">
-        <!-- 1. Account Picker di dalam Modal -->
-        <div style="display:flex;flex-direction:column;gap:8px;padding:11px 13px;border-radius:10px;background:var(--surface-subtle);border:1px solid var(--border);">
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
-            <span style="font-size:12.5px;font-weight:700;color:var(--heading);">Pilih Akun Instagram (<span id="ig-picker-selected-count">0</span> dipilih)</span>
-            <div style="display:flex;align-items:center;gap:8px;">
-              <label class="search-box" style="width:175px;height:30px;">
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-                <input type="search" id="ig-picker-search" placeholder="Cari @username..." autocomplete="off" style="font-size:11.5px;" />
-              </label>
-              <button type="button" class="filter-clear-link" id="btn-ig-picker-all">Semua</button>
-              <button type="button" class="filter-clear-link" id="btn-ig-picker-none" style="color:#b91c1c;">Reset</button>
+      <div class="auto-modal-split">
+        <!-- Kolom Kiri: Pengaturan & Account Picker -->
+        <div style="display:flex;flex-direction:column;gap:14px;min-width:0;">
+          <!-- Trigger + Account Picker Pill (inside modal) -->
+          <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px;">
+            <div style="min-width:0;">
+              <div style="font-size:13px;font-weight:700;color:var(--heading);" id="modal-trigger-heading">Ketika ada DM yang masuk ke akun ini</div>
+              <div style="font-size:11.5px;color:var(--muted-text);margin-top:3px;line-height:1.45;" id="modal-trigger-sub">Pesan yang cocok akan langsung dibalas via webhook realtime Aiograpi.</div>
             </div>
-          </div>
 
-          <div class="auto-picker-list" id="ig-auto-account-picker"></div>
-        </div>
+            <div class="auto-acct-picker-wrap">
+              <button type="button" class="auto-acct-pill-btn" id="btn-ig-account-picker" aria-expanded="false">
+                <span id="picker-pill-avatar" class="ws-row-initial" style="width:20px;height:20px;font-size:10px;flex-shrink:0;">I</span>
+                <span id="picker-pill-handle" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">@akun</span>
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" style="flex-shrink:0;"><path d="m6 9 6 6 6-6"/></svg>
+              </button>
 
-        <!-- 2. Segmented Automation Type -->
-        <div class="auto-seg-tabs" role="tablist">
-          <button type="button" class="auto-seg-btn is-active" data-modal-type="new_follower">Auto DM Follower Baru</button>
-          <button type="button" class="auto-seg-btn" data-modal-type="auto_reply_dm">Auto Respon DM Masuk</button>
-        </div>
-
-        <!-- 3. Detail Konfigurasi Aturan (hanya tampil di dalam modal) -->
-        <div id="ig-auto-detail-box" style="display:flex;flex-direction:column;gap:12px;">
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border-radius:9px;border:1px solid var(--border);background:var(--surface);">
-            <div>
-              <strong style="font-size:13px;color:var(--heading);" id="modal-rule-switch-title">Aktifkan Automation</strong>
-              <div style="font-size:11.5px;color:var(--muted-text);" id="modal-rule-server-hint">Status webhook di server Aiograpi: Nonaktif</div>
+              <div class="auto-acct-popover" id="ig-auto-account-picker">
+                <input type="search" id="ig-picker-search" class="field-control" placeholder="Cari akun Instagram..." autocomplete="off" style="height:30px;font-size:12px;" />
+                <div class="auto-acct-popover-list" id="ig-picker-options-list"></div>
+              </div>
             </div>
-            <label class="auto-switch">
-              <input type="checkbox" id="modal-rule-enabled" />
-              <span class="auto-switch-slider"></span>
-            </label>
           </div>
 
           <div id="modal-rule-last-error" style="display:none;padding:8px 11px;border-radius:8px;background:#fef2f2;border:1px solid #fecaca;color:#b91c1c;font-size:11.5px;"></div>
 
-          <!-- Fields Khusus: Auto DM Follower Baru -->
-          <div id="modal-fields-new-follower" style="display:flex;flex-direction:column;gap:11px;">
-            <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(150px, 1fr));gap:9px;">
-              <div class="field-group">
-                <label for="modal-fl-interval">Interval Cek (menit)</label>
-                <input type="number" id="modal-fl-interval" class="field-control" value="60" min="5" max="1440" />
+          <!-- Paling sering (Segmented Cooldown / Interval) -->
+          <div>
+            <div style="font-size:12.5px;font-weight:700;color:var(--heading);margin-bottom:6px;" id="modal-freq-label">Paling sering</div>
+            <div class="auto-seg-3" id="modal-freq-segments"></div>
+            <div style="font-size:11.5px;color:var(--muted-text);margin-top:5px;" id="modal-freq-hint">Orang yang mengirim banyak DM hanya dibalas sekali dalam rentang ini.</div>
+          </div>
+
+          <!-- Lakukan -->
+          <div style="display:flex;flex-direction:column;gap:8px;">
+            <div style="font-size:12.5px;font-weight:700;color:var(--heading);">Lakukan</div>
+
+            <!-- Agent AI Card (for Auto Respon DM) -->
+            <div class="auto-action-row" id="modal-box-agent">
+              <div class="auto-action-head">
+                <div>
+                  <div style="font-size:13px;font-weight:700;color:var(--heading);">&#10023; Balas dengan AI</div>
+                  <div style="font-size:11.5px;color:var(--muted-text);margin-top:1px;">
+                    @if ($agents->isEmpty())
+                      Belum ada agent. Buat agent dulu, lalu pilih di sini.
+                    @else
+                      Agent AI menjawab otomatis memakai instruksi &amp; Knowledge.
+                    @endif
+                  </div>
+                </div>
+                <label class="auto-switch">
+                  <input type="checkbox" id="modal-use-ai" />
+                  <span class="auto-switch-slider"></span>
+                </label>
               </div>
-              <div class="field-group">
-                <label for="modal-fl-amount">Jumlah Cek Terakhir</label>
-                <input type="number" id="modal-fl-amount" class="field-control" value="50" min="10" max="200" />
-              </div>
-              <div class="field-group">
-                <label for="modal-fl-template">Template (Opsional)</label>
-                <select id="modal-fl-template" class="field-control">
-                  <option value="">Teks Kustom</option>
-                  @foreach ($templates as $tpl)
-                    <option value="{{ $tpl->id }}">{{ $tpl->name }}</option>
-                  @endforeach
-                </select>
-              </div>
+              @if ($agents->isEmpty())
+                <div>
+                  <a href="{{ route('agents.index') }}" style="font-size:12px;font-weight:700;color:var(--heading);text-decoration:underline;">Buat agent</a>
+                </div>
+              @else
+                <div id="modal-agent-select-wrap" style="display:none;">
+                  <select id="modal-rt-agent" class="field-control" style="height:34px;">
+                    <option value="">-- Pilih Agent AI --</option>
+                    @foreach ($agents as $ag)
+                      <option value="{{ $ag->id }}">{{ $ag->name }} ({{ $ag->is_active ? 'Aktif' : 'Nonaktif' }})</option>
+                    @endforeach
+                  </select>
+                </div>
+              @endif
             </div>
 
-            <div class="field-group">
-              <label for="modal-fl-variants">Pesan Sambutan Follower Baru (1 baris = 1 varian rolling)</label>
-              <textarea id="modal-fl-variants" class="field-control" style="min-height:86px;padding:9px 11px;resize:vertical;"></textarea>
-              <span style="font-size:11px;color:var(--muted-text);">Variabel: <code>@{{nama}}</code>, <code>@{{username}}</code>, <code>@{{akun}}</code>.</span>
+            <!-- Filter Kata Kunci (optional for DM Reply) -->
+            <div class="auto-action-row" id="modal-box-keywords">
+              <div class="field-group" style="margin:0;">
+                <label for="modal-rt-keywords" style="font-size:12.5px;font-weight:700;color:var(--heading);">Kata kunci pemicu (opsional, pisah koma)</label>
+                <input type="text" id="modal-rt-keywords" class="field-control" placeholder="Kosong = balas semua DM masuk (cth: harga, katalog)" style="height:34px;" />
+              </div>
+              <label style="display:inline-flex;align-items:center;gap:7px;font-size:11.5px;color:var(--body);cursor:pointer;">
+                <input type="checkbox" id="modal-rt-ignore-self" checked style="width:14px;height:14px;accent-color:var(--primary);" />
+                <span>Abaikan pesan keluar dari akun sendiri (<code>ignore_self</code>)</span>
+              </label>
             </div>
 
-            <div style="display:flex;flex-direction:column;gap:6px;font-size:12px;color:var(--body);">
-              <label style="display:inline-flex;align-items:center;gap:7px;cursor:pointer;">
-                <input type="checkbox" id="modal-fl-seed" checked style="width:15px;height:15px;accent-color:var(--primary);" />
-                <span><code>seed_existing</code>: Catat follower lama saat mulai (hanya DM follower baru setelah aktif)</span>
-              </label>
-              <label style="display:inline-flex;align-items:center;gap:7px;cursor:pointer;">
-                <input type="checkbox" id="modal-fl-skip-dmed" checked style="width:15px;height:15px;accent-color:var(--primary);" />
-                <span>Lewati akun yang sudah pernah di-DM sebelumnya</span>
-              </label>
+            <!-- Opsi Follower Baru (for New Follower DM) -->
+            <div class="auto-action-row" id="modal-box-follower-opts" style="display:none;">
+              <div class="auto-action-head">
+                <div>
+                  <div style="font-size:12.5px;font-weight:700;color:var(--heading);">Catat follower lama saat mulai (<code>seed_existing</code>)</div>
+                  <div style="font-size:11px;color:var(--muted-text);">Mencegah DM massal ke follower lama ketika pertama kali diaktifkan.</div>
+                </div>
+                <label class="auto-switch">
+                  <input type="checkbox" id="modal-fl-seed" checked />
+                  <span class="auto-switch-slider"></span>
+                </label>
+              </div>
+              <div class="auto-action-head" style="padding-top:6px;border-top:1px solid var(--border-subtle);">
+                <div>
+                  <div style="font-size:12.5px;font-weight:700;color:var(--heading);">Lewati akun yang sudah pernah di-DM</div>
+                  <div style="font-size:11px;color:var(--muted-text);">Tidak mengirim ulang jika sudah pernah dikirimi DM sebelumnya.</div>
+                </div>
+                <label class="auto-switch">
+                  <input type="checkbox" id="modal-fl-skip-dmed" checked />
+                  <span class="auto-switch-slider"></span>
+                </label>
+              </div>
             </div>
           </div>
 
-          <!-- Fields Khusus: Auto Respon DM Masuk -->
-          <div id="modal-fields-auto-reply" style="display:none;flex-direction:column;gap:11px;">
-            <div style="display:grid;grid-template-columns:1fr 1fr;gap:9px;">
-              <div class="field-group">
-                <label for="modal-rt-mode">Mode Balasan</label>
-                <select id="modal-rt-mode" class="field-control">
-                  <option value="template">Teks / Template Rolling</option>
-                  <option value="agent">Agent AI (CS Otomatis)</option>
-                </select>
-              </div>
-              <div class="field-group">
-                <label for="modal-rt-cooldown">Cooldown per Pengirim (menit)</label>
-                <input type="number" id="modal-rt-cooldown" class="field-control" value="30" min="0" max="1440" />
-              </div>
-            </div>
-
-            <div class="field-group" id="modal-rt-agent-wrap" style="display:none;">
-              <label for="modal-rt-agent">Pilih Agent AI Pembalas</label>
-              <select id="modal-rt-agent" class="field-control">
-                <option value="">-- Pilih Agent AI --</option>
-                @foreach ($agents as $ag)
-                  <option value="{{ $ag->id }}">{{ $ag->name }} ({{ $ag->is_active ? 'Aktif' : 'Nonaktif' }})</option>
+          <!-- Kirim DM -->
+          <div id="modal-box-dm-text" style="display:flex;flex-direction:column;gap:8px;">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+              <span style="font-size:12.5px;font-weight:700;color:var(--heading);">Kirim DM</span>
+              <select id="modal-template-id" class="field-control" style="width:auto;max-width:210px;height:28px;font-size:11.5px;padding:0 8px;">
+                <option value="">Teks Kustom</option>
+                @foreach ($templates as $tpl)
+                  <option value="{{ $tpl->id }}">{{ $tpl->name }}</option>
                 @endforeach
               </select>
             </div>
 
-            <div id="modal-rt-template-wrap" style="display:flex;flex-direction:column;gap:9px;">
-              <div class="field-group">
-                <label for="modal-rt-template">Template Tersimpan (Opsional)</label>
-                <select id="modal-rt-template" class="field-control">
-                  <option value="">Teks Kustom</option>
-                  @foreach ($templates as $tpl)
-                    <option value="{{ $tpl->id }}">{{ $tpl->name }}</option>
-                  @endforeach
-                </select>
-              </div>
-              <div class="field-group">
-                <label for="modal-rt-variants">Teks Auto Respon (1 baris = 1 varian rolling)</label>
-                <textarea id="modal-rt-variants" class="field-control" style="min-height:80px;padding:9px 11px;resize:vertical;"></textarea>
-              </div>
+            <div id="modal-variants-container" style="display:flex;flex-direction:column;gap:7px;"></div>
+
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:11.5px;color:var(--muted-text);">
+              <span>Variabel: <code>@{{nama}}</code>, <code>@{{username}}</code>, <code>@{{akun}}</code></span>
+              <span id="modal-char-count">0/1000</span>
             </div>
 
-            <div class="field-group">
-              <label for="modal-rt-keywords">Filter Kata Kunci Pemicu (pisahkan koma &mdash; kosong = balas semua DM)</label>
-              <input type="text" id="modal-rt-keywords" class="field-control" placeholder="cth: harga, katalog, pesan, order" />
+            <div>
+              <button type="button" class="filter-clear-link" id="btn-modal-add-variant" style="font-size:12px;font-weight:600;color:var(--heading);">+ Tambah variasi kalimat</button>
             </div>
+          </div>
+        </div>
 
-            <label style="display:inline-flex;align-items:center;gap:7px;font-size:12px;color:var(--body);cursor:pointer;">
-              <input type="checkbox" id="modal-rt-ignore-self" checked style="width:15px;height:15px;accent-color:var(--primary);" />
-              <span><code>ignore_self</code>: Abaikan pesan keluar dari akun sendiri agar tidak terjadi loop</span>
-            </label>
+        <!-- Kolom Kanan: Pratinjau Live DM (matching Screenshot 2) -->
+        <div>
+          <div style="font-size:12.5px;font-weight:700;color:var(--heading);margin-bottom:8px;">Pratinjau</div>
+          <div class="auto-preview-box">
+            <div class="auto-preview-head">
+              <span id="preview-avatar" class="ws-row-initial" style="width:24px;height:24px;font-size:10.5px;flex-shrink:0;">I</span>
+              <span id="preview-handle" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">@akun</span>
+            </div>
+            <div class="auto-preview-body" id="auto-preview-body"></div>
+          </div>
+          <div style="margin-top:10px;font-size:11px;color:var(--muted-text);line-height:1.45;" id="preview-server-status">
+            Status webhook Aiograpi: <strong>Nonaktif</strong>
           </div>
         </div>
       </div>
 
-      <div class="modal-foot" style="justify-content:space-between;gap:10px;flex-wrap:wrap;">
-        <span style="font-size:11.5px;color:var(--muted-text);" id="ig-modal-foot-note">Pengaturan akan disinkronkan ke webhook server Aiograpi.</span>
+      <div class="modal-foot" style="justify-content:space-between;padding:12px 22px;border-top:1px solid var(--border-subtle);">
+        <div>
+          <button type="button" class="btn-secondary" id="btn-stop-ig-auto-modal" style="color:#b91c1c;display:none;">Matikan</button>
+        </div>
         <div style="display:flex;gap:8px;">
-          <button type="button" class="btn-secondary" id="btn-cancel-ig-auto-modal">Tutup</button>
-          <button type="button" class="btn-primary" id="btn-save-ig-auto-modal">Simpan Pengaturan</button>
+          <button type="button" class="btn-secondary" id="btn-cancel-ig-auto-modal">Batal</button>
+          <button type="button" class="btn-primary" id="btn-save-ig-auto-modal" style="background:#00795E;border-color:#00795E;">Simpan dan aktifkan</button>
         </div>
       </div>
     </div>
@@ -688,15 +918,94 @@
     (() => {
       const csrf = document.querySelector('meta[name="csrf-token"]')?.content || '';
       const saveUrl = @json(route('api.automations.ig.save'));
+      const stopUrl = @json(route('api.automations.ig.stop'));
       const statusUrl = @json(route('api.automations.status'));
       const igAccounts = @json($igAccountsState);
       const swalClass = { popup: 'tebar-swal-popup', title: 'tebar-swal-title', htmlContainer: 'tebar-swal-html', actions: 'tebar-swal-actions', confirmButton: 'btn-primary', cancelButton: 'btn-secondary' };
+
+      const PRESETS = {
+        ai_dm: {
+          eyebrow: 'Balasan DM otomatis',
+          title: 'Balas semua DM dengan AI',
+          type: 'auto_reply_dm',
+          triggerHeading: 'Ketika ada DM yang tidak dijawab automation lain',
+          triggerSub: 'Dilewati bila cocok dengan aturan lain atau kamu baru membalas manual.',
+          replyMode: 'agent',
+          cooldown: 1440,
+          keywords: '',
+          variants: ['Halo kak, terima kasih sudah menghubungi kami! Kami akan membalas secepatnya ya.'],
+        },
+        ai_dm_lead: {
+          eyebrow: 'Balasan DM otomatis',
+          title: 'Agent AI CS & Penjualan DM',
+          type: 'auto_reply_dm',
+          triggerHeading: 'Ketika ada DM bertopik harga, katalog, atau order',
+          triggerSub: 'Agent AI membalas otomatis sesuai Knowledge produk Anda.',
+          replyMode: 'agent',
+          cooldown: 60,
+          keywords: 'harga, katalog, pesan, order',
+          variants: ['Halo kak! Boleh sebutkan kebutuhan seragamnya? Admin AI siap bantu.'],
+        },
+        follower_welcome: {
+          eyebrow: 'Auto DM Follower Baru',
+          title: 'Sambut follower baru (Auto DM)',
+          type: 'new_follower',
+          triggerHeading: 'Ketika ada akun baru yang mem-follow akun ini',
+          triggerSub: 'Memakai seed_existing agar hanya follower baru setelah aktif yang menerima DM.',
+          replyMode: 'template',
+          interval: 60,
+          variants: ['Halo Kak @{{nama}}, terima kasih sudah follow @{{akun}}! Ada yang bisa kami bantu?'],
+        },
+        follower_promo: {
+          eyebrow: 'Auto DM Follower Baru',
+          title: 'Kirim katalog ke follower baru',
+          type: 'new_follower',
+          triggerHeading: 'Ketika ada follower baru di Instagram',
+          triggerSub: 'Mengirim pesan sambutan berisi informasi katalog dan layanan.',
+          replyMode: 'template',
+          interval: 60,
+          variants: ['Makasih sudah follow kami Kak @{{nama}}! Kalau butuh katalog atau info produk, tinggal balas DM ini ya 👇'],
+        },
+        dm_keyword: {
+          eyebrow: 'Balasan DM otomatis',
+          title: 'Balas otomatis DM dengan kata kunci',
+          type: 'auto_reply_dm',
+          triggerHeading: 'Ketika ada DM mengandung kata kunci tertentu',
+          triggerSub: 'Hanya membalas DM yang mengandung salah satu kata kunci di bawah.',
+          replyMode: 'template',
+          cooldown: 1440,
+          keywords: 'harga, katalog, order',
+          variants: ['Halo kak, terima kasih sudah tanya! Untuk info harga & katalog lengkap silakan balas kebutuhan Kakak ya.'],
+        },
+        dm_first: {
+          eyebrow: 'Balasan DM otomatis',
+          title: 'Sambut DM pertama',
+          type: 'auto_reply_dm',
+          triggerHeading: 'Ketika ada DM masuk pertama kali',
+          triggerSub: 'Orang yang mengirim banyak DM hanya dibalas sekali dalam rentang waktu terpilih.',
+          replyMode: 'template',
+          cooldown: 1440,
+          keywords: '',
+          variants: ['Halo kak, terima kasih sudah menghubungi kami! Kami akan membalas secepatnya ya.'],
+        },
+      };
+
+      const DM_FREQ_OPTIONS = [
+        { value: 60, label: 'Tiap jam' },
+        { value: 1440, label: 'Sekali sehari' },
+        { value: 10080, label: 'Sekali seminggu' },
+      ];
+      const FOLLOWER_FREQ_OPTIONS = [
+        { value: 15, label: 'Tiap 15 mnt' },
+        { value: 60, label: 'Tiap jam' },
+        { value: 360, label: 'Tiap 6 jam' },
+      ];
 
       function esc(s) {
         return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
       }
 
-      // 1. Platform Tab Switching
+      // 1. Platform Tabs & Logs toggle
       document.querySelectorAll('[data-auto-platform]').forEach((tab) => {
         tab.addEventListener('click', () => {
           const p = tab.dataset.autoPlatform;
@@ -707,267 +1016,378 @@
         });
       });
 
-      // 2. Modal & Account Picker Controller
+      document.getElementById('btn-toggle-logs-drawer')?.addEventListener('click', () => {
+        const sec = document.getElementById('ig-auto-logs-section');
+        if (sec) sec.hidden = !sec.hidden;
+      });
+
+      // 2. Modal & Account Picker State
       const modal = document.getElementById('ig-automation-modal');
       const modalCard = modal?.querySelector('.modal-card');
-      const pickerEl = document.getElementById('ig-auto-account-picker');
-      const pickerSearchEl = document.getElementById('ig-picker-search');
-      const pickerCountEl = document.getElementById('ig-picker-selected-count');
+      const pickerBtn = document.getElementById('btn-ig-account-picker');
+      const pickerPopover = document.getElementById('ig-auto-account-picker');
+      const pickerSearch = document.getElementById('ig-picker-search');
+      const pickerList = document.getElementById('ig-picker-options-list');
+      const variantsContainer = document.getElementById('modal-variants-container');
+      const useAiSwitch = document.getElementById('modal-use-ai');
+      const agentSelectWrap = document.getElementById('modal-agent-select-wrap');
       const saveBtn = document.getElementById('btn-save-ig-auto-modal');
+      const stopBtn = document.getElementById('btn-stop-ig-auto-modal');
 
-      const rtModeEl = document.getElementById('modal-rt-mode');
-      const rtAgentWrap = document.getElementById('modal-rt-agent-wrap');
-      const rtTemplateWrap = document.getElementById('modal-rt-template-wrap');
+      let activePresetKey = 'ai_dm';
+      let activeConnId = igAccounts[0]?.id ?? null;
+      let activeType = 'auto_reply_dm';
+      let selectedFreqValue = 1440;
+      let modalVariants = [''];
 
-      let currentModalType = 'new_follower';
-      const selectedAccountIds = new Set();
-      let focusedAccountId = igAccounts[0]?.id ?? null;
-
-      function syncRtModeVisibility() {
-        const isAgent = (rtModeEl?.value || 'template') === 'agent';
-        if (rtAgentWrap) rtAgentWrap.style.display = isAgent ? '' : 'none';
-        if (rtTemplateWrap) rtTemplateWrap.style.display = isAgent ? 'none' : 'flex';
+      function getCurrentAccount() {
+        return igAccounts.find((a) => Number(a.id) === Number(activeConnId)) || igAccounts[0] || null;
       }
-      rtModeEl?.addEventListener('change', syncRtModeVisibility);
 
-      function loadAccountDetailIntoForm(accId) {
-        const acc = igAccounts.find((a) => Number(a.id) === Number(accId)) || igAccounts[0];
-        if (!acc) return;
-        focusedAccountId = acc.id;
+      function renderVariantsInputs() {
+        if (!variantsContainer) return;
+        variantsContainer.innerHTML = modalVariants.map((txt, idx) => `
+          <div style="display:flex;gap:6px;align-items:flex-start;">
+            <textarea class="field-control js-modal-var-ta" data-vidx="${idx}" maxlength="1000" style="flex:1;min-height:76px;padding:9px 11px;resize:vertical;">${esc(txt)}</textarea>
+            ${modalVariants.length > 1 ? `<button type="button" class="btn-icon js-rm-modal-var" data-vidx="${idx}" title="Hapus variasi" style="width:28px;height:28px;color:#b91c1c;margin-top:2px;">&times;</button>` : ''}
+          </div>
+        `).join('');
 
-        const isFollow = currentModalType === 'new_follower';
-        const cfg = isFollow ? acc.new_follower : acc.auto_reply_dm;
+        variantsContainer.querySelectorAll('.js-modal-var-ta').forEach((ta) => {
+          ta.addEventListener('input', () => {
+            const i = Number(ta.dataset.vidx);
+            modalVariants[i] = ta.value;
+            updateCharAndPreview();
+          });
+        });
+        variantsContainer.querySelectorAll('.js-rm-modal-var').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const i = Number(btn.dataset.vidx);
+            modalVariants.splice(i, 1);
+            if (modalVariants.length === 0) modalVariants = [''];
+            renderVariantsInputs();
+            updateCharAndPreview();
+          });
+        });
+        updateCharAndPreview();
+      }
 
-        document.getElementById('modal-fields-new-follower').style.display = isFollow ? 'flex' : 'none';
-        document.getElementById('modal-fields-auto-reply').style.display = isFollow ? 'none' : 'flex';
-
-        document.getElementById('modal-rule-switch-title').textContent = isFollow
-          ? `Aktifkan Auto DM Follower Baru (${acc.handle})`
-          : `Aktifkan Auto Respon DM Masuk (${acc.handle})`;
-
-        document.getElementById('modal-rule-server-hint').innerHTML = `Status Aiograpi: <strong>${cfg.remote_enabled ? 'Aktif' : 'Nonaktif'}</strong>`
-          + (cfg.last_triggered_wib && cfg.last_triggered_wib !== ' WIB' ? ` &middot; Terakhir: ${esc(cfg.last_triggered_wib)}` : '');
-
-        document.getElementById('modal-rule-enabled').checked = Boolean(cfg.is_enabled);
-
-        const errBox = document.getElementById('modal-rule-last-error');
-        if (errBox) {
-          errBox.style.display = cfg.last_error ? 'block' : 'none';
-          errBox.textContent = cfg.last_error || '';
+      function renderFreqSegments() {
+        const container = document.getElementById('modal-freq-segments');
+        if (!container) return;
+        const opts = activeType === 'new_follower' ? FOLLOWER_FREQ_OPTIONS : DM_FREQ_OPTIONS;
+        if (!opts.some((o) => o.value === Number(selectedFreqValue))) {
+          selectedFreqValue = opts[1].value;
         }
+        container.innerHTML = opts.map((o) => `
+          <button type="button" class="${Number(selectedFreqValue) === o.value ? 'is-active' : ''}" data-freq-val="${o.value}">${o.label}</button>
+        `).join('');
+        container.querySelectorAll('button').forEach((b) => {
+          b.addEventListener('click', () => {
+            selectedFreqValue = Number(b.dataset.freqVal);
+            renderFreqSegments();
+          });
+        });
+      }
 
-        if (isFollow) {
-          document.getElementById('modal-fl-interval').value = cfg.interval_minutes ?? 60;
-          document.getElementById('modal-fl-amount').value = cfg.fetch_amount ?? 50;
-          document.getElementById('modal-fl-template').value = cfg.wa_template_id || '';
-          document.getElementById('modal-fl-variants').value = cfg.message_variants_text || '';
-          document.getElementById('modal-fl-seed').checked = Boolean(cfg.seed_existing);
-          document.getElementById('modal-fl-skip-dmed').checked = Boolean(cfg.skip_already_dmed);
+      function updateCharAndPreview() {
+        const firstText = String(modalVariants[0] || '');
+        const ccEl = document.getElementById('modal-char-count');
+        if (ccEl) ccEl.textContent = `${firstText.length}/1000`;
+
+        const acc = getCurrentAccount();
+        const handle = acc ? acc.handle : '@instagram';
+        const rendered = firstText
+          .replace(/\{\{\s*nama\s*\}\}/gi, 'Budi')
+          .replace(/\{\{\s*username\s*\}\}/gi, '@budi_pelanggan')
+          .replace(/\{\{\s*akun\s*\}\}/gi, handle)
+          .trim();
+
+        const body = document.getElementById('auto-preview-body');
+        if (!body) return;
+
+        if (activeType === 'new_follower') {
+          body.innerHTML = `
+            <div class="auto-bubble-sys">@budi_pelanggan mulai mengikuti Anda</div>
+            <div class="auto-bubble-out">${esc(rendered || 'Tulis pesan sambutan follower baru...')}</div>
+          `;
         } else {
-          document.getElementById('modal-rt-mode').value = cfg.reply_mode || 'template';
-          document.getElementById('modal-rt-cooldown').value = cfg.cooldown_minutes ?? 30;
-          document.getElementById('modal-rt-agent').value = cfg.agent_id || '';
-          document.getElementById('modal-rt-template').value = cfg.wa_template_id || '';
-          document.getElementById('modal-rt-variants').value = cfg.message_variants_text || '';
-          document.getElementById('modal-rt-keywords').value = cfg.keyword_filters_text || '';
-          document.getElementById('modal-rt-ignore-self').checked = Boolean(cfg.ignore_self);
-          syncRtModeVisibility();
+          const kwRaw = (document.getElementById('modal-rt-keywords')?.value || '').trim();
+          const sampleIn = kwRaw ? `Halo kak, mau tanya ${kwRaw.split(',')[0].trim()}` : 'Halo, mau tanya dong';
+          const useAi = Boolean(useAiSwitch?.checked);
+          const agSel = document.getElementById('modal-rt-agent');
+          const agLabel = agSel?.selectedOptions?.[0]?.textContent || 'Agent AI';
+
+          const outHtml = useAi
+            ? `&#10023; <strong>${esc(agLabel)}</strong> akan membalas otomatis memakai instruksi &amp; Knowledge.`
+            : esc(rendered || 'Tulis teks balasan otomatis...');
+
+          body.innerHTML = `
+            <div class="auto-bubble-in">${esc(sampleIn)}</div>
+            <div class="auto-bubble-out">${outHtml}</div>
+          `;
         }
       }
 
-      function renderAccountPicker() {
-        if (!pickerEl) return;
-        const q = (pickerSearchEl?.value || '').trim().toLowerCase();
-        const visible = igAccounts.filter((a) => !q || `${a.handle} ${a.display_name} ${a.session_name}`.toLowerCase().includes(q));
+      function renderAccountPickerOptions() {
+        if (!pickerList) return;
+        const q = (pickerSearch?.value || '').trim().toLowerCase();
+        const filtered = igAccounts.filter((a) => !q || `${a.handle} ${a.display_name} ${a.session_name}`.toLowerCase().includes(q));
 
-        if (pickerCountEl) pickerCountEl.textContent = String(selectedAccountIds.size);
-        if (saveBtn) saveBtn.disabled = selectedAccountIds.size === 0;
-
-        if (visible.length === 0) {
-          pickerEl.innerHTML = '<div style="padding:16px;text-align:center;font-size:12px;color:var(--muted-text);">Akun Instagram tidak ditemukan.</div>';
+        if (filtered.length === 0) {
+          pickerList.innerHTML = '<div style="padding:12px;text-align:center;font-size:12px;color:var(--muted-text);">Akun tidak ditemukan.</div>';
           return;
         }
 
-        pickerEl.innerHTML = visible.map((acc) => {
-          const checked = selectedAccountIds.has(acc.id);
-          const ruleCfg = currentModalType === 'new_follower' ? acc.new_follower : acc.auto_reply_dm;
-          const initial = esc((acc.handle.replace(/^@/, '') || 'I').charAt(0).toUpperCase());
-
+        pickerList.innerHTML = filtered.map((acc) => {
+          const isSel = Number(acc.id) === Number(activeConnId);
+          const ruleOn = activeType === 'new_follower' ? acc.new_follower.is_enabled : acc.auto_reply_dm.is_enabled;
           return `
-            <label class="auto-picker-row ${checked ? 'is-selected' : ''}" data-picker-acc="${acc.id}">
-              <input type="checkbox" class="js-picker-cb" value="${acc.id}" ${checked ? 'checked' : ''} style="width:15px;height:15px;accent-color:var(--primary);flex-shrink:0;" />
-              <div class="ws-row-initial" style="width:30px;height:30px;font-size:11.5px;flex-shrink:0;">${initial}</div>
-              <div style="flex:1;min-width:0;">
-                <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
-                  <strong style="font-size:12.5px;color:var(--heading);">${esc(acc.handle)}</strong>
-                  <span class="badge-type" style="font-size:10.5px;${acc.status === 'active' ? 'color:#065f46;background:#ecfdf5;border-color:#a7f3d0;' : 'color:#b91c1c;background:#fef2f2;border-color:#fecaca;'}">${acc.status === 'active' ? 'Aktif' : 'Perlu Cek'}</span>
-                </div>
-                <div style="font-size:11px;color:var(--muted-text);">${esc(acc.display_name)} &middot; ${acc.has_proxy ? 'Proxy OK' : 'Tanpa Proxy'}</div>
-              </div>
-              <span class="badge-type" style="font-size:10.5px;${ruleCfg.is_enabled ? 'color:#065f46;background:#ecfdf5;border-color:#a7f3d0;' : ''}">${ruleCfg.is_enabled ? 'Rule Aktif' : 'Nonaktif'}</span>
-            </label>
+            <button type="button" class="auto-acct-opt ${isSel ? 'is-selected' : ''}" data-pick-id="${acc.id}">
+              <span class="ws-row-initial" style="width:26px;height:26px;font-size:11px;flex-shrink:0;">${esc(acc.initial)}</span>
+              <span style="flex:1;min-width:0;">
+                <span style="display:block;font-size:12px;font-weight:700;color:var(--heading);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(acc.handle)}</span>
+                <span style="display:block;font-size:10.5px;color:var(--muted-text);">${acc.status === 'active' ? 'Sesi Aktif' : 'Perlu Cek'} &middot; ${acc.has_proxy ? 'Proxy OK' : 'No Proxy'}</span>
+              </span>
+              ${ruleOn ? '<span class="auto-active-pill">Aktif</span>' : ''}
+            </button>
           `;
         }).join('');
 
-        pickerEl.querySelectorAll('.js-picker-cb').forEach((cb) => {
-          cb.addEventListener('change', () => {
-            const id = Number(cb.value);
-            if (cb.checked) {
-              selectedAccountIds.add(id);
-              loadAccountDetailIntoForm(id);
-            } else {
-              selectedAccountIds.delete(id);
-            }
-            renderAccountPicker();
+        pickerList.querySelectorAll('.auto-acct-opt').forEach((opt) => {
+          opt.addEventListener('click', () => {
+            activeConnId = Number(opt.dataset.pickId);
+            pickerPopover?.classList.remove('is-open');
+            hydrateModalForAccount(false);
           });
         });
+      }
 
-        const foot = document.getElementById('ig-modal-foot-note');
-        if (foot) {
-          foot.textContent = selectedAccountIds.size > 1
-            ? `Pengaturan akan diterapkan ke ${selectedAccountIds.size} akun Instagram dipilih.`
-            : 'Pengaturan akan disinkronkan ke webhook server Aiograpi.';
+      function hydrateModalForAccount(applyPresetDefaults) {
+        const preset = PRESETS[activePresetKey] || PRESETS.ai_dm;
+        const acc = getCurrentAccount();
+        if (!acc) return;
+
+        activeType = preset.type;
+        const isFollow = activeType === 'new_follower';
+        const existing = isFollow ? acc.new_follower : acc.auto_reply_dm;
+
+        document.getElementById('ig-auto-modal-eyebrow').textContent = preset.eyebrow;
+        document.getElementById('ig-auto-modal-title').textContent = preset.title;
+        document.getElementById('modal-trigger-heading').textContent = preset.triggerHeading;
+        document.getElementById('modal-trigger-sub').textContent = preset.triggerSub;
+
+        document.getElementById('picker-pill-handle').textContent = acc.handle;
+        document.getElementById('picker-pill-avatar').textContent = acc.initial;
+        document.getElementById('preview-handle').textContent = acc.handle;
+        document.getElementById('preview-avatar').textContent = acc.initial;
+
+        document.getElementById('modal-box-agent').style.display = isFollow ? 'none' : 'flex';
+        document.getElementById('modal-box-keywords').style.display = isFollow ? 'none' : 'flex';
+        document.getElementById('modal-box-follower-opts').style.display = isFollow ? 'flex' : 'none';
+        document.getElementById('modal-freq-label').textContent = isFollow ? 'Interval pengecekan follower' : 'Paling sering';
+        document.getElementById('modal-freq-hint').textContent = isFollow
+          ? 'Seberapa sering server memeriksa daftar follower baru di Instagram.'
+          : 'Orang yang mengirim banyak DM hanya dibalas sekali dalam rentang ini.';
+
+        const errEl = document.getElementById('modal-rule-last-error');
+        if (errEl) {
+          errEl.style.display = existing.last_error ? 'block' : 'none';
+          errEl.textContent = existing.last_error || '';
         }
+
+        const srvEl = document.getElementById('preview-server-status');
+        if (srvEl) {
+          srvEl.innerHTML = `Status webhook Aiograpi: <strong>${existing.remote_enabled ? 'Aktif' : 'Nonaktif'}</strong>`
+            + (existing.last_triggered_wib && existing.last_triggered_wib !== ' WIB' ? ` &middot; Terakhir: ${esc(existing.last_triggered_wib)}` : '');
+        }
+
+        if (stopBtn) {
+          stopBtn.style.display = existing.is_enabled ? 'inline-flex' : 'none';
+        }
+
+        // Load saved config when rule is already enabled, otherwise use clicked preset defaults
+        const useSaved = existing.is_enabled || !applyPresetDefaults;
+        if (isFollow) {
+          selectedFreqValue = useSaved ? (existing.interval_minutes || 60) : (preset.interval || 60);
+          document.getElementById('modal-fl-seed').checked = Boolean(existing.seed_existing);
+          document.getElementById('modal-fl-skip-dmed').checked = Boolean(existing.skip_already_dmed);
+          document.getElementById('modal-template-id').value = existing.wa_template_id || '';
+          modalVariants = useSaved && Array.isArray(existing.variants) && existing.variants.length > 0
+            ? existing.variants.slice()
+            : preset.variants.slice();
+        } else {
+          selectedFreqValue = useSaved ? (existing.cooldown_minutes || 1440) : (preset.cooldown || 1440);
+          const wantAi = useSaved ? existing.reply_mode === 'agent' : preset.replyMode === 'agent';
+          if (useAiSwitch) useAiSwitch.checked = wantAi;
+          if (agentSelectWrap) agentSelectWrap.style.display = wantAi ? 'block' : 'none';
+          const agSel = document.getElementById('modal-rt-agent');
+          if (agSel) {
+            if (existing.agent_id) agSel.value = existing.agent_id;
+            else if (wantAi && agSel.options.length > 1 && !agSel.value) agSel.selectedIndex = 1;
+          }
+          document.getElementById('modal-rt-keywords').value = useSaved
+            ? (existing.keyword_filters_text || '')
+            : (preset.keywords ?? '');
+          document.getElementById('modal-rt-ignore-self').checked = Boolean(existing.ignore_self);
+          document.getElementById('modal-template-id').value = existing.wa_template_id || '';
+          modalVariants = useSaved && Array.isArray(existing.variants) && existing.variants.length > 0
+            ? existing.variants.slice()
+            : preset.variants.slice();
+        }
+
+        renderFreqSegments();
+        renderVariantsInputs();
+        renderAccountPickerOptions();
       }
 
-      function setModalType(type) {
-        currentModalType = type === 'auto_reply_dm' ? 'auto_reply_dm' : 'new_follower';
-        document.querySelectorAll('[data-modal-type]').forEach((b) => {
-          b.classList.toggle('is-active', b.dataset.modalType === currentModalType);
+      document.querySelectorAll('.js-open-preset').forEach((card) => {
+        card.addEventListener('click', () => {
+          if (igAccounts.length === 0) return;
+          activePresetKey = card.dataset.preset || 'ai_dm';
+          if (!activeConnId) activeConnId = igAccounts[0].id;
+          hydrateModalForAccount(true);
+          modal?.classList.add('open');
         });
-        loadAccountDetailIntoForm(focusedAccountId || Array.from(selectedAccountIds)[0] || igAccounts[0]?.id);
-        renderAccountPicker();
-      }
+      });
 
-      function openIgModal(connId, type) {
-        if (igAccounts.length === 0) return;
-        selectedAccountIds.clear();
-        const targetId = connId ? Number(connId) : Number(igAccounts[0].id);
-        selectedAccountIds.add(targetId);
-        focusedAccountId = targetId;
-        setModalType(type || 'new_follower');
-        modal?.classList.add('open');
-      }
-
-      function closeIgModal() {
+      function closeModal() {
+        pickerPopover?.classList.remove('is-open');
         modal?.classList.remove('open');
       }
 
-      document.querySelectorAll('.js-open-ig-modal').forEach((btn) => {
-        btn.addEventListener('click', () => {
-          openIgModal(btn.dataset.connId || null, btn.dataset.type || 'new_follower');
-        });
-      });
-
-      document.querySelectorAll('[data-modal-type]').forEach((btn) => {
-        btn.addEventListener('click', () => setModalType(btn.dataset.modalType));
-      });
-
-      document.getElementById('btn-close-ig-auto-modal')?.addEventListener('click', closeIgModal);
-      document.getElementById('btn-cancel-ig-auto-modal')?.addEventListener('click', closeIgModal);
+      document.getElementById('btn-close-ig-auto-modal')?.addEventListener('click', closeModal);
+      document.getElementById('btn-cancel-ig-auto-modal')?.addEventListener('click', closeModal);
       modal?.addEventListener('click', (e) => {
         if (e.target === modal && modalCard) {
           modalCard.classList.remove('dm-static-nudge');
           void modalCard.offsetWidth;
           modalCard.classList.add('dm-static-nudge');
         }
+        if (pickerPopover?.classList.contains('is-open') && !pickerPopover.contains(e.target) && !pickerBtn?.contains(e.target)) {
+          pickerPopover.classList.remove('is-open');
+        }
       });
 
-      pickerSearchEl?.addEventListener('input', renderAccountPicker);
-      document.getElementById('btn-ig-picker-all')?.addEventListener('click', () => {
-        igAccounts.forEach((a) => selectedAccountIds.add(a.id));
-        renderAccountPicker();
+      pickerBtn?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        renderAccountPickerOptions();
+        pickerPopover?.classList.toggle('is-open');
+        if (pickerPopover?.classList.contains('is-open')) {
+          setTimeout(() => pickerSearch?.focus(), 40);
+        }
       });
-      document.getElementById('btn-ig-picker-none')?.addEventListener('click', () => {
-        selectedAccountIds.clear();
-        renderAccountPicker();
+      pickerSearch?.addEventListener('input', renderAccountPickerOptions);
+
+      useAiSwitch?.addEventListener('change', () => {
+        const on = Boolean(useAiSwitch.checked);
+        if (agentSelectWrap) agentSelectWrap.style.display = on ? 'block' : 'none';
+        const agSel = document.getElementById('modal-rt-agent');
+        if (on && agSel && !agSel.value && agSel.options.length > 1) agSel.selectedIndex = 1;
+        updateCharAndPreview();
+      });
+
+      document.getElementById('modal-rt-agent')?.addEventListener('change', updateCharAndPreview);
+      document.getElementById('modal-rt-keywords')?.addEventListener('input', updateCharAndPreview);
+
+      document.getElementById('btn-modal-add-variant')?.addEventListener('click', () => {
+        modalVariants.push('');
+        renderVariantsInputs();
       });
 
       saveBtn?.addEventListener('click', async () => {
-        const targetIds = Array.from(selectedAccountIds);
-        if (targetIds.length === 0) {
-          return Swal.fire({ icon: 'warning', title: 'Pilih Akun', text: 'Centang minimal 1 akun Instagram di Account Picker.', buttonsStyling: false, customClass: swalClass });
-        }
+        const acc = getCurrentAccount();
+        if (!acc) return;
 
-        const isFollow = currentModalType === 'new_follower';
-        const isEnabled = Boolean(document.getElementById('modal-rule-enabled')?.checked);
-
-        const rawVariants = (document.getElementById(isFollow ? 'modal-fl-variants' : 'modal-rt-variants')?.value || '')
-          .split(/\r?\n/)
-          .map((s) => s.trim())
-          .filter(Boolean);
-
-        const rawKeywords = (document.getElementById('modal-rt-keywords')?.value || '')
+        const isFollow = activeType === 'new_follower';
+        const useAi = !isFollow && Boolean(useAiSwitch?.checked);
+        const cleanVars = modalVariants.map((s) => s.trim()).filter(Boolean);
+        const cleanKw = (document.getElementById('modal-rt-keywords')?.value || '')
           .split(',')
           .map((s) => s.trim())
           .filter(Boolean);
 
-        const basePayload = {
-          type: currentModalType,
-          is_enabled: isEnabled,
-          reply_mode: isFollow ? 'template' : (document.getElementById('modal-rt-mode')?.value || 'template'),
-          agent_id: !isFollow && document.getElementById('modal-rt-agent')?.value ? Number(document.getElementById('modal-rt-agent').value) : null,
-          wa_template_id: isFollow
-            ? (document.getElementById('modal-fl-template')?.value ? Number(document.getElementById('modal-fl-template').value) : null)
-            : (document.getElementById('modal-rt-template')?.value ? Number(document.getElementById('modal-rt-template').value) : null),
-          message_variants: rawVariants,
-          keyword_filters: rawKeywords,
-          interval_minutes: Number(document.getElementById('modal-fl-interval')?.value || 60),
-          fetch_amount: Number(document.getElementById('modal-fl-amount')?.value || 50),
-          seed_existing: Boolean(document.getElementById('modal-fl-seed')?.checked),
-          skip_already_dmed: Boolean(document.getElementById('modal-fl-skip-dmed')?.checked),
-          ignore_self: Boolean(document.getElementById('modal-rt-ignore-self')?.checked),
-          cooldown_minutes: Number(document.getElementById('modal-rt-cooldown')?.value ?? 30),
+        const payload = {
+          instagram_connection_id: acc.id,
+          type: activeType,
+          is_enabled: true,
+          reply_mode: useAi ? 'agent' : 'template',
+          agent_id: useAi && document.getElementById('modal-rt-agent')?.value ? Number(document.getElementById('modal-rt-agent').value) : null,
+          wa_template_id: document.getElementById('modal-template-id')?.value ? Number(document.getElementById('modal-template-id').value) : null,
+          message_variants: cleanVars,
+          keyword_filters: cleanKw,
+          interval_minutes: isFollow ? Number(selectedFreqValue || 60) : 60,
+          fetch_amount: 50,
+          seed_existing: Boolean(document.getElementById('modal-fl-seed')?.checked ?? true),
+          skip_already_dmed: Boolean(document.getElementById('modal-fl-skip-dmed')?.checked ?? true),
+          ignore_self: Boolean(document.getElementById('modal-rt-ignore-self')?.checked ?? true),
+          cooldown_minutes: !isFollow ? Number(selectedFreqValue || 1440) : 0,
         };
 
         saveBtn.disabled = true;
         saveBtn.textContent = 'Menyimpan...';
+        try {
+          const r = await fetch(saveUrl, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-CSRF-TOKEN': csrf },
+            body: JSON.stringify(payload),
+          });
+          const d = await r.json().catch(() => ({}));
+          if (!r.ok || !d.ok) throw new Error(d.message || 'Gagal mengaktifkan automation.');
 
-        const okMsgs = [];
-        const errMsgs = [];
-
-        for (const cid of targetIds) {
-          try {
-            const r = await fetch(saveUrl, {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-CSRF-TOKEN': csrf },
-              body: JSON.stringify({ ...basePayload, instagram_connection_id: cid }),
-            });
-            const d = await r.json().catch(() => ({}));
-            if (!r.ok || !d.ok) throw new Error(d.message || 'Gagal menyimpan aturan.');
-            okMsgs.push(d.message);
-          } catch (err) {
-            const acc = igAccounts.find((a) => Number(a.id) === Number(cid));
-            errMsgs.push(`${acc?.handle || cid}: ${err.message}`);
-          }
-        }
-
-        saveBtn.disabled = false;
-        saveBtn.textContent = 'Simpan Pengaturan';
-
-        if (errMsgs.length > 0) {
+          closeModal();
           await Swal.fire({
-            icon: okMsgs.length > 0 ? 'warning' : 'error',
-            title: okMsgs.length > 0 ? 'Sebagian Berhasil' : 'Gagal Menyimpan Automation',
-            html: `<div style="text-align:left;font-size:12.5px;line-height:1.5;">${errMsgs.map((m) => esc(m)).join('<br/>')}</div>`,
+            toast: true,
+            position: 'top-end',
+            icon: 'success',
+            title: d.message || 'Automation diaktifkan',
+            showConfirmButton: false,
+            timer: 2200,
+            customClass: { popup: 'tebar-swal-popup', title: 'tebar-swal-title' },
+          });
+          window.location.reload();
+        } catch (err) {
+          Swal.fire({
+            icon: 'error',
+            title: 'Gagal Mengaktifkan',
+            text: err.message,
             buttonsStyling: false,
             customClass: swalClass,
           });
-          if (okMsgs.length > 0) window.location.reload();
-          return;
+        } finally {
+          saveBtn.disabled = false;
+          saveBtn.textContent = 'Simpan dan aktifkan';
         }
+      });
 
-        closeIgModal();
-        await Swal.fire({
-          toast: true,
-          position: 'top-end',
-          icon: 'success',
-          title: okMsgs.length > 1 ? `${okMsgs.length} akun diperbarui` : (okMsgs[0] || 'Pengaturan disimpan'),
-          showConfirmButton: false,
-          timer: 2200,
-          customClass: { popup: 'tebar-swal-popup', title: 'tebar-swal-title' },
+      stopBtn?.addEventListener('click', async () => {
+        const acc = getCurrentAccount();
+        if (!acc) return;
+
+        const c = await Swal.fire({
+          icon: 'warning',
+          title: 'Matikan Automation Ini?',
+          text: `Hentikan webhook ${activeType === 'new_follower' ? 'Auto DM Follower Baru' : 'Auto Respon DM'} untuk ${acc.handle}?`,
+          showCancelButton: true,
+          confirmButtonText: 'Ya, Matikan',
+          cancelButtonText: 'Batal',
+          buttonsStyling: false,
+          customClass: swalClass,
         });
-        window.location.reload();
+        if (!c.isConfirmed) return;
+
+        const r = await fetch(stopUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-CSRF-TOKEN': csrf },
+          body: JSON.stringify({ instagram_connection_id: acc.id, type: activeType }),
+        });
+        const d = await r.json().catch(() => ({}));
+        if (r.ok && d.ok) {
+          closeModal();
+          window.location.reload();
+        } else {
+          Swal.fire({ icon: 'error', title: 'Gagal Mematikan', text: d.message || 'Terjadi kesalahan.', buttonsStyling: false, customClass: swalClass });
+        }
       });
 
       document.querySelectorAll('.js-sync-webhooks').forEach((btn) => {

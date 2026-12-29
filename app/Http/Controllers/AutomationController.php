@@ -183,7 +183,7 @@ class AutomationController extends Controller
             'seed_existing' => ['nullable', 'boolean'],
             'ignore_self' => ['nullable', 'boolean'],
             'skip_already_dmed' => ['nullable', 'boolean'],
-            'cooldown_minutes' => ['nullable', 'integer', 'min:0', 'max:1440'],
+            'cooldown_minutes' => ['nullable', 'integer', 'min:0', 'max:10080'],
         ]);
 
         $workspaceId = $this->activeWorkspaceId($request);
