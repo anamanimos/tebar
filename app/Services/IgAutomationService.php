@@ -11,6 +11,8 @@ use App\Models\IgDmTarget;
 use App\Models\InstagramConnection;
 use App\Models\User;
 use App\Models\WaTemplate;
+use Carbon\Carbon;
+use Carbon\CarbonInterface;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
@@ -91,11 +93,15 @@ class IgAutomationService
         string $webhookUrl,
         ?User $actor = null
     ): IgAutomationRule {
-        if (! in_array($type, [IgAutomationRule::TYPE_NEW_FOLLOWER, IgAutomationRule::TYPE_AUTO_REPLY_DM], true)) {
+        if (! in_array($type, [IgAutomationRule::TYPE_NEW_FOLLOWER, IgAutomationRule::TYPE_AUTO_REPLY_DM, IgAutomationRule::TYPE_SCROLL_LIKE], true)) {
             throw new RuntimeException('Tipe automation Instagram tidak valid.');
         }
 
         $enable = (bool) ($data['is_enabled'] ?? false);
+        if ($type === IgAutomationRule::TYPE_SCROLL_LIKE) {
+            return $this->saveScrollLikeRule($conn, $data, $enable, $actor);
+        }
+
         $replyMode = ($data['reply_mode'] ?? 'template') === 'agent' && $type === IgAutomationRule::TYPE_AUTO_REPLY_DM
             ? 'agent'
             : 'template';
@@ -716,5 +722,484 @@ class IgAutomationService
             'error_message' => $errorMessage,
             'executed_at' => now(),
         ]);
+    }
+
+    /**
+     * Save or toggle an Instagram Scroll & Auto-Like rule (rate-limited + active hours + random delay).
+     *
+     * @param  array<string, mixed>  $data
+     */
+    private function saveScrollLikeRule(
+        InstagramConnection $conn,
+        array $data,
+        bool $enable,
+        ?User $actor = null
+    ): IgAutomationRule {
+        if ($enable && $conn->status !== 'active') {
+            throw new RuntimeException('Akun Instagram Aiograpi @'.($conn->username ?: $conn->session_name).' tidak aktif atau sedang dikarantina.');
+        }
+
+        if ($enable && Schema::hasColumn('instagram_connections', 'cooldown_until') && $conn->cooldown_until && $conn->cooldown_until->isFuture()) {
+            $untilWib = $conn->cooldown_until->setTimezone('Asia/Jakarta')->format('d M Y H:i').' WIB';
+            throw new RuntimeException("Akun sedang dalam masa jeda keamanan hingga {$untilWib}.");
+        }
+
+        $source = strtolower(trim((string) ($data['scroll_source'] ?? 'feed')));
+        if (! in_array($source, ['feed', 'explore', 'reels', 'hashtag'], true)) {
+            $source = 'feed';
+        }
+        $hashtag = ltrim(trim((string) ($data['scroll_hashtag'] ?? '')), '#');
+        if ($enable && $source === 'hashtag' && $hashtag === '') {
+            throw new RuntimeException('Masukkan nama #hashtag untuk sumber scroll Hashtag.');
+        }
+
+        $maxHour = max(1, min(60, (int) ($data['max_likes_per_hour'] ?? 10)));
+        $maxDay = max(1, min(500, (int) ($data['max_likes_per_day'] ?? 60)));
+        $minDelay = max(30, min(3600, (int) ($data['delay_min_seconds'] ?? 180)));
+        $maxDelay = max($minDelay, min(7200, (int) ($data['delay_max_seconds'] ?? 480)));
+
+        $activeHoursEnabled = array_key_exists('active_hours_enabled', $data) ? (bool) $data['active_hours_enabled'] : true;
+        $startTime = $this->normalizeTimeHhMm((string) ($data['active_start_time'] ?? '08:00'), '08:00');
+        $endTime = $this->normalizeTimeHhMm((string) ($data['active_end_time'] ?? '21:00'), '21:00');
+
+        /** @var IgAutomationRule $rule */
+        $rule = IgAutomationRule::query()->firstOrNew([
+            'instagram_connection_id' => $conn->id,
+            'type' => IgAutomationRule::TYPE_SCROLL_LIKE,
+        ]);
+
+        if (! $rule->exists || trim((string) $rule->webhook_secret) === '') {
+            $rule->webhook_secret = 'whsec_'.Str::random(36);
+        }
+
+        $rule->fill([
+            'workspace_id' => $conn->workspace_id,
+            'user_id' => $rule->user_id ?: $actor?->id,
+            'reply_mode' => 'template',
+            'agent_id' => null,
+            'wa_template_id' => null,
+            'is_enabled' => $enable,
+            'last_error' => null,
+            'scroll_source' => $source,
+            'scroll_hashtag' => $source === 'hashtag' ? $hashtag : null,
+            'max_likes_per_hour' => $maxHour,
+            'max_likes_per_day' => $maxDay,
+            'delay_min_seconds' => $minDelay,
+            'delay_max_seconds' => $maxDelay,
+            'active_hours_enabled' => $activeHoursEnabled,
+            'active_start_time' => $startTime,
+            'active_end_time' => $endTime,
+            'scroll_cursor' => $rule->scroll_source === $source ? $rule->scroll_cursor : null,
+            'next_run_at' => $enable ? now() : null,
+        ]);
+        $rule->save();
+
+        return $rule->fresh();
+    }
+
+    /**
+     * Execute due Scroll & Auto-Like rules obeying active hours (WIB), hourly/daily caps, and randomized delays.
+     *
+     * @return array{processed: int, liked: int, skipped: int, failed: int}
+     */
+    public function processDueScrollLikeRules(?CarbonInterface $now = null): array
+    {
+        if (! IgAutomationRule::tableReady() || ! InstagramConnection::tableReady()) {
+            return ['processed' => 0, 'liked' => 0, 'skipped' => 0, 'failed' => 0];
+        }
+
+        $appTz = (string) config('app.timezone', 'UTC');
+        $now = ($now ? Carbon::instance($now) : now())->copy()->setTimezone($appTz);
+        $summary = ['processed' => 0, 'liked' => 0, 'skipped' => 0, 'failed' => 0];
+
+        $rules = IgAutomationRule::query()
+            ->where('type', IgAutomationRule::TYPE_SCROLL_LIKE)
+            ->where('is_enabled', true)
+            ->where(function ($q) use ($now): void {
+                $q->whereNull('next_run_at')->orWhere('next_run_at', '<=', $now);
+            })
+            ->with('connection')
+            ->orderBy('next_run_at')
+            ->get();
+
+        foreach ($rules as $rule) {
+            $summary['processed']++;
+            $conn = $rule->connection;
+
+            if (! $conn || $conn->status !== 'active') {
+                $rule->update([
+                    'is_enabled' => false,
+                    'next_run_at' => null,
+                    'last_error' => 'Akun Instagram tidak aktif.',
+                ]);
+                $summary['skipped']++;
+                continue;
+            }
+
+            if (Schema::hasColumn('instagram_connections', 'cooldown_until') && $conn->cooldown_until && $conn->cooldown_until->isFuture()) {
+                $rule->update(['next_run_at' => $conn->cooldown_until->copy()->addMinutes(5)]);
+                $summary['skipped']++;
+                continue;
+            }
+
+            if ($rule->active_hours_enabled && ! $this->isWithinActiveHours($rule, $now)) {
+                $rule->update([
+                    'next_run_at' => $this->nextActiveWindowStart($rule, $now)->addSeconds(random_int(15, 90)),
+                ]);
+                $summary['skipped']++;
+                continue;
+            }
+
+            $hourlyCount = $this->countScrollLikesSince($conn->id, $now->copy()->subHour());
+            $maxHour = max(1, (int) $rule->max_likes_per_hour);
+            if ($hourlyCount >= $maxHour) {
+                $oldest = IgAutomationLog::query()
+                    ->where('instagram_connection_id', $conn->id)
+                    ->where('event_type', 'scroll.like')
+                    ->where('status', 'sent')
+                    ->where('executed_at', '>=', $now->copy()->subHour())
+                    ->orderBy('executed_at')
+                    ->value('executed_at');
+
+                $resumeAt = $oldest
+                    ? Carbon::parse($oldest)->addHour()->addSeconds(random_int(30, 120))
+                    : $now->copy()->addMinutes(10);
+
+                $rule->update(['next_run_at' => $resumeAt]);
+                $summary['skipped']++;
+                continue;
+            }
+
+            $dayStartUtc = $now->copy()->setTimezone('Asia/Jakarta')->startOfDay()->setTimezone(config('app.timezone', 'UTC'));
+            $dailyCount = $this->countScrollLikesSince($conn->id, $dayStartUtc);
+            $maxDay = max(1, (int) $rule->max_likes_per_day);
+            if ($dailyCount >= $maxDay) {
+                $tomorrowWib = $now->copy()->setTimezone('Asia/Jakarta')->addDay()->startOfDay();
+                $resumeWib = $this->parseTimeOnDateWib((string) ($rule->active_start_time ?: '08:00'), $tomorrowWib);
+                $rule->update([
+                    'next_run_at' => $resumeWib->setTimezone(config('app.timezone', 'UTC'))->addSeconds(random_int(30, 120)),
+                ]);
+                $summary['skipped']++;
+                continue;
+            }
+
+            $picked = $this->scrollAndPickUnlikedMedia($conn, $rule);
+            if (! $picked['ok']) {
+                $err = (string) ($picked['error'] ?? 'Gagal melakukan scroll feed Instagram.');
+                $this->logExecution($rule, $conn, 'scroll.like', null, null, null, null, 'Scroll '.($rule->scroll_source ?: 'feed'), null, 'failed', $err);
+                $this->handleWebhookSendFailure($conn, $rule, $err);
+                $summary['failed']++;
+                continue;
+            }
+
+            if (array_key_exists('next_cursor', $picked)) {
+                $rule->scroll_cursor = $picked['next_cursor'];
+            }
+
+            $minDelay = max(30, (int) $rule->delay_min_seconds);
+            $maxDelay = max($minDelay, (int) $rule->delay_max_seconds);
+            $nextDelay = random_int($minDelay, $maxDelay);
+
+            $candidate = $picked['candidate'] ?? null;
+            if (! is_array($candidate)) {
+                $rule->last_triggered_at = $now;
+                $rule->last_error = null;
+                $rule->next_run_at = $now->copy()->addSeconds(min($nextDelay, 300));
+                $rule->save();
+                $summary['skipped']++;
+                continue;
+            }
+
+            $likeRes = $this->aiograpi->callMethod(
+                'media_like',
+                $conn->session_name,
+                [],
+                ['media_id' => $candidate['media_id']],
+                true,
+                $conn->proxy
+            );
+
+            if (! $likeRes['ok']) {
+                $err = (string) ($likeRes['message'] ?? 'Gagal melakukan media_like.');
+                $this->logExecution(
+                    $rule,
+                    $conn,
+                    'scroll.like',
+                    $candidate['media_id'],
+                    $candidate['author_pk'],
+                    $candidate['author_username'],
+                    null,
+                    $candidate['context_label'],
+                    null,
+                    'failed',
+                    $err
+                );
+                $this->handleWebhookSendFailure($conn, $rule, $err);
+                $summary['failed']++;
+                continue;
+            }
+
+            $postUrl = $candidate['code'] ? 'https://www.instagram.com/p/'.$candidate['code'].'/' : $candidate['media_id'];
+            $this->logExecution(
+                $rule,
+                $conn,
+                'scroll.like',
+                $candidate['media_id'],
+                $candidate['author_pk'],
+                $candidate['author_username'],
+                null,
+                $candidate['context_label'],
+                'Like otomatis -> '.$postUrl,
+                'sent'
+            );
+
+            $rule->last_triggered_at = $now;
+            $rule->last_error = null;
+            $rule->next_run_at = $now->copy()->addSeconds($nextDelay);
+            $rule->save();
+
+            $summary['liked']++;
+        }
+
+        return $summary;
+    }
+
+    public function isWithinActiveHours(IgAutomationRule $rule, ?CarbonInterface $now = null): bool
+    {
+        if (! $rule->active_hours_enabled) {
+            return true;
+        }
+
+        $wib = ($now ? Carbon::instance($now) : now())->setTimezone('Asia/Jakarta');
+        $cur = ((int) $wib->format('H')) * 60 + (int) $wib->format('i');
+        $start = $this->minutesFromHhMm((string) ($rule->active_start_time ?: '08:00'));
+        $end = $this->minutesFromHhMm((string) ($rule->active_end_time ?: '21:00'));
+
+        if ($start === $end) {
+            return true;
+        }
+
+        if ($start < $end) {
+            return $cur >= $start && $cur <= $end;
+        }
+
+        // Overnight window e.g. 22:00 -> 05:00
+        return $cur >= $start || $cur <= $end;
+    }
+
+    private function nextActiveWindowStart(IgAutomationRule $rule, Carbon $now): Carbon
+    {
+        $wibNow = $now->copy()->setTimezone('Asia/Jakarta');
+        $startStr = (string) ($rule->active_start_time ?: '08:00');
+        $candidate = $this->parseTimeOnDateWib($startStr, $wibNow);
+        if ($candidate->lessThanOrEqualTo($wibNow)) {
+            $candidate->addDay();
+        }
+
+        return $candidate->setTimezone(config('app.timezone', 'UTC'));
+    }
+
+    private function parseTimeOnDateWib(string $hhmm, Carbon $wibDate): Carbon
+    {
+        [$h, $m] = array_pad(array_map('intval', explode(':', $this->normalizeTimeHhMm($hhmm, '08:00'))), 2, 0);
+
+        return $wibDate->copy()->setTimezone('Asia/Jakarta')->setTime($h, $m, 0);
+    }
+
+    private function minutesFromHhMm(string $hhmm): int
+    {
+        [$h, $m] = array_pad(array_map('intval', explode(':', $this->normalizeTimeHhMm($hhmm, '08:00'))), 2, 0);
+
+        return ($h * 60) + $m;
+    }
+
+    private function normalizeTimeHhMm(string $val, string $fallback): string
+    {
+        if (preg_match('/^([01]?\d|2[0-3]):([0-5]\d)$/', trim($val), $m)) {
+            return sprintf('%02d:%02d', (int) $m[1], (int) $m[2]);
+        }
+
+        return $fallback;
+    }
+
+    private function countScrollLikesSince(int $connectionId, CarbonInterface $since): int
+    {
+        return IgAutomationLog::query()
+            ->where('instagram_connection_id', $connectionId)
+            ->where('event_type', 'scroll.like')
+            ->where('status', 'sent')
+            ->where('executed_at', '>=', $since)
+            ->count();
+    }
+
+    /**
+     * Call Aiograpi timeline/explore/reels/hashtag scroll endpoint and pick one unliked post.
+     *
+     * @return array{ok: bool, candidate?: array<string, mixed>|null, next_cursor?: string|null, error?: string}
+     */
+    private function scrollAndPickUnlikedMedia(InstagramConnection $conn, IgAutomationRule $rule): array
+    {
+        $source = (string) ($rule->scroll_source ?: 'feed');
+        $cursor = trim((string) ($rule->scroll_cursor ?? ''));
+        $method = 'get_timeline_feed';
+        $kwargs = [];
+
+        if ($source === 'reels') {
+            $method = 'reels';
+            $kwargs = ['amount' => 12, 'last_media_pk' => $cursor !== '' ? $cursor : 0];
+        } elseif ($source === 'explore') {
+            $method = 'explore_reels';
+            $kwargs = ['amount' => 12, 'last_media_pk' => $cursor !== '' ? $cursor : 0];
+        } elseif ($source === 'hashtag') {
+            $tag = ltrim(trim((string) ($rule->scroll_hashtag ?? '')), '#');
+            $method = 'hashtag_medias_recent';
+            $kwargs = ['name' => $tag, 'amount' => 18];
+        } else {
+            $kwargs = $cursor !== ''
+                ? ['reason' => 'paginating', 'max_id' => $cursor]
+                : ['reason' => 'pull_to_refresh'];
+        }
+
+        $res = $this->aiograpi->callMethod($method, $conn->session_name, [], $kwargs, true, $conn->proxy);
+        if (! $res['ok']) {
+            return ['ok' => false, 'error' => $res['message'] ?? 'Scroll gagal.'];
+        }
+
+        $result = $res['result'];
+        $nextCursor = null;
+        if (is_array($result)) {
+            $rawNext = $result['next_max_id'] ?? $result['last_media_pk'] ?? null;
+            if (is_scalar($rawNext) && (string) $rawNext !== '' && (string) $rawNext !== '0') {
+                $nextCursor = (string) $rawNext;
+            }
+        }
+
+        $rawMedias = $this->extractMediaCandidatesFromScrollResult($result);
+        if ($rawMedias === [] && $cursor !== '') {
+            // Reset pagination cursor for next scroll cycle when reaching end of page
+            return ['ok' => true, 'candidate' => null, 'next_cursor' => null];
+        }
+
+        $alreadyLikedIds = IgAutomationLog::query()
+            ->where('instagram_connection_id', $conn->id)
+            ->where('event_type', 'scroll.like')
+            ->whereNotNull('external_item_id')
+            ->latest('id')
+            ->limit(300)
+            ->pluck('external_item_id')
+            ->map(fn ($id) => (string) $id)
+            ->all();
+
+        $selfPk = trim((string) ($conn->ig_user_id ?? ''));
+        $sourceLabel = match ($source) {
+            'explore' => 'Explore',
+            'reels' => 'Reels',
+            'hashtag' => '#'.ltrim((string) $rule->scroll_hashtag, '#'),
+            default => 'Beranda',
+        };
+
+        $eligible = [];
+        foreach ($rawMedias as $m) {
+            if (! is_array($m)) {
+                continue;
+            }
+            if (! empty($m['ad_id']) || ! empty($m['is_ad']) || ! empty($m['injected'])) {
+                continue;
+            }
+            if (! empty($m['has_liked'])) {
+                continue;
+            }
+
+            $mediaId = trim((string) ($m['id'] ?? $m['pk'] ?? ''));
+            if ($mediaId === '' || in_array($mediaId, $alreadyLikedIds, true)) {
+                continue;
+            }
+
+            $userObj = is_array($m['user'] ?? null) ? $m['user'] : [];
+            $authorPk = trim((string) ($userObj['pk'] ?? $m['user_id'] ?? ''));
+            if ($selfPk !== '' && $authorPk === $selfPk) {
+                continue;
+            }
+
+            $authorUsername = ltrim(trim((string) ($userObj['username'] ?? '')), '@');
+            $code = trim((string) ($m['code'] ?? ''));
+            $caption = '';
+            if (is_string($m['caption_text'] ?? null)) {
+                $caption = trim($m['caption_text']);
+            } elseif (is_array($m['caption'] ?? null) && is_string($m['caption']['text'] ?? null)) {
+                $caption = trim($m['caption']['text']);
+            }
+
+            $eligible[] = [
+                'media_id' => $mediaId,
+                'code' => $code,
+                'author_pk' => $authorPk !== '' ? $authorPk : null,
+                'author_username' => $authorUsername !== '' ? $authorUsername : null,
+                'context_label' => 'Scroll '.$sourceLabel.($caption !== '' ? ': '.Str::limit($caption, 90) : ''),
+            ];
+        }
+
+        if ($eligible === []) {
+            return ['ok' => true, 'candidate' => null, 'next_cursor' => $nextCursor];
+        }
+
+        // Pick one candidate randomly from eligible posts so the order feels natural
+        $chosen = $eligible[random_int(0, count($eligible) - 1)];
+        if ($nextCursor === null && in_array($source, ['explore', 'reels'], true)) {
+            $nextCursor = $chosen['media_id'];
+        }
+
+        return [
+            'ok' => true,
+            'candidate' => $chosen,
+            'next_cursor' => $nextCursor,
+        ];
+    }
+
+    /**
+     * Normalize media lists returned by `get_timeline_feed`, `explore_reels`, `reels`, or `hashtag_medias_recent`.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    private function extractMediaCandidatesFromScrollResult(mixed $result): array
+    {
+        if (! is_array($result)) {
+            return [];
+        }
+
+        // Case 1: flat list of media objects (e.g. reels / explore_reels / hashtag_medias_recent)
+        if (array_is_list($result)) {
+            return array_values(array_filter($result, fn ($item) => is_array($item)));
+        }
+
+        $out = [];
+        // Case 2: get_timeline_feed -> feed_items[].media_or_ad
+        if (is_array($result['feed_items'] ?? null)) {
+            foreach ($result['feed_items'] as $entry) {
+                if (! is_array($entry)) {
+                    continue;
+                }
+                $media = $entry['media_or_ad'] ?? $entry['media'] ?? $entry;
+                if (is_array($media) && (isset($media['id']) || isset($media['pk']))) {
+                    $out[] = $media;
+                }
+            }
+        }
+
+        // Case 3: items[] / medias[] / reels[]
+        foreach (['items', 'medias', 'reels'] as $k) {
+            if (is_array($result[$k] ?? null)) {
+                foreach ($result[$k] as $entry) {
+                    if (is_array($entry)) {
+                        $media = $entry['media'] ?? $entry;
+                        if (is_array($media) && (isset($media['id']) || isset($media['pk']))) {
+                            $out[] = $media;
+                        }
+                    }
+                }
+            }
+        }
+
+        return $out;
     }
 }

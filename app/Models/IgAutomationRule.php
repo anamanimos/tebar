@@ -14,6 +14,8 @@ class IgAutomationRule extends Model
 
     public const TYPE_AUTO_REPLY_DM = 'auto_reply_dm';
 
+    public const TYPE_SCROLL_LIKE = 'scroll_like';
+
     protected $fillable = [
         'workspace_id',
         'user_id',
@@ -33,6 +35,17 @@ class IgAutomationRule extends Model
         'ignore_self',
         'skip_already_dmed',
         'cooldown_minutes',
+        'scroll_source',
+        'scroll_hashtag',
+        'max_likes_per_hour',
+        'max_likes_per_day',
+        'delay_min_seconds',
+        'delay_max_seconds',
+        'active_hours_enabled',
+        'active_start_time',
+        'active_end_time',
+        'next_run_at',
+        'scroll_cursor',
         'last_triggered_at',
         'last_error',
     ];
@@ -52,6 +65,12 @@ class IgAutomationRule extends Model
         'ignore_self' => 'boolean',
         'skip_already_dmed' => 'boolean',
         'cooldown_minutes' => 'integer',
+        'max_likes_per_hour' => 'integer',
+        'max_likes_per_day' => 'integer',
+        'delay_min_seconds' => 'integer',
+        'delay_max_seconds' => 'integer',
+        'active_hours_enabled' => 'boolean',
+        'next_run_at' => 'datetime',
         'last_triggered_at' => 'datetime',
     ];
 

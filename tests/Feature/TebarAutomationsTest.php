@@ -9,6 +9,7 @@ use App\Models\InstagramConnection;
 use App\Models\User;
 use App\Models\WhatsappConnection;
 use App\Models\Workspace;
+use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
@@ -310,5 +311,152 @@ class TebarAutomationsTest extends TestCase
         $this->assertFalse((bool) $flRule->fresh()->is_enabled);
         $this->assertFalse((bool) $rtRule->fresh()->is_enabled);
         $this->assertGreaterThanOrEqual(4, IgAutomationLog::query()->count());
+    }
+
+    public function test_scroll_like_automation_respects_active_hours_hourly_limit_and_random_delay(): void
+    {
+        $user = User::factory()->create(['role' => User::ROLE_USER]);
+        $ws = Workspace::query()->create([
+            'id' => 'ws-scroll-1',
+            'name' => 'WS Scroll',
+            'owner_id' => $user->id,
+        ]);
+        $this->actingAs($user);
+        $this->session(['tebar_profile_id' => $ws->id]);
+
+        config([
+            'services.tebar.api_key' => null,
+            'services.aiograpi.base_url' => 'https://aiograpi.nams.my.id',
+            'services.aiograpi.api_key' => 'aio_scroll_key',
+        ]);
+
+        $ig = InstagramConnection::query()->create([
+            'user_id' => $user->id,
+            'workspace_id' => $ws->id,
+            'session_name' => 'ig_scroll_acc',
+            'ig_user_id' => '111222333',
+            'username' => 'toko_scroll',
+            'display_name' => 'Toko Scroll',
+            'status' => 'active',
+        ]);
+
+        Http::fake([
+            'https://aiograpi.nams.my.id/api/webhook/status*' => Http::response(['sessions' => []], 200),
+            'https://aiograpi.nams.my.id/api/call/get_timeline_feed' => Http::response([
+                'ok' => true,
+                'method' => 'get_timeline_feed',
+                'result' => [
+                    'next_max_id' => 'cursor_page_2',
+                    'feed_items' => [
+                        [
+                            'media_or_ad' => [
+                                'id' => 'sponsored_ad_1',
+                                'ad_id' => 'ad_999',
+                                'user' => ['pk' => '444', 'username' => 'iklan_ig'],
+                            ],
+                        ],
+                        [
+                            'media_or_ad' => [
+                                'id' => 'already_liked_1',
+                                'has_liked' => true,
+                                'user' => ['pk' => '555', 'username' => 'teman_lama'],
+                            ],
+                        ],
+                        [
+                            'media_or_ad' => [
+                                'id' => 'media_valid_123_999',
+                                'code' => 'Cxyz123',
+                                'has_liked' => false,
+                                'caption_text' => 'Seragam sekolah baru ready!',
+                                'user' => ['pk' => '888777', 'username' => 'pelanggan_potensial'],
+                            ],
+                        ],
+                    ],
+                ],
+            ], 200),
+            'https://aiograpi.nams.my.id/api/call/media_like' => Http::response([
+                'ok' => true,
+                'method' => 'media_like',
+                'result' => true,
+            ], 200),
+        ]);
+
+        $this->get('/automations')
+            ->assertOk()
+            ->assertSee('Scroll Beranda &amp; Auto-Like', false)
+            ->assertSee('modal-box-scroll-opts', false)
+            ->assertSee('modal-sl-active-enabled', false);
+
+        // Save Scroll & Auto-Like rule: 1/hour cap for easy boundary verification, 08:00-21:00 WIB
+        $this->postJson('/api/automations/instagram/rules', [
+            'instagram_connection_id' => $ig->id,
+            'type' => 'scroll_like',
+            'is_enabled' => true,
+            'scroll_source' => 'feed',
+            'max_likes_per_hour' => 1,
+            'max_likes_per_day' => 10,
+            'delay_min_seconds' => 180,
+            'delay_max_seconds' => 480,
+            'active_hours_enabled' => true,
+            'active_start_time' => '08:00',
+            'active_end_time' => '21:00',
+        ])->assertOk()
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('rule.type', 'scroll_like')
+            ->assertJsonPath('rule.is_enabled', true);
+
+        $rule = IgAutomationRule::query()
+            ->where('instagram_connection_id', $ig->id)
+            ->where('type', IgAutomationRule::TYPE_SCROLL_LIKE)
+            ->firstOrFail();
+
+        $this->assertTrue((bool) $rule->active_hours_enabled);
+        $this->assertSame('08:00', $rule->active_start_time);
+        $this->assertSame('21:00', $rule->active_end_time);
+
+        // 1. Outside active hours (03:00 WIB) -> skipped cleanly without calling Aiograpi
+        $nightWib = Carbon::create(2026, 12, 29, 3, 0, 0, 'Asia/Jakarta');
+        Carbon::setTestNow($nightWib);
+        $rule->update(['next_run_at' => $nightWib->copy()->utc()->subMinute()]);
+
+        $this->artisan('ig-scroll-like:process')->assertSuccessful();
+        $this->assertSame(0, IgAutomationLog::query()->where('event_type', 'scroll.like')->count());
+        $this->assertTrue($rule->fresh()->next_run_at->greaterThan($nightWib->copy()->utc()));
+
+        // 2. Inside active hours (10:15 WIB) -> scrolls feed, skips ad & already_liked, likes eligible post
+        $dayWib = Carbon::create(2026, 12, 29, 10, 15, 0, 'Asia/Jakarta');
+        Carbon::setTestNow($dayWib);
+        $rule->update(['next_run_at' => $dayWib->copy()->utc()->subSecond()]);
+
+        $this->artisan('ig-scroll-like:process')->assertSuccessful();
+
+        $this->assertDatabaseHas('ig_automation_logs', [
+            'rule_id' => $rule->id,
+            'instagram_connection_id' => $ig->id,
+            'event_type' => 'scroll.like',
+            'external_item_id' => 'media_valid_123_999',
+            'actor_username' => 'pelanggan_potensial',
+            'status' => 'sent',
+        ]);
+
+        Http::assertSent(fn ($req) => $req->url() === 'https://aiograpi.nams.my.id/api/call/media_like'
+            && data_get($req->data(), 'kwargs.media_id') === 'media_valid_123_999');
+
+        $rule->refresh();
+        $this->assertSame('cursor_page_2', $rule->scroll_cursor);
+        $diffSec = $dayWib->copy()->utc()->diffInSeconds($rule->next_run_at);
+        $this->assertGreaterThanOrEqual(180, $diffSec);
+        $this->assertLessThanOrEqual(480, $diffSec);
+
+        // 3. Hourly cap (max_likes_per_hour = 1 already reached at 10:15 WIB) -> skips calling Aiograpi at 10:25 WIB
+        $tenLater = $dayWib->copy()->addMinutes(10);
+        Carbon::setTestNow($tenLater);
+        $rule->update(['next_run_at' => $tenLater->copy()->utc()->subSecond()]);
+
+        $this->artisan('ig-scroll-like:process')->assertSuccessful();
+        $this->assertSame(1, IgAutomationLog::query()->where('event_type', 'scroll.like')->count());
+        $this->assertTrue($rule->fresh()->next_run_at->greaterThan($dayWib->copy()->utc()->addHour()->subSecond()));
+
+        Carbon::setTestNow();
     }
 }

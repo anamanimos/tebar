@@ -9,3 +9,4 @@ Artisan::command('inspire', function () {
 })->purpose('Display an inspiring quote');
 
 Schedule::command('ig-dm:process')->everyMinute()->withoutOverlapping();
+Schedule::command('ig-scroll-like:process')->everyMinute()->withoutOverlapping();

@@ -86,6 +86,36 @@ class AutomationController extends Controller
                 ->get()
             : collect();
 
+        $scrollLikeStats = [];
+        if (IgAutomationLog::tableReady() && $igConnections->isNotEmpty()) {
+            $connIds = $igConnections->pluck('id')->all();
+            $hourCounts = IgAutomationLog::query()
+                ->whereIn('instagram_connection_id', $connIds)
+                ->where('event_type', 'scroll.like')
+                ->where('status', 'sent')
+                ->where('executed_at', '>=', now()->subHour())
+                ->selectRaw('instagram_connection_id, COUNT(*) as cnt')
+                ->groupBy('instagram_connection_id')
+                ->pluck('cnt', 'instagram_connection_id');
+
+            $dayStartUtc = now()->setTimezone('Asia/Jakarta')->startOfDay()->setTimezone(config('app.timezone', 'UTC'));
+            $dayCounts = IgAutomationLog::query()
+                ->whereIn('instagram_connection_id', $connIds)
+                ->where('event_type', 'scroll.like')
+                ->where('status', 'sent')
+                ->where('executed_at', '>=', $dayStartUtc)
+                ->selectRaw('instagram_connection_id, COUNT(*) as cnt')
+                ->groupBy('instagram_connection_id')
+                ->pluck('cnt', 'instagram_connection_id');
+
+            foreach ($connIds as $cid) {
+                $scrollLikeStats[(int) $cid] = [
+                    'hour' => (int) ($hourCounts[$cid] ?? 0),
+                    'day' => (int) ($dayCounts[$cid] ?? 0),
+                ];
+            }
+        }
+
         return view('automations.index', [
             'activeNav' => 'automations',
             'payload' => $this->accountsPayload($request),
@@ -97,6 +127,7 @@ class AutomationController extends Controller
             'agents' => $agents,
             'templates' => $templates,
             'logs' => $logs,
+            'scrollLikeStats' => $scrollLikeStats,
             'webhookUrl' => route('webhooks.aiograpi'),
         ]);
     }
@@ -163,13 +194,13 @@ class AutomationController extends Controller
     }
 
     /**
-     * Save and opt-in start/stop an Instagram Aiograpi automation rule (New Follower DM or Auto-Reply DM).
+     * Save and opt-in start/stop an Instagram Aiograpi automation rule (New Follower DM, Auto-Reply DM, or Scroll & Auto-Like).
      */
     public function saveInstagramRule(Request $request): JsonResponse
     {
         $validated = $request->validate([
             'instagram_connection_id' => ['required', 'integer', 'min:1'],
-            'type' => ['required', 'string', 'in:new_follower,auto_reply_dm'],
+            'type' => ['required', 'string', 'in:new_follower,auto_reply_dm,scroll_like'],
             'is_enabled' => ['required', 'boolean'],
             'reply_mode' => ['nullable', 'string', 'in:template,agent'],
             'agent_id' => ['nullable', 'integer', 'min:1'],
@@ -184,6 +215,15 @@ class AutomationController extends Controller
             'ignore_self' => ['nullable', 'boolean'],
             'skip_already_dmed' => ['nullable', 'boolean'],
             'cooldown_minutes' => ['nullable', 'integer', 'min:0', 'max:10080'],
+            'scroll_source' => ['nullable', 'string', 'in:feed,explore,reels,hashtag'],
+            'scroll_hashtag' => ['nullable', 'string', 'max:120'],
+            'max_likes_per_hour' => ['nullable', 'integer', 'min:1', 'max:60'],
+            'max_likes_per_day' => ['nullable', 'integer', 'min:1', 'max:500'],
+            'delay_min_seconds' => ['nullable', 'integer', 'min:30', 'max:3600'],
+            'delay_max_seconds' => ['nullable', 'integer', 'min:30', 'max:7200'],
+            'active_hours_enabled' => ['nullable', 'boolean'],
+            'active_start_time' => ['nullable', 'regex:/^([01]?\d|2[0-3]):[0-5]\d$/'],
+            'active_end_time' => ['nullable', 'regex:/^([01]?\d|2[0-3]):[0-5]\d$/'],
         ]);
 
         $workspaceId = $this->activeWorkspaceId($request);
@@ -221,12 +261,19 @@ class AutomationController extends Controller
                 $user
             );
 
-            $label = $rule->type === IgAutomationRule::TYPE_NEW_FOLLOWER ? 'Auto DM Follower Baru' : 'Auto Respon DM';
+            $label = match ($rule->type) {
+                IgAutomationRule::TYPE_NEW_FOLLOWER => 'Auto DM Follower Baru',
+                IgAutomationRule::TYPE_SCROLL_LIKE => 'Scroll & Auto-Like',
+                default => 'Auto Respon DM',
+            };
+            $suffix = $rule->type === IgAutomationRule::TYPE_SCROLL_LIKE
+                ? ' (berjalan acak sesuai jam aktif).'
+                : ' & tersambung ke Aiograpi.';
 
             return response()->json([
                 'ok' => true,
                 'message' => $rule->is_enabled
-                    ? "{$label} untuk @".($conn->username ?: $conn->session_name).' diaktifkan & tersambung ke Aiograpi.'
+                    ? "{$label} untuk @".($conn->username ?: $conn->session_name).' diaktifkan'.$suffix
                     : "{$label} untuk @".($conn->username ?: $conn->session_name).' dimatikan.',
                 'rule' => [
                     'id' => $rule->id,
@@ -250,7 +297,7 @@ class AutomationController extends Controller
     {
         $validated = $request->validate([
             'instagram_connection_id' => ['required', 'integer', 'min:1'],
-            'type' => ['required', 'string', 'in:new_follower,auto_reply_dm'],
+            'type' => ['required', 'string', 'in:new_follower,auto_reply_dm,scroll_like'],
         ]);
 
         $conn = InstagramConnection::query()

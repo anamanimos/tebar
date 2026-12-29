@@ -373,7 +373,8 @@
   </style>
 
   @php
-    $igAccountsState = $igConnections->map(function ($conn) use ($rulesMap, $remoteStatus, $agents, $templates) {
+    $scrollLikeStats = $scrollLikeStats ?? [];
+    $igAccountsState = $igConnections->map(function ($conn) use ($rulesMap, $remoteStatus, $agents, $templates, $scrollLikeStats) {
         $handle = '@'.($conn->username ?: $conn->session_name);
         $remoteSess = $remoteStatus['by_session'][$conn->session_name] ?? ['realtime' => [], 'followers' => []];
 
@@ -393,6 +394,9 @@
         $rtKeywords = is_array($rtRule?->keyword_filters) ? implode(', ', $rtRule->keyword_filters) : '';
 
         $rtAgentName = $rtRule?->agent_id ? $agents->firstWhere('id', $rtRule->agent_id)?->name : null;
+
+        $slRule = $rulesMap[$conn->id.':scroll_like'] ?? null;
+        $slStat = $scrollLikeStats[(int) $conn->id] ?? ['hour' => 0, 'day' => 0];
 
         return [
             'id' => (int) $conn->id,
@@ -429,6 +433,23 @@
                 'last_triggered_wib' => $rtRule?->last_triggered_at?->setTimezone('Asia/Jakarta')->format('d M H:i').' WIB',
                 'last_error' => $rtRule?->last_error,
             ],
+            'scroll_like' => [
+                'is_enabled' => $slRule ? (bool) $slRule->is_enabled : false,
+                'scroll_source' => (string) ($slRule?->scroll_source ?? 'feed'),
+                'scroll_hashtag' => (string) ($slRule?->scroll_hashtag ?? ''),
+                'max_likes_per_hour' => (int) ($slRule?->max_likes_per_hour ?? 10),
+                'max_likes_per_day' => (int) ($slRule?->max_likes_per_day ?? 60),
+                'delay_min_seconds' => (int) ($slRule?->delay_min_seconds ?? 180),
+                'delay_max_seconds' => (int) ($slRule?->delay_max_seconds ?? 480),
+                'active_hours_enabled' => $slRule ? (bool) $slRule->active_hours_enabled : true,
+                'active_start_time' => (string) ($slRule?->active_start_time ?? '08:00'),
+                'active_end_time' => (string) ($slRule?->active_end_time ?? '21:00'),
+                'likes_last_hour' => (int) ($slStat['hour'] ?? 0),
+                'likes_today' => (int) ($slStat['day'] ?? 0),
+                'next_run_wib' => $slRule?->next_run_at?->setTimezone('Asia/Jakarta')->format('d M H:i').' WIB',
+                'last_triggered_wib' => $slRule?->last_triggered_at?->setTimezone('Asia/Jakarta')->format('d M H:i').' WIB',
+                'last_error' => $slRule?->last_error,
+            ],
         ];
     })->values()->all();
 
@@ -436,6 +457,8 @@
     $activeKwDm = array_values(array_filter($igAccountsState, fn ($a) => $a['auto_reply_dm']['is_enabled'] && $a['auto_reply_dm']['reply_mode'] === 'template' && trim($a['auto_reply_dm']['keyword_filters_text']) !== ''));
     $activeFirstDm = array_values(array_filter($igAccountsState, fn ($a) => $a['auto_reply_dm']['is_enabled'] && $a['auto_reply_dm']['reply_mode'] === 'template' && trim($a['auto_reply_dm']['keyword_filters_text']) === ''));
     $activeNewFollower = array_values(array_filter($igAccountsState, fn ($a) => $a['new_follower']['is_enabled']));
+    $activeScrollFeed = array_values(array_filter($igAccountsState, fn ($a) => $a['scroll_like']['is_enabled'] && $a['scroll_like']['scroll_source'] === 'feed'));
+    $activeScrollExplore = array_values(array_filter($igAccountsState, fn ($a) => $a['scroll_like']['is_enabled'] && $a['scroll_like']['scroll_source'] !== 'feed'));
   @endphp
 
   <!-- Clean Page Header matching Reference Screenshot 1 -->
@@ -590,6 +613,44 @@
       </div>
     </div>
 
+    <!-- Group 3: Engagement & Warm-Up (Scroll Feed/Explore/Reels & Auto-Like) -->
+    <div style="margin-bottom:20px;">
+      <div class="auto-section-label">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg>
+        <span>Engagement &amp; Warm-Up (Scroll &amp; Auto-Like)</span>
+      </div>
+
+      <div class="auto-cards-2col">
+        <button type="button" class="auto-preset-card js-open-preset {{ count($activeScrollFeed) > 0 ? 'is-active' : '' }}" data-preset="scroll_feed" {{ empty($igAccountsState) ? 'disabled' : '' }}>
+          <div class="auto-preset-body">
+            <div class="auto-preset-title">
+              <span>Scroll Beranda &amp; Auto-Like</span>
+              @if (count($activeScrollFeed) > 0)
+                <span class="auto-active-pill">{{ count($activeScrollFeed) }} aktif</span>
+              @endif
+            </div>
+            <div class="auto-preset-sub">Maks 10 like/jam · jeda acak 3–8 mnt · jam aktif WIB</div>
+            <span class="auto-preset-bubble">&hearts; Scroll beranda otomatis dan menyukai postingan baru secara natural</span>
+          </div>
+          <span style="color:var(--muted-text);font-size:16px;">&rsaquo;</span>
+        </button>
+
+        <button type="button" class="auto-preset-card js-open-preset {{ count($activeScrollExplore) > 0 ? 'is-active' : '' }}" data-preset="scroll_explore" {{ empty($igAccountsState) ? 'disabled' : '' }}>
+          <div class="auto-preset-body">
+            <div class="auto-preset-title">
+              <span>Scroll Explore / Reels / Hashtag &amp; Like</span>
+              @if (count($activeScrollExplore) > 0)
+                <span class="auto-active-pill">{{ count($activeScrollExplore) }} aktif</span>
+              @endif
+            </div>
+            <div class="auto-preset-sub">Explore, Reels, atau #hashtag pilihan · waktu acak + jam aktif</div>
+            <span class="auto-preset-bubble">&hearts; Tingkatkan jangkauan &amp; pemanasan akun sesuai niche</span>
+          </div>
+          <span style="color:var(--muted-text);font-size:16px;">&rsaquo;</span>
+        </button>
+      </div>
+    </div>
+
     <!-- Compact Log Section (Collapsible / Searchable) -->
     <div id="ig-auto-logs-section" @if($logs->isEmpty()) hidden @endif>
       <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px;flex-wrap:wrap;">
@@ -618,7 +679,11 @@
             <tbody id="ig-auto-logs-tbody">
               @foreach ($logs as $log)
                 @php
-                  $evLabel = $log->event_type === 'follower.new' ? 'Follower Baru' : 'DM Masuk';
+                  $evLabel = match ($log->event_type) {
+                      'follower.new' => 'Follower Baru',
+                      'scroll.like' => 'Scroll & Like',
+                      default => 'DM Masuk',
+                  };
                   $accLabel = $log->connection ? '@'.($log->connection->username ?: $log->connection->session_name) : '-';
                   $actorLabel = $log->actor_username ? '@'.ltrim($log->actor_username, '@') : ($log->actor_ig_user_id ?: '-');
                 @endphp
@@ -780,7 +845,7 @@
           <div id="modal-rule-last-error" style="display:none;padding:8px 11px;border-radius:8px;background:#fef2f2;border:1px solid #fecaca;color:#b91c1c;font-size:11.5px;"></div>
 
           <!-- Paling sering (Segmented Cooldown / Interval) -->
-          <div>
+          <div id="modal-box-freq">
             <div style="font-size:12.5px;font-weight:700;color:var(--heading);margin-bottom:6px;" id="modal-freq-label">Paling sering</div>
             <div class="auto-seg-3" id="modal-freq-segments"></div>
             <div style="font-size:11.5px;color:var(--muted-text);margin-top:5px;" id="modal-freq-hint">Orang yang mengirim banyak DM hanya dibalas sekali dalam rentang ini.</div>
@@ -857,6 +922,71 @@
                   <input type="checkbox" id="modal-fl-skip-dmed" checked />
                   <span class="auto-switch-slider"></span>
                 </label>
+              </div>
+            </div>
+
+            <!-- Opsi Scroll & Auto-Like (rate limit + random delay + active hours WIB) -->
+            <div id="modal-box-scroll-opts" style="display:none;flex-direction:column;gap:10px;">
+              <div class="auto-action-row">
+                <div class="field-group" style="margin:0;">
+                  <label for="modal-sl-source" style="font-size:12.5px;font-weight:700;color:var(--heading);">Sumber Scroll Postingan</label>
+                  <select id="modal-sl-source" class="field-control" style="height:34px;">
+                    <option value="feed">Beranda (Home Feed)</option>
+                    <option value="explore">Explore Reels</option>
+                    <option value="reels">Reels Feed</option>
+                    <option value="hashtag">Hashtag Tertentu (#tag)</option>
+                  </select>
+                </div>
+                <div id="modal-sl-hashtag-wrap" style="display:none;">
+                  <label for="modal-sl-hashtag" style="display:block;font-size:12px;font-weight:600;color:var(--heading);margin-bottom:4px;">Hashtag Target (tanpa #)</label>
+                  <input type="text" id="modal-sl-hashtag" class="field-control" placeholder="cth: seragammalang" style="height:34px;" />
+                </div>
+              </div>
+
+              <div class="auto-action-row">
+                <div style="font-size:12.5px;font-weight:700;color:var(--heading);">Batasan Aman &amp; Jeda Acak</div>
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+                  <div>
+                    <label for="modal-sl-max-hour" style="display:block;font-size:11.5px;color:var(--muted-text);margin-bottom:3px;">Maks Like / Jam</label>
+                    <input type="number" id="modal-sl-max-hour" class="field-control" min="1" max="60" value="10" style="height:34px;" />
+                  </div>
+                  <div>
+                    <label for="modal-sl-max-day" style="display:block;font-size:11.5px;color:var(--muted-text);margin-bottom:3px;">Maks Like / Hari</label>
+                    <input type="number" id="modal-sl-max-day" class="field-control" min="1" max="500" value="60" style="height:34px;" />
+                  </div>
+                  <div>
+                    <label for="modal-sl-delay-min" style="display:block;font-size:11.5px;color:var(--muted-text);margin-bottom:3px;">Jeda Min (detik)</label>
+                    <input type="number" id="modal-sl-delay-min" class="field-control" min="30" max="3600" value="180" style="height:34px;" />
+                  </div>
+                  <div>
+                    <label for="modal-sl-delay-max" style="display:block;font-size:11.5px;color:var(--muted-text);margin-bottom:3px;">Jeda Maks (detik)</label>
+                    <input type="number" id="modal-sl-delay-max" class="field-control" min="30" max="7200" value="480" style="height:34px;" />
+                  </div>
+                </div>
+                <div style="font-size:11px;color:var(--muted-text);" id="modal-sl-rate-hint">Sistem otomatis melompati iklan &amp; post yang sudah pernah di-like.</div>
+              </div>
+
+              <div class="auto-action-row">
+                <div class="auto-action-head">
+                  <div>
+                    <div style="font-size:12.5px;font-weight:700;color:var(--heading);">Jam Aktif (WIB)</div>
+                    <div style="font-size:11px;color:var(--muted-text);">Hanya berjalan di rentang jam aktif harian agar pola terlihat natural.</div>
+                  </div>
+                  <label class="auto-switch">
+                    <input type="checkbox" id="modal-sl-active-enabled" checked />
+                    <span class="auto-switch-slider"></span>
+                  </label>
+                </div>
+                <div id="modal-sl-active-times-wrap" style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+                  <div>
+                    <label for="modal-sl-start-time" style="display:block;font-size:11.5px;color:var(--muted-text);margin-bottom:3px;">Jam Mulai</label>
+                    <input type="time" id="modal-sl-start-time" class="field-control" value="08:00" style="height:34px;" />
+                  </div>
+                  <div>
+                    <label for="modal-sl-end-time" style="display:block;font-size:11.5px;color:var(--muted-text);margin-bottom:3px;">Jam Selesai</label>
+                    <input type="time" id="modal-sl-end-time" class="field-control" value="21:00" style="height:34px;" />
+                  </div>
+                </div>
               </div>
             </div>
           </div>
@@ -988,6 +1118,36 @@
           keywords: '',
           variants: ['Halo kak, terima kasih sudah menghubungi kami! Kami akan membalas secepatnya ya.'],
         },
+        scroll_feed: {
+          eyebrow: 'Engagement & Warm-Up',
+          title: 'Scroll Beranda & Auto-Like',
+          type: 'scroll_like',
+          triggerHeading: 'Scroll beranda otomatis secara berkala',
+          triggerSub: 'Berjalan terjadwal lewat Scheduler Laravel dengan batas per jam, jeda acak, & jam aktif WIB.',
+          scrollSource: 'feed',
+          maxHour: 10,
+          maxDay: 60,
+          delayMin: 180,
+          delayMax: 480,
+          activeEnabled: true,
+          activeStart: '08:00',
+          activeEnd: '21:00',
+        },
+        scroll_explore: {
+          eyebrow: 'Engagement & Warm-Up',
+          title: 'Scroll Explore / Reels / Hashtag & Like',
+          type: 'scroll_like',
+          triggerHeading: 'Scroll Explore / Reels / #Hashtag otomatis',
+          triggerSub: 'Menyukai postingan relevan secara acak agar aktivitas akun tetap natural.',
+          scrollSource: 'explore',
+          maxHour: 8,
+          maxDay: 50,
+          delayMin: 240,
+          delayMax: 540,
+          activeEnabled: true,
+          activeStart: '09:00',
+          activeEnd: '21:00',
+        },
       };
 
       const DM_FREQ_OPTIONS = [
@@ -1106,6 +1266,39 @@
         const body = document.getElementById('auto-preview-body');
         if (!body) return;
 
+        if (activeType === 'scroll_like') {
+          const src = document.getElementById('modal-sl-source')?.value || 'feed';
+          const tag = (document.getElementById('modal-sl-hashtag')?.value || '').replace(/^#/, '').trim();
+          const maxH = Number(document.getElementById('modal-sl-max-hour')?.value || 10);
+          const maxD = Number(document.getElementById('modal-sl-max-day')?.value || 60);
+          const dMin = Number(document.getElementById('modal-sl-delay-min')?.value || 180);
+          const dMax = Number(document.getElementById('modal-sl-delay-max')?.value || 480);
+          const actOn = Boolean(document.getElementById('modal-sl-active-enabled')?.checked ?? true);
+          const st = document.getElementById('modal-sl-start-time')?.value || '08:00';
+          const en = document.getElementById('modal-sl-end-time')?.value || '21:00';
+          const slStat = acc?.scroll_like || {};
+          const srcLabel = src === 'explore' ? 'Explore Reels' : (src === 'reels' ? 'Reels Feed' : (src === 'hashtag' ? `#${tag || 'hashtag'}` : 'Beranda (Home Feed)'));
+
+          body.innerHTML = `
+            <div style="background:#fff;border:1px solid var(--border);border-radius:10px;padding:10px 11px;display:flex;flex-direction:column;gap:7px;">
+              <div style="display:flex;align-items:center;justify-content:space-between;font-size:11.5px;font-weight:700;color:var(--heading);">
+                <span>${esc(srcLabel)}</span>
+                <span style="color:#e11d48;font-size:13px;">&hearts; Auto-Like</span>
+              </div>
+              <div style="height:56px;border-radius:8px;background:linear-gradient(135deg,#f1f5f9,#e2e8f0);display:flex;align-items:center;justify-content:center;color:var(--muted-text);font-size:11px;">
+                Simulasi Scroll Postingan Acak
+              </div>
+              <div style="font-size:11.5px;color:var(--body);line-height:1.45;">
+                Maks <strong>${maxH}/jam</strong> &middot; <strong>${maxD}/hari</strong><br />
+                Jeda acak: <strong>${dMin}&ndash;${dMax} detik</strong><br />
+                Jam aktif: <strong>${actOn ? `${esc(st)} &ndash; ${esc(en)} WIB` : '24 Jam'}</strong>
+              </div>
+            </div>
+            <div class="auto-bubble-sys">Terpakai: ${Number(slStat.likes_last_hour || 0)}/${maxH} (1 jam) &middot; ${Number(slStat.likes_today || 0)}/${maxD} (hari ini)</div>
+          `;
+          return;
+        }
+
         if (activeType === 'new_follower') {
           body.innerHTML = `
             <div class="auto-bubble-sys">@budi_pelanggan mulai mengikuti Anda</div>
@@ -1141,7 +1334,9 @@
 
         pickerList.innerHTML = filtered.map((acc) => {
           const isSel = Number(acc.id) === Number(activeConnId);
-          const ruleOn = activeType === 'new_follower' ? acc.new_follower.is_enabled : acc.auto_reply_dm.is_enabled;
+          const ruleOn = activeType === 'new_follower'
+            ? acc.new_follower.is_enabled
+            : (activeType === 'scroll_like' ? acc.scroll_like?.is_enabled : acc.auto_reply_dm.is_enabled);
           return `
             <button type="button" class="auto-acct-opt ${isSel ? 'is-selected' : ''}" data-pick-id="${acc.id}">
               <span class="ws-row-initial" style="width:26px;height:26px;font-size:11px;flex-shrink:0;">${esc(acc.initial)}</span>
@@ -1170,7 +1365,8 @@
 
         activeType = preset.type;
         const isFollow = activeType === 'new_follower';
-        const existing = isFollow ? acc.new_follower : acc.auto_reply_dm;
+        const isScroll = activeType === 'scroll_like';
+        const existing = isFollow ? acc.new_follower : (isScroll ? acc.scroll_like : acc.auto_reply_dm);
 
         document.getElementById('ig-auto-modal-eyebrow').textContent = preset.eyebrow;
         document.getElementById('ig-auto-modal-title').textContent = preset.title;
@@ -1182,9 +1378,12 @@
         document.getElementById('preview-handle').textContent = acc.handle;
         document.getElementById('preview-avatar').textContent = acc.initial;
 
-        document.getElementById('modal-box-agent').style.display = isFollow ? 'none' : 'flex';
-        document.getElementById('modal-box-keywords').style.display = isFollow ? 'none' : 'flex';
+        document.getElementById('modal-box-freq').style.display = isScroll ? 'none' : 'block';
+        document.getElementById('modal-box-agent').style.display = (!isFollow && !isScroll) ? 'flex' : 'none';
+        document.getElementById('modal-box-keywords').style.display = (!isFollow && !isScroll) ? 'flex' : 'none';
         document.getElementById('modal-box-follower-opts').style.display = isFollow ? 'flex' : 'none';
+        document.getElementById('modal-box-scroll-opts').style.display = isScroll ? 'flex' : 'none';
+        document.getElementById('modal-box-dm-text').style.display = isScroll ? 'none' : 'flex';
         document.getElementById('modal-freq-label').textContent = isFollow ? 'Interval pengecekan follower' : 'Paling sering';
         document.getElementById('modal-freq-hint').textContent = isFollow
           ? 'Seberapa sering server memeriksa daftar follower baru di Instagram.'
@@ -1198,8 +1397,13 @@
 
         const srvEl = document.getElementById('preview-server-status');
         if (srvEl) {
-          srvEl.innerHTML = `Status webhook Aiograpi: <strong>${existing.remote_enabled ? 'Aktif' : 'Nonaktif'}</strong>`
-            + (existing.last_triggered_wib && existing.last_triggered_wib !== ' WIB' ? ` &middot; Terakhir: ${esc(existing.last_triggered_wib)}` : '');
+          if (isScroll) {
+            srvEl.innerHTML = `Status Scheduler Scroll &amp; Like: <strong>${existing.is_enabled ? 'Aktif' : 'Nonaktif'}</strong>`
+              + (existing.is_enabled && existing.next_run_wib && existing.next_run_wib !== ' WIB' ? ` &middot; Jadwal berikutnya: ${esc(existing.next_run_wib)}` : '');
+          } else {
+            srvEl.innerHTML = `Status webhook Aiograpi: <strong>${existing.remote_enabled ? 'Aktif' : 'Nonaktif'}</strong>`
+              + (existing.last_triggered_wib && existing.last_triggered_wib !== ' WIB' ? ` &middot; Terakhir: ${esc(existing.last_triggered_wib)}` : '');
+          }
         }
 
         if (stopBtn) {
@@ -1208,7 +1412,21 @@
 
         // Load saved config when rule is already enabled, otherwise use clicked preset defaults
         const useSaved = existing.is_enabled || !applyPresetDefaults;
-        if (isFollow) {
+        if (isScroll) {
+          const src = useSaved ? (existing.scroll_source || 'feed') : (preset.scrollSource || 'feed');
+          document.getElementById('modal-sl-source').value = src;
+          document.getElementById('modal-sl-hashtag').value = existing.scroll_hashtag || '';
+          document.getElementById('modal-sl-hashtag-wrap').style.display = src === 'hashtag' ? 'block' : 'none';
+          document.getElementById('modal-sl-max-hour').value = useSaved ? (existing.max_likes_per_hour || 10) : (preset.maxHour || 10);
+          document.getElementById('modal-sl-max-day').value = useSaved ? (existing.max_likes_per_day || 60) : (preset.maxDay || 60);
+          document.getElementById('modal-sl-delay-min').value = useSaved ? (existing.delay_min_seconds || 180) : (preset.delayMin || 180);
+          document.getElementById('modal-sl-delay-max').value = useSaved ? (existing.delay_max_seconds || 480) : (preset.delayMax || 480);
+          const actOn = useSaved ? Boolean(existing.active_hours_enabled ?? true) : Boolean(preset.activeEnabled ?? true);
+          document.getElementById('modal-sl-active-enabled').checked = actOn;
+          document.getElementById('modal-sl-active-times-wrap').style.display = actOn ? 'grid' : 'none';
+          document.getElementById('modal-sl-start-time').value = useSaved ? (existing.active_start_time || '08:00') : (preset.activeStart || '08:00');
+          document.getElementById('modal-sl-end-time').value = useSaved ? (existing.active_end_time || '21:00') : (preset.activeEnd || '21:00');
+        } else if (isFollow) {
           selectedFreqValue = useSaved ? (existing.interval_minutes || 60) : (preset.interval || 60);
           document.getElementById('modal-fl-seed').checked = Boolean(existing.seed_existing);
           document.getElementById('modal-fl-skip-dmed').checked = Boolean(existing.skip_already_dmed);
@@ -1290,6 +1508,21 @@
       document.getElementById('modal-rt-agent')?.addEventListener('change', updateCharAndPreview);
       document.getElementById('modal-rt-keywords')?.addEventListener('input', updateCharAndPreview);
 
+      document.getElementById('modal-sl-source')?.addEventListener('change', (e) => {
+        const src = e.target.value;
+        const wrap = document.getElementById('modal-sl-hashtag-wrap');
+        if (wrap) wrap.style.display = src === 'hashtag' ? 'block' : 'none';
+        updateCharAndPreview();
+      });
+      document.getElementById('modal-sl-active-enabled')?.addEventListener('change', (e) => {
+        const wrap = document.getElementById('modal-sl-active-times-wrap');
+        if (wrap) wrap.style.display = e.target.checked ? 'grid' : 'none';
+        updateCharAndPreview();
+      });
+      ['modal-sl-hashtag', 'modal-sl-max-hour', 'modal-sl-max-day', 'modal-sl-delay-min', 'modal-sl-delay-max', 'modal-sl-start-time', 'modal-sl-end-time'].forEach((id) => {
+        document.getElementById(id)?.addEventListener('input', updateCharAndPreview);
+      });
+
       document.getElementById('btn-modal-add-variant')?.addEventListener('click', () => {
         modalVariants.push('');
         renderVariantsInputs();
@@ -1300,14 +1533,28 @@
         if (!acc) return;
 
         const isFollow = activeType === 'new_follower';
-        const useAi = !isFollow && Boolean(useAiSwitch?.checked);
+        const isScroll = activeType === 'scroll_like';
+        const useAi = !isFollow && !isScroll && Boolean(useAiSwitch?.checked);
         const cleanVars = modalVariants.map((s) => s.trim()).filter(Boolean);
         const cleanKw = (document.getElementById('modal-rt-keywords')?.value || '')
           .split(',')
           .map((s) => s.trim())
           .filter(Boolean);
 
-        const payload = {
+        const payload = isScroll ? {
+          instagram_connection_id: acc.id,
+          type: 'scroll_like',
+          is_enabled: true,
+          scroll_source: document.getElementById('modal-sl-source')?.value || 'feed',
+          scroll_hashtag: (document.getElementById('modal-sl-hashtag')?.value || '').replace(/^#/, '').trim() || null,
+          max_likes_per_hour: Number(document.getElementById('modal-sl-max-hour')?.value || 10),
+          max_likes_per_day: Number(document.getElementById('modal-sl-max-day')?.value || 60),
+          delay_min_seconds: Number(document.getElementById('modal-sl-delay-min')?.value || 180),
+          delay_max_seconds: Number(document.getElementById('modal-sl-delay-max')?.value || 480),
+          active_hours_enabled: Boolean(document.getElementById('modal-sl-active-enabled')?.checked ?? true),
+          active_start_time: document.getElementById('modal-sl-start-time')?.value || '08:00',
+          active_end_time: document.getElementById('modal-sl-end-time')?.value || '21:00',
+        } : {
           instagram_connection_id: acc.id,
           type: activeType,
           is_enabled: true,
@@ -1371,10 +1618,14 @@
         const acc = getCurrentAccount();
         if (!acc) return;
 
+        const stopLabel = activeType === 'new_follower'
+          ? 'Auto DM Follower Baru'
+          : (activeType === 'scroll_like' ? 'Scroll & Auto-Like' : 'Auto Respon DM');
+
         const c = await Swal.fire({
           icon: 'warning',
           title: 'Matikan Automation Ini?',
-          text: `Hentikan webhook ${activeType === 'new_follower' ? 'Auto DM Follower Baru' : 'Auto Respon DM'} untuk ${acc.handle}?`,
+          text: `Hentikan ${stopLabel} untuk ${acc.handle}?`,
           showCancelButton: true,
           confirmButtonText: 'Ya, Matikan',
           cancelButtonText: 'Batal',
@@ -1469,6 +1720,7 @@
             options: [
               { key: 'follower.new', label: 'Follower Baru', count: logRows.filter((r) => r.dataset.event === 'follower.new').length },
               { key: 'dm.message', label: 'DM Masuk', count: logRows.filter((r) => r.dataset.event === 'dm.message').length },
+              { key: 'scroll.like', label: 'Scroll & Like', count: logRows.filter((r) => r.dataset.event === 'scroll.like').length },
             ],
           },
           {
