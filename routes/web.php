@@ -4,6 +4,7 @@ use App\Http\Controllers\AccountController;
 use App\Http\Controllers\AdminUserController;
 use App\Http\Controllers\AgentController;
 use App\Http\Controllers\AuthController;
+use App\Http\Controllers\AutomationController;
 use App\Http\Controllers\BulkPostController;
 use App\Http\Controllers\ContactController;
 use App\Http\Controllers\DraftController;
@@ -26,6 +27,7 @@ Route::post('/connect/{token}/start', [WhatsappController::class, 'startInviteCo
 Route::get('/connect/{token}/status', [WhatsappController::class, 'checkInviteStatus'])->name('connect.invite.status');
 Route::post('/connect/{token}/pair', [WhatsappController::class, 'requestInvitePairingCode'])->name('connect.invite.pair');
 Route::post('/webhooks/gowa', [InboxController::class, 'gowaWebhook'])->name('webhooks.gowa');
+Route::post('/webhooks/aiograpi', [AutomationController::class, 'webhook'])->name('webhooks.aiograpi');
 
 // Chrome Extension Bearer API for IG DM Target Groups (multi-profile safe, CORS enabled)
 Route::options('/api/ext/{any}', [IgDmExtensionController::class, 'preflight'])->where('any', '.*');
@@ -171,6 +173,12 @@ Route::middleware(['auth', 'active.user'])->group(function () {
     Route::patch('/agents/{agent}', [AgentController::class, 'update'])->name('agents.update');
     Route::delete('/agents/{agent}', [AgentController::class, 'destroy'])->name('agents.destroy');
     Route::post('/agents/{agent}/test', [AgentController::class, 'testChat'])->name('agents.test');
+
+    // Per-Platform Automations (Instagram Aiograpi & WhatsApp GOWA)
+    Route::get('/automations', [AutomationController::class, 'index'])->name('automations.index');
+    Route::get('/api/automations/status', [AutomationController::class, 'status'])->name('api.automations.status');
+    Route::post('/api/automations/instagram/rules', [AutomationController::class, 'saveInstagramRule'])->name('api.automations.ig.save');
+    Route::post('/api/automations/instagram/rules/stop', [AutomationController::class, 'stopInstagramRule'])->name('api.automations.ig.stop');
 
     // Instagram DM Automation (Aiograpi) — Separate Pages per Flow
     Route::get('/dm-automation', [IgDmAutomationController::class, 'index'])->name('dm.index');

@@ -15,7 +15,7 @@ return Application::configure(basePath: dirname(__DIR__))
     )
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->trustProxies(at: '*');
-        $middleware->validateCsrfTokens(except: ['webhooks/gowa', 'api/ext/*']);
+        $middleware->validateCsrfTokens(except: ['webhooks/gowa', 'webhooks/aiograpi', 'api/ext/*']);
         $middleware->alias([
             'admin' => EnsureAdminRole::class,
             'active.user' => EnsureUserIsActive::class,

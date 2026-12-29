@@ -1072,6 +1072,169 @@ class AiograpiService
     }
 
     /**
+     * Opt-in: start Realtime MQTT DM listener webhook on Aiograpi.
+     *
+     * @return array{ok: bool, status_code: int, body: array<string, mixed>, message: string}
+     */
+    public function startRealtimeWebhook(
+        InstagramConnection $conn,
+        string $webhookUrl,
+        ?string $secret = null,
+        bool $ignoreSelf = true
+    ): array {
+        return $this->postWebhookCommand('/api/webhook/realtime/start', [
+            'session_name' => $conn->session_name,
+            'webhook_url' => $webhookUrl,
+            'secret' => (string) ($secret ?? ''),
+            'ignore_self' => $ignoreSelf,
+        ]);
+    }
+
+    /**
+     * Stop Realtime MQTT DM listener webhook on Aiograpi.
+     *
+     * @return array{ok: bool, status_code: int, body: array<string, mixed>, message: string}
+     */
+    public function stopRealtimeWebhook(InstagramConnection $conn): array
+    {
+        return $this->postWebhookCommand('/api/webhook/realtime/stop', [
+            'session_name' => $conn->session_name,
+        ]);
+    }
+
+    /**
+     * Opt-in: start new follower watcher webhook on Aiograpi (interval >= 5 min, default 60 min).
+     *
+     * @return array{ok: bool, status_code: int, body: array<string, mixed>, message: string}
+     */
+    public function startFollowersWebhook(
+        InstagramConnection $conn,
+        string $webhookUrl,
+        ?string $secret = null,
+        int $intervalMinutes = 60,
+        int $amount = 50,
+        bool $seedExisting = true
+    ): array {
+        return $this->postWebhookCommand('/api/webhook/followers/start', [
+            'session_name' => $conn->session_name,
+            'webhook_url' => $webhookUrl,
+            'secret' => (string) ($secret ?? ''),
+            'interval_minutes' => max(5, min(1440, $intervalMinutes)),
+            'amount' => max(10, min(200, $amount)),
+            'seed_existing' => $seedExisting,
+        ]);
+    }
+
+    /**
+     * Stop new follower watcher webhook on Aiograpi.
+     *
+     * @return array{ok: bool, status_code: int, body: array<string, mixed>, message: string}
+     */
+    public function stopFollowersWebhook(InstagramConnection $conn): array
+    {
+        return $this->postWebhookCommand('/api/webhook/followers/stop', [
+            'session_name' => $conn->session_name,
+        ]);
+    }
+
+    /**
+     * Query GET /api/webhook/status (all sessions or single session) from Aiograpi.
+     *
+     * @return array{ok: bool, status_code: int, data: array<string, mixed>, message: string}
+     */
+    public function getWebhookStatus(?string $sessionName = null): array
+    {
+        $cfg = $this->resolveConfig();
+        if (! $cfg['is_configured']) {
+            return [
+                'ok' => false,
+                'status_code' => 401,
+                'data' => [],
+                'message' => 'Server Aiograpi belum dikonfigurasi.',
+            ];
+        }
+
+        try {
+            $query = $sessionName !== null && trim($sessionName) !== ''
+                ? ['session_name' => trim($sessionName)]
+                : [];
+
+            $res = $this->httpClient($cfg['api_key'], 12)
+                ->get($cfg['base_url'].'/api/webhook/status', $query);
+
+            $body = $res->json();
+            if (! $res->successful()) {
+                return [
+                    'ok' => false,
+                    'status_code' => $res->status(),
+                    'data' => is_array($body) ? $body : [],
+                    'message' => $this->extractError($body, 'Gagal cek status webhook Aiograpi (HTTP '.$res->status().').'),
+                ];
+            }
+
+            return [
+                'ok' => true,
+                'status_code' => $res->status(),
+                'data' => is_array($body) ? $body : [],
+                'message' => 'OK',
+            ];
+        } catch (Throwable $e) {
+            return [
+                'ok' => false,
+                'status_code' => 503,
+                'data' => [],
+                'message' => 'Gagal menghubungi server Aiograpi: '.$e->getMessage(),
+            ];
+        }
+    }
+
+    /**
+     * @param  array<string, mixed>  $payload
+     * @return array{ok: bool, status_code: int, body: array<string, mixed>, message: string}
+     */
+    private function postWebhookCommand(string $path, array $payload): array
+    {
+        $cfg = $this->resolveConfig();
+        if (! $cfg['is_configured']) {
+            return [
+                'ok' => false,
+                'status_code' => 401,
+                'body' => [],
+                'message' => 'Server Aiograpi belum dikonfigurasi.',
+            ];
+        }
+
+        try {
+            $res = $this->httpClient($cfg['api_key'], max(15, $cfg['timeout']))
+                ->post($cfg['base_url'].$path, $payload);
+
+            $body = $res->json();
+            if (! $res->successful() || (is_array($body) && array_key_exists('ok', $body) && empty($body['ok']))) {
+                return [
+                    'ok' => false,
+                    'status_code' => $res->status(),
+                    'body' => is_array($body) ? $body : [],
+                    'message' => $this->extractError($body, 'Permintaan webhook Aiograpi gagal (HTTP '.$res->status().').'),
+                ];
+            }
+
+            return [
+                'ok' => true,
+                'status_code' => $res->status(),
+                'body' => is_array($body) ? $body : [],
+                'message' => (string) (is_array($body) ? ($body['message'] ?? 'OK') : 'OK'),
+            ];
+        } catch (Throwable $e) {
+            return [
+                'ok' => false,
+                'status_code' => 503,
+                'body' => [],
+                'message' => 'Gagal menghubungi server Aiograpi: '.$e->getMessage(),
+            ];
+        }
+    }
+
+    /**
      * @return array{base_url: string, api_key: string, is_configured: bool, timeout: int}
      */
     private function requireConfigured(): array
