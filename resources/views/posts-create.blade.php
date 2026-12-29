@@ -52,6 +52,9 @@
         <span class="badge-type" id="composer-active-draft-badge" hidden>Draft #<span id="composer-active-draft-id"></span></span>
       </div>
       <div style="display:flex;align-items:center;gap:8px;">
+        <button type="button" class="btn-secondary" id="btn-composer-recurring" style="height:30px;padding:0 11px;font-size:12px;">
+          <span>Jadwal Berulang (<span id="composer-recurring-count">{{ $recurringSchedulesCount ?? 0 }}</span>)</span>
+        </button>
         <button type="button" class="btn-secondary" id="btn-composer-drafts" style="height:30px;padding:0 11px;font-size:12px;">
           <span>Draft Tersimpan (<span id="composer-drafts-count">{{ $singleDraftsCount ?? 0 }}</span>)</span>
         </button>
@@ -201,10 +204,55 @@
             <div class="segmented-track" role="tablist" style="margin-bottom:10px;">
               <button type="button" class="segmented-btn active" data-composer-mode="now">Sekarang</button>
               <button type="button" class="segmented-btn" data-composer-mode="schedule">Jadwalkan</button>
+              <button type="button" class="segmented-btn" data-composer-mode="recurring">Berulang</button>
             </div>
             <div id="composer-schedule-wrap" hidden>
               <label for="composer-schedule" style="display:block;font-size:11.5px;font-weight:600;color:var(--body);margin-bottom:5px;">Tanggal &amp; Jam (WIB)</label>
               <input type="datetime-local" id="composer-schedule" class="field-control" style="width:100%;height:34px;font-size:12px;" />
+            </div>
+
+            <div id="composer-recurring-wrap" hidden style="display:flex;flex-direction:column;gap:9px;">
+              <div style="font-size:11px;color:var(--primary);background:var(--surface-blue-tint);border:1px solid var(--border-blue-tint);border-radius:8px;padding:6px 9px;line-height:1.4;">
+                Cocok untuk <strong>Status WA</strong> &amp; <strong>Story IG</strong> agar terbit ulang otomatis sampai batas selesai.
+              </div>
+              <div>
+                <label for="composer-recurring-start" style="display:block;font-size:11.5px;font-weight:600;color:var(--body);margin-bottom:4px;">Mulai (WIB)</label>
+                <input type="datetime-local" id="composer-recurring-start" class="field-control" style="width:100%;height:33px;font-size:12px;" />
+              </div>
+              <div>
+                <label style="display:block;font-size:11.5px;font-weight:600;color:var(--body);margin-bottom:4px;">Ulangi Setiap</label>
+                <div style="display:flex;gap:6px;">
+                  <input type="number" id="composer-recurring-interval-value" class="field-control" min="1" max="365" value="24" style="width:82px;height:33px;font-size:12px;" />
+                  <select id="composer-recurring-interval-unit" class="field-control" style="flex:1;height:33px;font-size:12px;">
+                    <option value="hours" selected>Jam</option>
+                    <option value="days">Hari</option>
+                    <option value="weeks">Minggu</option>
+                  </select>
+                </div>
+                <div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:5px;">
+                  <button type="button" class="filter-clear-link js-rec-preset" data-val="12" data-unit="hours" style="background:var(--surface-muted);padding:2px 7px;border-radius:999px;font-size:11px;">12 Jam</button>
+                  <button type="button" class="filter-clear-link js-rec-preset" data-val="24" data-unit="hours" style="background:var(--surface-muted);padding:2px 7px;border-radius:999px;font-size:11px;">24 Jam</button>
+                  <button type="button" class="filter-clear-link js-rec-preset" data-val="3" data-unit="days" style="background:var(--surface-muted);padding:2px 7px;border-radius:999px;font-size:11px;">3 Hari</button>
+                  <button type="button" class="filter-clear-link js-rec-preset" data-val="7" data-unit="days" style="background:var(--surface-muted);padding:2px 7px;border-radius:999px;font-size:11px;">7 Hari</button>
+                </div>
+              </div>
+              <div>
+                <label for="composer-recurring-limit-type" style="display:block;font-size:11.5px;font-weight:600;color:var(--body);margin-bottom:4px;">Batas Pengulangan</label>
+                <select id="composer-recurring-limit-type" class="field-control" style="width:100%;height:33px;font-size:12px;">
+                  <option value="max_runs" selected>Batas Jumlah Kali</option>
+                  <option value="end_at">Batas Tanggal Berakhir</option>
+                  <option value="both">Tanggal &amp; Maksimal Kali</option>
+                </select>
+              </div>
+              <div id="composer-recurring-max-wrap">
+                <label for="composer-recurring-max" style="display:block;font-size:11.5px;font-weight:600;color:var(--body);margin-bottom:4px;">Maksimal Terbit (Kali)</label>
+                <input type="number" id="composer-recurring-max" class="field-control" min="1" max="365" value="7" style="width:100%;height:33px;font-size:12px;" />
+              </div>
+              <div id="composer-recurring-end-wrap" hidden>
+                <label for="composer-recurring-end" style="display:block;font-size:11.5px;font-weight:600;color:var(--body);margin-bottom:4px;">Batas Akhir (WIB)</label>
+                <input type="datetime-local" id="composer-recurring-end" class="field-control" style="width:100%;height:33px;font-size:12px;" />
+              </div>
+              <div id="composer-recurring-summary" style="font-size:11px;color:var(--muted-text);line-height:1.4;"></div>
             </div>
           </div>
         </div>
@@ -239,8 +287,29 @@
     </div>
   </div>
 
+  <!-- Modal Daftar Jadwal Berulang -->
+  <div class="modal-backdrop" id="composer-recurring-modal" role="dialog" aria-modal="true" aria-labelledby="composer-recurring-modal-title">
+    <div class="modal-card" style="max-width:680px;">
+      <div class="modal-head">
+        <h3 id="composer-recurring-modal-title">Jadwal Berulang (Status WA / Story IG / Post)</h3>
+        <button type="button" class="btn-icon" style="width:30px;height:30px;" id="btn-close-composer-recurring" aria-label="Tutup">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <div class="modal-body" id="composer-recurring-list" style="max-height:440px;overflow-y:auto;gap:10px;">
+        <div style="font-size:12.5px;color:var(--muted-text);">Memuat daftar jadwal berulang...</div>
+      </div>
+      <div class="modal-foot" style="justify-content:space-between;">
+        <a href="{{ route('logs.index', ['category' => 'recurring_post']) }}" class="filter-clear-link" style="text-decoration:none;">Lihat Log Eksekusi &rarr;</a>
+        <button type="button" class="btn-secondary" id="btn-cancel-composer-recurring">Tutup</button>
+      </div>
+    </div>
+  </div>
+
   <script>
     window.__TEBAR_POST_CREATE_URL__ = @json(route('api.posts.store'));
+    window.__TEBAR_RECURRING_API__ = @json(route('api.posts.recurring.index'));
+    window.__TEBAR_LOGS_RECURRING_URL__ = @json(route('logs.index', ['category' => 'recurring_post']));
     window.__TEBAR_MEDIA_UPLOAD_URL__ = @json(route('api.media.upload'));
     window.__TEBAR_MEDIA_FROM_GALLERY_URL__ = @json(route('api.media.upload-from-gallery'));
     window.__TEBAR_PINTEREST_BOARDS_BASE__ = @json(url('/api/accounts'));

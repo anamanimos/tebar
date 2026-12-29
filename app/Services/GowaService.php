@@ -474,13 +474,53 @@ class GowaService
      */
     public function sendStatus(WhatsappConnection $connection, string $caption, ?string $mediaUrl = null, string $targetJid = 'status@broadcast'): array
     {
+        return $this->sendStatusWithMedia($connection, $caption, $mediaUrl, null, $targetJid);
+    }
+
+    /**
+     * Publish a WhatsApp Status or Newsletter using either a public URL, a local file upload, or plain text.
+     *
+     * @param  array{path:string,filename?:string,mime_type?:string}|null  $localFile
+     * @return array{message_id: ?string, raw: array<string, mixed>}
+     */
+    public function sendStatusWithMedia(
+        WhatsappConnection $connection,
+        string $caption,
+        ?string $mediaUrl = null,
+        ?array $localFile = null,
+        string $targetJid = 'status@broadcast'
+    ): array {
         $cfg = $this->resolveConfig();
-        $client = $this->httpClient($cfg['username'], $cfg['password'], 25)
+        $client = $this->httpClient($cfg['username'], $cfg['password'], 35)
             ->withHeaders(['X-Device-Id' => $connection->device_id]);
 
         $recipient = trim($targetJid) !== '' ? trim($targetJid) : 'status@broadcast';
 
-        if ($mediaUrl !== null && trim($mediaUrl) !== '') {
+        if (is_array($localFile) && ! empty($localFile['path']) && is_file((string) $localFile['path'])) {
+            $absPath = (string) $localFile['path'];
+            $filename = trim((string) ($localFile['filename'] ?? basename($absPath))) ?: basename($absPath);
+            $mime = strtolower(trim((string) ($localFile['mime_type'] ?? '')));
+            $lowerName = strtolower($filename);
+            $isVideo = str_starts_with($mime, 'video/')
+                || str_ends_with($lowerName, '.mp4')
+                || str_ends_with($lowerName, '.mov')
+                || str_ends_with($lowerName, '.webm');
+
+            $stream = @fopen($absPath, 'rb');
+            try {
+                $payload = is_resource($stream) ? $stream : (string) @file_get_contents($absPath);
+                $res = $client
+                    ->attach($isVideo ? 'video' : 'image', $payload, $filename)
+                    ->post($cfg['base_url'].($isVideo ? '/send/video' : '/send/image'), [
+                        'phone' => $recipient,
+                        'caption' => $caption,
+                    ]);
+            } finally {
+                if (is_resource($stream)) {
+                    @fclose($stream);
+                }
+            }
+        } elseif ($mediaUrl !== null && trim($mediaUrl) !== '') {
             $lower = strtolower(parse_url($mediaUrl, PHP_URL_PATH) ?: $mediaUrl);
             $isVideo = str_ends_with($lower, '.mp4') || str_ends_with($lower, '.mov') || str_ends_with($lower, '.webm');
 

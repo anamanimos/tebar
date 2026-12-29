@@ -38,6 +38,7 @@
     $catTabs = [
         'all' => 'Semua Aktivitas',
         'scroll_like' => 'Engagement & Warm-Up',
+        'recurring_post' => 'Jadwal Berulang',
         'ig_automation' => 'Auto DM & Follower',
         'dm_campaign' => 'Campaign DM IG',
         'agent_run' => 'AI Agent',
@@ -401,6 +402,7 @@
 
       const categoryLabels = {
         scroll_like: 'Engagement & Warm-Up',
+        recurring_post: 'Jadwal Berulang',
         ig_automation: 'Auto DM & Follower',
         dm_campaign: 'Campaign DM IG',
         agent_run: 'AI Agent',

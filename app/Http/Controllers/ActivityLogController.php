@@ -7,6 +7,7 @@ use App\Models\IgAutomationLog;
 use App\Models\IgAutomationRule;
 use App\Models\IgDmTarget;
 use App\Models\InstagramConnection;
+use App\Models\RecurringPostRun;
 use App\Models\User;
 use App\Services\TebarAccountService;
 use App\Services\WorkspaceContextResolver;
@@ -57,7 +58,7 @@ class ActivityLogController extends Controller
         $user = $request->user();
         $workspaceId = $this->activeWorkspaceId($request);
 
-        $validCats = ['scroll_like', 'ig_automation', 'dm_campaign', 'agent_run'];
+        $validCats = ['scroll_like', 'ig_automation', 'dm_campaign', 'agent_run', 'recurring_post'];
         $selectedCategories = $this->parseMultiString($request->query('category'), $validCats);
 
         $validStatuses = ['success', 'failed', 'skipped'];
@@ -96,6 +97,7 @@ class ActivityLogController extends Controller
         $wantIgAuto = $wantAllCats || in_array('ig_automation', $selectedCategories, true);
         $wantDmCampaign = $wantAllCats || in_array('dm_campaign', $selectedCategories, true);
         $wantAgentRun = $wantAllCats || in_array('agent_run', $selectedCategories, true);
+        $wantRecurringPost = $wantAllCats || in_array('recurring_post', $selectedCategories, true);
 
         // 1. Engagement & Warm-Up (scroll.like) + Auto DM / Follower (follower.new, dm.message)
         if (($wantScrollLike || $wantIgAuto) && IgAutomationLog::tableReady()) {
@@ -175,6 +177,24 @@ class ActivityLogController extends Controller
 
             foreach ($agentQuery->limit(250)->get() as $row) {
                 $entries->push($this->normalizeAgentRun($row));
+            }
+        }
+
+        // 4. Recurring post executions (Status WA, Story IG, etc.)
+        if ($wantRecurringPost && $selectedAccountIds === [] && RecurringPostRun::tableReady()) {
+            $recQuery = RecurringPostRun::query()
+                ->with('schedule:id,title,interval_minutes,max_runs,runs_count')
+                ->orderByDesc('executed_at')
+                ->orderByDesc('id');
+
+            $this->scopeByWorkspace($recQuery, $user, $workspaceId);
+
+            if ($sinceUtc !== null) {
+                $recQuery->where('executed_at', '>=', $sinceUtc);
+            }
+
+            foreach ($recQuery->limit(250)->get() as $row) {
+                $entries->push($this->normalizeRecurringRun($row));
             }
         }
 
@@ -493,6 +513,62 @@ class ActivityLogController extends Controller
             'context_text' => (string) ($run->user_message ?? ''),
             'detail_text' => (string) ($run->agent_reply ?? ''),
             'error_text' => (string) ($run->handoff_reason ?? ''),
+            'status_norm' => $statusNorm,
+            'status_label' => $statusLabel,
+            'timestamp_ts' => $ts->getTimestamp(),
+            'timestamp_wib' => $ts->copy()->setTimezone('Asia/Jakarta')->format('d M Y H:i:s').' WIB',
+        ];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function normalizeRecurringRun(RecurringPostRun $run): array
+    {
+        $ts = $run->executed_at ?? $run->created_at ?? now();
+        $sched = $run->schedule;
+        $intervalLabel = $sched ? $sched->intervalHumanLabel() : 'Jadwal Berulang';
+
+        $results = is_array($run->results) ? $run->results : [];
+        $accounts = [];
+        foreach ((array) ($results['gowa_results'] ?? []) as $gr) {
+            if (! empty($gr['name'])) {
+                $accounts[] = (string) $gr['name'];
+            }
+        }
+        foreach ((array) ($results['aiograpi_results'] ?? []) as $ar) {
+            if (! empty($ar['username'])) {
+                $accounts[] = (string) $ar['username'];
+            }
+        }
+        if (! empty($results['tebar_dispatched'])) {
+            $accounts[] = 'Tebar API';
+        }
+
+        $statusNorm = match ($run->status) {
+            'success' => 'success',
+            'failed' => 'failed',
+            default => 'skipped',
+        };
+        $statusLabel = match ($run->status) {
+            'success' => 'Terbit',
+            'partial' => 'Sebagian',
+            'failed' => 'Gagal',
+            default => ucfirst((string) $run->status),
+        };
+
+        return [
+            'id' => 'rec-'.$run->id,
+            'category' => 'recurring_post',
+            'category_label' => 'Jadwal Berulang',
+            'action_label' => $intervalLabel,
+            'account_id' => 0,
+            'account_handle' => $accounts !== [] ? implode(', ', array_unique($accounts)) : 'Jadwal #'.$run->schedule_id,
+            'target_label' => (string) ($sched?->title ?: 'Post Berulang #'.$run->schedule_id),
+            'target_url' => null,
+            'context_text' => $sched ? ('Eksekusi ke-'.$sched->runs_count.($sched->max_runs ? '/'.$sched->max_runs : '')) : '',
+            'detail_text' => (string) ($run->summary ?? ''),
+            'error_text' => (string) ($run->error_message ?? ''),
             'status_norm' => $statusNorm,
             'status_label' => $statusLabel,
             'timestamp_ts' => $ts->getTimestamp(),

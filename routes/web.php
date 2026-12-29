@@ -72,6 +72,9 @@ Route::middleware(['auth', 'active.user'])->group(function () {
     Route::get('/posts/export', [PostController::class, 'exportCsv'])->name('posts.export');
     Route::get('/api/posts', [PostController::class, 'apiIndex'])->name('api.posts');
     Route::post('/api/posts', [PostController::class, 'store'])->name('api.posts.store');
+    Route::get('/api/posts/recurring', [PostController::class, 'recurringIndex'])->name('api.posts.recurring.index');
+    Route::post('/api/posts/recurring/{schedule}/toggle', [PostController::class, 'recurringToggle'])->name('api.posts.recurring.toggle');
+    Route::delete('/api/posts/recurring/{schedule}', [PostController::class, 'recurringDestroy'])->name('api.posts.recurring.destroy');
     Route::post('/api/bulk-posts/ai-config', [BulkPostController::class, 'saveAiConfig'])->name('api.bulk.ai-config');
     Route::post('/api/bulk-posts/parse-excel', [BulkPostController::class, 'parseExcel'])->name('api.bulk.parse-excel');
     Route::post('/api/bulk-posts/upload-assets', [BulkPostController::class, 'uploadAssets'])->name('api.bulk.upload-assets');

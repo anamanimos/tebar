@@ -3,16 +3,15 @@
 namespace App\Http\Controllers;
 
 use App\Models\Idea;
-use App\Models\InstagramConnection;
 use App\Models\LocalDraft;
 use App\Models\MediaAsset;
-use App\Services\AiograpiService;
+use App\Models\RecurringPostSchedule;
+use App\Services\RecurringPostService;
 use App\Services\TebarAccountService;
 use App\Services\TebarApiClient;
 use App\Services\TebarPostService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Response;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
@@ -25,7 +24,7 @@ class PostController extends Controller
     public function __construct(
         private readonly TebarPostService $postService,
         private readonly TebarAccountService $accountService,
-        private readonly AiograpiService $aiograpiService,
+        private readonly RecurringPostService $recurringPostService,
         private readonly TebarApiClient $tebarClient,
     ) {}
 
@@ -68,6 +67,13 @@ class PostController extends Controller
 
         $singleDraftsCount = LocalDraft::tableReady()
             ? LocalDraft::query()->where('kind', 'single')->forWorkspace((string) ($accountsPayload['profile_id'] ?? ''))->count()
+            : 0;
+
+        $recurringSchedulesCount = RecurringPostSchedule::tableReady()
+            ? RecurringPostSchedule::query()
+                ->accessibleBy($request->user(), (string) ($accountsPayload['profile_id'] ?? ''))
+                ->whereIn('status', [RecurringPostSchedule::STATUS_ACTIVE, RecurringPostSchedule::STATUS_PAUSED])
+                ->count()
             : 0;
 
         $initialDraft = null;
@@ -147,6 +153,7 @@ class PostController extends Controller
             'payload' => $accountsPayload,
             'activeNav' => 'posts',
             'singleDraftsCount' => $singleDraftsCount,
+            'recurringSchedulesCount' => $recurringSchedulesCount,
             'initialDraft' => $initialDraft,
         ]);
     }
@@ -182,321 +189,196 @@ class PostController extends Controller
             'media_urls' => ['nullable', 'array', 'max:20'],
             'media_urls.*' => ['url'],
             'scheduled_at' => ['nullable', 'string', 'max:40'],
+            'publish_mode' => ['nullable', 'string', 'in:now,schedule,recurring'],
+            'recurring' => ['nullable', 'array'],
+            'recurring.start_at' => ['nullable', 'string', 'max:40'],
+            'recurring.interval_value' => ['nullable', 'integer', 'min:1', 'max:365'],
+            'recurring.interval_unit' => ['nullable', 'string', 'in:hours,days,weeks'],
+            'recurring.limit_type' => ['nullable', 'string', 'in:end_at,max_runs,both'],
+            'recurring.end_at' => ['nullable', 'string', 'max:40'],
+            'recurring.max_runs' => ['nullable', 'integer', 'min:1', 'max:365'],
         ]);
 
         [$sessionKey, $sessionProfile] = $this->sessionCredentials($request);
+        $publishMode = (string) ($validated['publish_mode'] ?? 'now');
+
+        if ($publishMode === 'recurring') {
+            $recRes = $this->recurringPostService->createSchedule(
+                $validated,
+                $request->user(),
+                $sessionKey,
+                (string) ($sessionProfile ?? '')
+            );
+
+            if (! $recRes['ok']) {
+                return response()->json([
+                    'ok' => false,
+                    'error' => ['message' => $recRes['error'] ?? 'Gagal membuat jadwal berulang.'],
+                ], 422);
+            }
+
+            /** @var RecurringPostSchedule $schedule */
+            $schedule = $recRes['schedule'];
+            $runRes = $recRes['run_result'] ?? null;
+            $limitNote = $schedule->max_runs ? "maks. {$schedule->max_runs}x" : '';
+            if ($schedule->end_at) {
+                $endWib = $schedule->end_at->setTimezone('Asia/Jakarta')->format('d M Y H:i').' WIB';
+                $limitNote = $limitNote !== '' ? "{$limitNote} / s.d. {$endWib}" : "s.d. {$endWib}";
+            }
+
+            return response()->json([
+                'ok' => true,
+                'is_recurring' => true,
+                'schedule' => $this->recurringPostService->serializeSchedule($schedule),
+                'run_result' => $runRes,
+                'partial_errors' => is_array($runRes['partial_errors'] ?? null) ? $runRes['partial_errors'] : [],
+                'message' => 'Jadwal berulang aktif ('.$schedule->intervalHumanLabel().($limitNote !== '' ? ', '.$limitNote : '').').',
+                'redirect' => route('posts.index', ['refresh' => 1]),
+            ], 201);
+        }
+
         $accsPayload = $this->accountService->listAccounts($sessionKey, $sessionProfile, false);
         $accountMap = [];
         foreach ($accsPayload['accounts'] as $a) {
             $accountMap[(string) ($a['id'] ?? '')] = $a;
         }
 
-        // Normalize target list and split into Tebar API vs Aiograpi routes
-        $normalizedTargets = [];
-        if (! empty($validated['targets']) && is_array($validated['targets'])) {
-            $normalizedTargets = $validated['targets'];
-        } else {
-            foreach ((array) ($validated['account_ids'] ?? []) as $aid) {
-                $normalizedTargets[] = ['account_id' => (string) $aid];
-            }
-        }
+        $normalizedTargets = ! empty($validated['targets']) && is_array($validated['targets'])
+            ? $validated['targets']
+            : array_map(fn ($aid) => ['account_id' => (string) $aid], (array) ($validated['account_ids'] ?? []));
 
-        $tebarTargets = [];
-        $aiograpiTargets = [];
-        foreach ($normalizedTargets as $t) {
-            $aid = trim((string) ($t['account_id'] ?? ''));
-            if ($aid === '') {
-                continue;
-            }
-            $opts = is_array($t['options'] ?? null) ? $t['options'] : [];
-            $via = strtolower(trim((string) ($t['publish_via'] ?? ($opts['publish_via'] ?? ''))));
-            $accInfo = $accountMap[$aid] ?? null;
+        if (! empty($validated['scheduled_at'])) {
+            foreach ($normalizedTargets as $t) {
+                $aid = trim((string) ($t['account_id'] ?? ''));
+                $accInfo = $accountMap[$aid] ?? null;
+                $provider = (string) ($accInfo['provider'] ?? '');
+                $via = strtolower(trim((string) ($t['publish_via'] ?? ($t['options']['publish_via'] ?? ''))));
+                $isDirectOnly = str_starts_with($aid, 'ig_priv:')
+                    || str_starts_with($aid, 'wa:')
+                    || str_starts_with($aid, 'wa_nl:')
+                    || in_array($provider, ['aiograpi_instagram', 'gowa_whatsapp', 'gowa_whatsapp_newsletter'], true)
+                    || $via === 'aiograpi';
 
-            $isAiograpiOnly = str_starts_with($aid, 'ig_priv:')
-                || (($accInfo['provider'] ?? '') === 'aiograpi_instagram');
-
-            if ($isAiograpiOnly || $via === 'aiograpi') {
-                $aiograpiTargets[] = $t;
-            } else {
-                // Remove composer-internal keys before forwarding to Tebar API
-                unset($opts['publish_via'], $opts['video_as'], $opts['reel_cover_mode'], $opts['cover_name'], $opts['cover_preview_url'], $opts['cover_media_asset_id']);
-                $cleanTarget = ['account_id' => $aid];
-                if (array_key_exists('content', $t)) {
-                    $cleanTarget['content'] = $t['content'];
-                }
-                if ($opts !== []) {
-                    if (array_key_exists('thumb_offset_ms', $opts) && $opts['thumb_offset_ms'] !== '' && $opts['thumb_offset_ms'] !== null) {
-                        $opts['thumb_offset_ms'] = max(0, (int) $opts['thumb_offset_ms']);
-                    }
-                    $cleanTarget['options'] = $opts;
-                }
-                $tebarTargets[] = $cleanTarget;
-            }
-        }
-
-        if ($aiograpiTargets !== [] && ! empty($validated['scheduled_at'])) {
-            return response()->json([
-                'ok' => false,
-                'error' => ['message' => 'Jalur Aiograpi hanya mendukung posting Sekarang (langsung ke Instagram). Hapus jadwal atau gunakan jalur Tebar API.'],
-            ], 422);
-        }
-
-        // Collect local MediaAsset records referenced by media_asset_ids, 'local:<id>' placeholders, or tebar_media_id
-        $localAssets = $this->resolveReferencedMediaAssets(
-            (array) ($validated['media_asset_ids'] ?? []),
-            (array) ($validated['media_ids'] ?? [])
-        );
-
-        if ($aiograpiTargets !== []) {
-            if ($localAssets->isEmpty() || ! empty($validated['media_urls'])) {
-                return response()->json([
-                    'ok' => false,
-                    'error' => ['message' => 'Instagram melalui Aiograpi membutuhkan 1–10 file foto/video yang diunggah langsung atau dipilih dari Galeri (bukan URL eksternal).'],
-                ], 422);
-            }
-            if ($localAssets->count() > 10) {
-                return response()->json([
-                    'ok' => false,
-                    'error' => ['message' => 'Instagram Carousel via Aiograpi maksimal 10 media per post.'],
-                ], 422);
-            }
-            $hasStoryTarget = collect($aiograpiTargets)->contains(fn ($t) => strtolower((string) ($t['options']['format'] ?? 'feed')) === 'story');
-            if ($hasStoryTarget && $localAssets->count() !== 1) {
-                return response()->json([
-                    'ok' => false,
-                    'error' => ['message' => 'Instagram Story via Aiograpi wajib tepat 1 foto atau video.'],
-                ], 422);
-            }
-            foreach ($localAssets as $aioAsset) {
-                if (! is_string($aioAsset->disk_path) || $aioAsset->disk_path === '' || ! Storage::disk('local')->exists($aioAsset->disk_path)) {
+                if ($isDirectOnly) {
                     return response()->json([
                         'ok' => false,
-                        'error' => ['message' => 'Salah satu file media lokal tidak ditemukan di penyimpanan server untuk dikirim ke Aiograpi.'],
+                        'error' => ['message' => 'Jalur langsung (Aiograpi IG / Status WA) mendukung mode Sekarang atau Berulang (otomatis terjadwal oleh server TEBAR).'],
                     ], 422);
                 }
             }
         }
 
-        $messages = [];
-        $partialErrors = [];
-        $tebarDispatched = false;
-        $tebarPostId = '';
+        $res = $this->recurringPostService->dispatchPayload(
+            $validated,
+            $accountMap,
+            $sessionKey,
+            $sessionProfile,
+            $request->user()
+        );
 
-        // 1. Dispatch Tebar API targets (uploading any local-only assets to Tebar lazily if needed)
-        if ($tebarTargets !== []) {
-            $tebarMediaIds = [];
-            foreach ((array) ($validated['media_ids'] ?? []) as $mid) {
-                $midStr = trim((string) $mid);
-                if ($midStr !== '' && ! str_starts_with($midStr, 'local:')) {
-                    $tebarMediaIds[] = $midStr;
-                }
-            }
-            foreach ($localAssets as $asset) {
-                if (is_string($asset->tebar_media_id) && $asset->tebar_media_id !== '') {
-                    if (! in_array($asset->tebar_media_id, $tebarMediaIds, true)) {
-                        $tebarMediaIds[] = $asset->tebar_media_id;
-                    }
-                    continue;
-                }
-                if (is_string($asset->disk_path) && $asset->disk_path !== '' && Storage::disk('local')->exists($asset->disk_path)) {
-                    $filename = (string) ($asset->renamed_name ?: ($asset->original_name ?: $asset->stored_file));
-                    $absPath = Storage::disk('local')->path($asset->disk_path);
-                    $stream = is_file($absPath) ? @fopen($absPath, 'rb') : false;
-                    try {
-                        $payload = is_resource($stream) ? $stream : (string) Storage::disk('local')->get($asset->disk_path);
-                        $upRes = $this->postService->uploadMedia($filename, $payload, $sessionKey, $sessionProfile);
-                    } finally {
-                        if (is_resource($stream)) {
-                            @fclose($stream);
-                        }
-                    }
-                    if (! ($upRes['ok'] ?? false)) {
-                        return response()->json([
-                            'ok' => false,
-                            'error' => $upRes['error'] ?? ['message' => 'Gagal mengunggah media lokal ke Tebar API.'],
-                        ], ($upRes['status'] ?? 422) >= 400 ? (int) $upRes['status'] : 422);
-                    }
-                    $uploadedId = (string) (($upRes['body']['data']['id'] ?? $upRes['body']['id'] ?? ''));
-                    if ($uploadedId !== '') {
-                        $asset->update(['tebar_media_id' => $uploadedId]);
-                        $tebarMediaIds[] = $uploadedId;
-                    }
-                }
-            }
-
-            foreach ($tebarTargets as $idx => $t) {
-                $coverRef = trim((string) ($t['options']['cover_media_id'] ?? ''));
-                if (str_starts_with($coverRef, 'local:')) {
-                    $coverAssetId = (int) substr($coverRef, 6);
-                    /** @var MediaAsset|null $coverAsset */
-                    $coverAsset = $coverAssetId > 0 ? MediaAsset::query()->find($coverAssetId) : null;
-                    if (! $coverAsset || ! is_string($coverAsset->disk_path) || $coverAsset->disk_path === '' || ! Storage::disk('local')->exists($coverAsset->disk_path)) {
-                        return response()->json([
-                            'ok' => false,
-                            'error' => ['message' => 'File gambar Cover Reels lokal tidak ditemukan untuk diunggah ke Tebar API.'],
-                        ], 422);
-                    }
-                    if (is_string($coverAsset->tebar_media_id) && $coverAsset->tebar_media_id !== '') {
-                        $tebarTargets[$idx]['options']['cover_media_id'] = $coverAsset->tebar_media_id;
-                    } else {
-                        $coverFilename = (string) ($coverAsset->renamed_name ?: ($coverAsset->original_name ?: $coverAsset->stored_file));
-                        $coverAbs = Storage::disk('local')->path($coverAsset->disk_path);
-                        $coverStream = is_file($coverAbs) ? @fopen($coverAbs, 'rb') : false;
-                        try {
-                            $coverPayload = is_resource($coverStream) ? $coverStream : (string) Storage::disk('local')->get($coverAsset->disk_path);
-                            $coverUp = $this->postService->uploadMedia($coverFilename, $coverPayload, $sessionKey, $sessionProfile);
-                        } finally {
-                            if (is_resource($coverStream)) {
-                                @fclose($coverStream);
-                            }
-                        }
-                        if (! ($coverUp['ok'] ?? false)) {
-                            return response()->json([
-                                'ok' => false,
-                                'error' => $coverUp['error'] ?? ['message' => 'Gagal mengunggah gambar Cover Reels ke Tebar API.'],
-                            ], ($coverUp['status'] ?? 422) >= 400 ? (int) $coverUp['status'] : 422);
-                        }
-                        $uploadedCoverId = (string) ($coverUp['body']['data']['id'] ?? $coverUp['body']['id'] ?? '');
-                        if ($uploadedCoverId === '') {
-                            return response()->json([
-                                'ok' => false,
-                                'error' => ['message' => 'Server Tebar API tidak mengembalikan ID media untuk Cover Reels.'],
-                            ], 422);
-                        }
-                        $coverAsset->update(['tebar_media_id' => $uploadedCoverId]);
-                        $tebarTargets[$idx]['options']['cover_media_id'] = $uploadedCoverId;
-                    }
-                }
-            }
-
-            $tebarPayload = $validated;
-            $tebarPayload['targets'] = $tebarTargets;
-            unset($tebarPayload['account_ids'], $tebarPayload['media_asset_ids']);
-            $tebarPayload['media_ids'] = $tebarMediaIds;
-
-            $result = $this->postService->createPost($tebarPayload, $sessionKey, $sessionProfile);
-            if (! $result['ok']) {
-                if ($aiograpiTargets === []) {
-                    return response()->json([
-                        'ok' => false,
-                        'error' => $result['error'],
-                    ], $result['status'] >= 400 ? $result['status'] : 422);
-                }
-                $partialErrors[] = 'Tebar API: '.($result['error']['message'] ?? 'Gagal memposting ke Tebar API.');
-            } else {
-                $tebarDispatched = true;
-                $postData = $result['body']['data'] ?? $result['body'];
-                $tebarPostId = is_array($postData) ? (string) ($postData['id'] ?? '') : '';
-                $messages[] = 'Berhasil dikirim ke Tebar API.';
-
-                if ($tebarMediaIds !== [] && Schema::hasTable('media_assets')) {
-                    $targetEntries = [];
-                    foreach ($tebarTargets as $t) {
-                        $aid = (string) $t['account_id'];
-                        $accInfo = $accountMap[$aid] ?? null;
-                        $targetEntries[] = [
-                            'context' => 'composer_post',
-                            'platform' => $accInfo['platform'] ?? 'unknown',
-                            'platform_label' => $accInfo['platform_label'] ?? 'Platform',
-                            'account_id' => $aid,
-                            'account_name' => $accInfo['display_name'] ?? $aid,
-                            'scheduled_at' => $validated['scheduled_at'] ?? null,
-                            'tebar_post_id' => $tebarPostId !== '' ? $tebarPostId : null,
-                            'caption_excerpt' => Str::limit((string) ($validated['content'] ?? ''), 90),
-                        ];
-                    }
-                    if ($targetEntries !== []) {
-                        MediaAsset::query()
-                            ->whereIn('tebar_media_id', $tebarMediaIds)
-                            ->get()
-                            ->each(fn (MediaAsset $asset) => $asset->appendUsages($targetEntries));
-                    }
-                }
-            }
-        }
-
-        // 2. Dispatch Aiograpi targets directly via AiograpiService (1 media or 2-10 Carousel / Album)
-        $aiograpiResults = [];
-        if ($aiograpiTargets !== []) {
-            $mediaItems = $localAssets->map(fn (MediaAsset $asset) => [
-                'path' => Storage::disk('local')->path($asset->disk_path),
-                'filename' => (string) ($asset->renamed_name ?: ($asset->original_name ?: $asset->stored_file)),
-                'mime_type' => (string) ($asset->mime_type ?? ''),
-            ])->values()->all();
-
-            foreach ($aiograpiTargets as $t) {
-                $aid = trim((string) $t['account_id']);
-                $accInfo = $accountMap[$aid] ?? null;
-                $conn = $this->resolveAiograpiConnectionForTarget($aid, $accInfo, $sessionProfile);
-                if (! $conn) {
-                    $partialErrors[] = "Akun {$aid} tidak memiliki koneksi Aiograpi yang aktif/dapat diakses.";
-                    continue;
-                }
-
-                $targetContent = trim((string) (($t['content'] ?? null) !== null && trim((string) $t['content']) !== ''
-                    ? $t['content']
-                    : ($validated['content'] ?? '')));
-                $opts = is_array($t['options'] ?? null) ? $t['options'] : [];
-
-                $pub = $this->aiograpiService->publishMediaAssets(
-                    $conn,
-                    $mediaItems,
-                    $targetContent,
-                    $opts
-                );
-
-                $aiograpiResults[] = [
-                    'account_id' => $aid,
-                    'username' => '@'.($conn->username ?: $conn->session_name),
-                    'ok' => $pub['ok'],
-                    'endpoint' => $pub['endpoint'],
-                    'media_id' => $pub['media_id'],
-                    'permalink' => $pub['permalink'],
-                    'message' => $pub['message'],
-                    'comment_error' => $pub['comment_error'],
-                ];
-
-                if ($pub['ok']) {
-                    $messages[] = $pub['message'];
-                    if (! empty($pub['comment_error'])) {
-                        $partialErrors[] = '@'.($conn->username ?: $conn->session_name).' (komentar pertama): '.$pub['comment_error'];
-                    }
-                    $usageEntry = [[
-                        'context' => count($mediaItems) >= 2 ? 'composer_aiograpi_carousel' : 'composer_aiograpi_post',
-                        'platform' => 'instagram',
-                        'platform_label' => 'Instagram (Aiograpi)',
-                        'account_id' => $aid,
-                        'account_name' => $conn->display_name ?: '@'.($conn->username ?: $conn->session_name),
-                        'scheduled_at' => null,
-                        'tebar_post_id' => $pub['media_id'],
-                        'permalink' => $pub['permalink'],
-                        'caption_excerpt' => Str::limit($targetContent, 90),
-                    ]];
-                    $localAssets->each(fn (MediaAsset $asset) => $asset->appendUsages($usageEntry));
-                } else {
-                    $partialErrors[] = '@'.($conn->username ?: $conn->session_name).': '.$pub['message'];
-                }
-            }
-        }
-
-        $aiograpiOkCount = count(array_filter($aiograpiResults, fn (array $r) => ! empty($r['ok'])));
-        if (! $tebarDispatched && $aiograpiOkCount === 0) {
+        if (! $res['ok']) {
             return response()->json([
                 'ok' => false,
-                'error' => ['message' => implode(' | ', $partialErrors) ?: 'Gagal memposting konten.'],
-                'aiograpi_results' => $aiograpiResults,
-            ], 422);
+                'error' => ['message' => $res['error_message']],
+                'aiograpi_results' => $res['aiograpi_results'],
+                'gowa_results' => $res['gowa_results'],
+            ], $res['http_status']);
         }
 
         return response()->json([
             'ok' => true,
-            'tebar_dispatched' => $tebarDispatched,
-            'aiograpi_results' => $aiograpiResults,
-            'partial_errors' => $partialErrors,
-            'message' => implode(' ', $messages),
+            'tebar_dispatched' => $res['tebar_dispatched'],
+            'aiograpi_results' => $res['aiograpi_results'],
+            'gowa_results' => $res['gowa_results'],
+            'partial_errors' => $res['partial_errors'],
+            'message' => implode(' ', $res['messages']),
             'redirect' => route('posts.index', ['refresh' => 1]),
-            'payload' => $tebarDispatched ? $this->fetchPosts($request, true) : null,
+            'payload' => $res['tebar_dispatched'] ? $this->fetchPosts($request, true) : null,
         ], 201);
+    }
+
+    /**
+     * List workspace recurring post schedules for management modal on /posts/create.
+     */
+    public function recurringIndex(Request $request): JsonResponse
+    {
+        if (! RecurringPostSchedule::tableReady()) {
+            return response()->json(['ok' => true, 'schedules' => []]);
+        }
+
+        [$sessionKey, $sessionProfile] = $this->sessionCredentials($request);
+        $schedules = RecurringPostSchedule::query()
+            ->accessibleBy($request->user(), (string) ($sessionProfile ?? ''))
+            ->orderByDesc('id')
+            ->limit(60)
+            ->get()
+            ->map(fn (RecurringPostSchedule $s) => $this->recurringPostService->serializeSchedule($s))
+            ->values()
+            ->all();
+
+        return response()->json([
+            'ok' => true,
+            'schedules' => $schedules,
+        ]);
+    }
+
+    /**
+     * Pause or resume an active/paused recurring post schedule.
+     */
+    public function recurringToggle(Request $request, RecurringPostSchedule $schedule): JsonResponse
+    {
+        [$sessionKey, $sessionProfile] = $this->sessionCredentials($request);
+        $allowed = RecurringPostSchedule::query()
+            ->accessibleBy($request->user(), (string) ($sessionProfile ?? ''))
+            ->whereKey($schedule->id)
+            ->exists();
+
+        if (! $allowed) {
+            return response()->json(['ok' => false, 'message' => 'Tidak memiliki akses ke jadwal ini.'], 403);
+        }
+
+        if ($schedule->status === RecurringPostSchedule::STATUS_COMPLETED) {
+            return response()->json(['ok' => false, 'message' => 'Jadwal yang sudah selesai tidak dapat diaktifkan lagi.'], 422);
+        }
+
+        $nextStatus = $schedule->status === RecurringPostSchedule::STATUS_ACTIVE
+            ? RecurringPostSchedule::STATUS_PAUSED
+            : RecurringPostSchedule::STATUS_ACTIVE;
+
+        $update = ['status' => $nextStatus];
+        if ($nextStatus === RecurringPostSchedule::STATUS_ACTIVE && (! $schedule->next_run_at || $schedule->next_run_at->lessThanOrEqualTo(now()))) {
+            $update['next_run_at'] = now()->addMinutes(max(15, (int) $schedule->interval_minutes));
+        }
+        $schedule->update($update);
+
+        return response()->json([
+            'ok' => true,
+            'schedule' => $this->recurringPostService->serializeSchedule($schedule->fresh()),
+            'message' => $nextStatus === RecurringPostSchedule::STATUS_ACTIVE ? 'Jadwal berulang dilanjutkan.' : 'Jadwal berulang dijeda.',
+        ]);
+    }
+
+    /**
+     * Delete a recurring post schedule.
+     */
+    public function recurringDestroy(Request $request, RecurringPostSchedule $schedule): JsonResponse
+    {
+        [$sessionKey, $sessionProfile] = $this->sessionCredentials($request);
+        $allowed = RecurringPostSchedule::query()
+            ->accessibleBy($request->user(), (string) ($sessionProfile ?? ''))
+            ->whereKey($schedule->id)
+            ->exists();
+
+        if (! $allowed) {
+            return response()->json(['ok' => false, 'message' => 'Tidak memiliki akses ke jadwal ini.'], 403);
+        }
+
+        $schedule->delete();
+
+        return response()->json([
+            'ok' => true,
+            'message' => 'Jadwal berulang berhasil dihapus.',
+        ]);
     }
 
     /**
@@ -812,90 +694,6 @@ class PostController extends Controller
             $fetchAll,
             $filters
         );
-    }
-
-    /**
-     * @param  array<int, int|string>  $mediaAssetIds
-     * @param  array<int, string>  $mediaIds
-     * @return \Illuminate\Support\Collection<int, MediaAsset>
-     */
-    private function resolveReferencedMediaAssets(array $mediaAssetIds, array $mediaIds)
-    {
-        if (! Schema::hasTable('media_assets')) {
-            return collect();
-        }
-
-        $ids = array_values(array_unique(array_filter(array_map('intval', $mediaAssetIds), fn ($id) => $id > 0)));
-        $tebarIds = [];
-
-        foreach ($mediaIds as $mid) {
-            $str = trim((string) $mid);
-            if ($str === '') {
-                continue;
-            }
-            if (preg_match('/^local:(\d+)$/', $str, $m)) {
-                $ids[] = (int) $m[1];
-            } else {
-                $tebarIds[] = $str;
-            }
-        }
-
-        $ids = array_values(array_unique($ids));
-        if ($ids === [] && $tebarIds === []) {
-            return collect();
-        }
-
-        $assets = MediaAsset::query()
-            ->when($ids !== [] && $tebarIds !== [], fn ($q) => $q->whereIn('id', $ids)->orWhereIn('tebar_media_id', $tebarIds))
-            ->when($ids !== [] && $tebarIds === [], fn ($q) => $q->whereIn('id', $ids))
-            ->when($ids === [] && $tebarIds !== [], fn ($q) => $q->whereIn('tebar_media_id', $tebarIds))
-            ->get();
-
-        // Preserve submission slide order so Carousel / Album order matches the composer
-        $idOrder = array_flip($ids);
-        $tebarOrder = array_flip($tebarIds);
-
-        return $assets->sortBy(function (MediaAsset $a) use ($idOrder, $tebarOrder): int {
-            if (isset($idOrder[$a->id])) {
-                return (int) $idOrder[$a->id];
-            }
-            if ($a->tebar_media_id && isset($tebarOrder[$a->tebar_media_id])) {
-                return 100000 + (int) $tebarOrder[$a->tebar_media_id];
-            }
-
-            return 200000 + (int) $a->id;
-        })->values();
-    }
-
-    /**
-     * @param  array<string, mixed>|null  $accInfo
-     */
-    private function resolveAiograpiConnectionForTarget(string $accountId, ?array $accInfo, ?string $workspaceId): ?InstagramConnection
-    {
-        if (! InstagramConnection::tableReady()) {
-            return null;
-        }
-
-        $user = Auth::user();
-        $connId = null;
-
-        if (preg_match('/^ig_priv:(\d+)$/', $accountId, $m)) {
-            $connId = (int) $m[1];
-        } elseif (! empty($accInfo['aiograpi_connection_id'])) {
-            $connId = (int) $accInfo['aiograpi_connection_id'];
-        }
-
-        if ($connId !== null && $connId > 0) {
-            return InstagramConnection::query()
-                ->accessibleBy($user, $workspaceId)
-                ->whereKey($connId)
-                ->first();
-        }
-
-        return InstagramConnection::query()
-            ->accessibleBy($user, $workspaceId)
-            ->where('tebar_account_id', $accountId)
-            ->first();
     }
 
     /**

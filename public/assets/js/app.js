@@ -1878,6 +1878,16 @@
     const scheduleLabel = document.getElementById("composer-schedule-label");
     const scheduleWrap = document.getElementById("composer-schedule-wrap");
     const scheduleInput = document.getElementById("composer-schedule");
+    const recurringWrap = document.getElementById("composer-recurring-wrap");
+    const recStartInput = document.getElementById("composer-recurring-start");
+    const recIntervalVal = document.getElementById("composer-recurring-interval-value");
+    const recIntervalUnit = document.getElementById("composer-recurring-interval-unit");
+    const recLimitType = document.getElementById("composer-recurring-limit-type");
+    const recEndWrap = document.getElementById("composer-recurring-end-wrap");
+    const recEndInput = document.getElementById("composer-recurring-end");
+    const recMaxWrap = document.getElementById("composer-recurring-max-wrap");
+    const recMaxInput = document.getElementById("composer-recurring-max");
+    const recSummaryEl = document.getElementById("composer-recurring-summary");
     const submitBtn = document.getElementById("btn-submit-composer");
     const submitLabel = document.getElementById("composer-submit-label");
     const errorBox = document.getElementById("composer-error");
@@ -2052,6 +2062,10 @@
         }
       } else if (rule.requiresMedia && stats.total < 1) {
         issues.push(`${acc.platform_label} butuh minimal 1 media.`);
+      }
+
+      if (acc.platform === "whatsapp" && text.length === 0 && stats.total === 0) {
+        issues.push(`${acc.platform_label} butuh teks/caption atau minimal 1 foto/video.`);
       }
 
       if (rule.requiresVideo && (stats.videoCount !== 1 || stats.imageCount > 0)) {
@@ -3338,10 +3352,76 @@
       scheduleBtn.setAttribute("aria-expanded", open ? "true" : "false");
     });
 
+    function toWibLocalInput(dateObj) {
+      try {
+        const parts = new Intl.DateTimeFormat("sv-SE", {
+          timeZone: "Asia/Jakarta",
+          year: "numeric",
+          month: "2-digit",
+          day: "2-digit",
+          hour: "2-digit",
+          minute: "2-digit",
+          hour12: false
+        }).formatToParts(dateObj);
+        const map = {};
+        parts.forEach((p) => { map[p.type] = p.value; });
+        return `${map.year}-${map.month}-${map.day}T${map.hour}:${map.minute}`;
+      } catch {
+        return "";
+      }
+    }
+
+    function ensureRecurringDefaults() {
+      if (recStartInput && !recStartInput.value) {
+        recStartInput.value = toWibLocalInput(new Date());
+      }
+      if (recEndInput && !recEndInput.value) {
+        recEndInput.value = toWibLocalInput(new Date(Date.now() + 7 * 86400000));
+      }
+    }
+
+    function getRecurringPayload() {
+      const val = Math.max(1, Number(recIntervalVal?.value || 24));
+      const unit = recIntervalUnit?.value || "hours";
+      const limitType = recLimitType?.value || "max_runs";
+      return {
+        start_at: recStartInput?.value || "",
+        interval_value: val,
+        interval_unit: unit,
+        limit_type: limitType,
+        end_at: (limitType === "end_at" || limitType === "both") ? (recEndInput?.value || "") : "",
+        max_runs: (limitType === "max_runs" || limitType === "both") ? Math.max(1, Number(recMaxInput?.value || 7)) : null
+      };
+    }
+
+    function syncRecurringLimitVisibility() {
+      const lt = recLimitType?.value || "max_runs";
+      if (recEndWrap) recEndWrap.hidden = lt !== "end_at" && lt !== "both";
+      if (recMaxWrap) recMaxWrap.hidden = lt !== "max_runs" && lt !== "both";
+    }
+
     function syncScheduleLabels() {
+      if (scheduleWrap) scheduleWrap.hidden = publishMode !== "schedule";
+      if (recurringWrap) recurringWrap.hidden = publishMode !== "recurring";
+      syncRecurringLimitVisibility();
+
       if (publishMode === "now") {
         if (scheduleLabel) scheduleLabel.textContent = "Sekarang";
         if (submitLabel) submitLabel.textContent = "Posting";
+      } else if (publishMode === "recurring") {
+        ensureRecurringDefaults();
+        const rp = getRecurringPayload();
+        const unitText = rp.interval_unit === "days" ? "Hari" : (rp.interval_unit === "weeks" ? "Minggu" : "Jam");
+        const intLabel = `Tiap ${rp.interval_value} ${unitText}`;
+        if (scheduleLabel) scheduleLabel.textContent = `Berulang · ${intLabel}`;
+        if (submitLabel) submitLabel.textContent = "Aktifkan Berulang";
+        if (recSummaryEl) {
+          const startTxt = rp.start_at ? rp.start_at.replace("T", " ") + " WIB" : "-";
+          const limParts = [];
+          if (rp.limit_type === "max_runs" || rp.limit_type === "both") limParts.push(`maks. ${rp.max_runs}x`);
+          if ((rp.limit_type === "end_at" || rp.limit_type === "both") && rp.end_at) limParts.push(`s.d. ${rp.end_at.replace("T", " ")} WIB`);
+          recSummaryEl.textContent = `${intLabel}, mulai ${startTxt}${limParts.length ? `, batas ${limParts.join(" / ")}` : ""}.`;
+        }
       } else {
         const val = scheduleInput?.value || "";
         if (scheduleLabel) {
@@ -3357,7 +3437,6 @@
         form.querySelectorAll("[data-composer-mode]").forEach((b) => {
           b.classList.toggle("active", b.getAttribute("data-composer-mode") === publishMode);
         });
-        if (scheduleWrap) scheduleWrap.hidden = publishMode !== "schedule";
         syncScheduleLabels();
         renderTabsBar();
         renderValidationAndNotices();
@@ -3365,6 +3444,17 @@
     });
 
     scheduleInput?.addEventListener("input", syncScheduleLabels);
+    [recStartInput, recIntervalVal, recIntervalUnit, recLimitType, recEndInput, recMaxInput].forEach((el) => {
+      el?.addEventListener("input", syncScheduleLabels);
+      el?.addEventListener("change", syncScheduleLabels);
+    });
+    form.querySelectorAll(".js-rec-preset").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        if (recIntervalVal) recIntervalVal.value = btn.dataset.val || "24";
+        if (recIntervalUnit) recIntervalUnit.value = btn.dataset.unit || "hours";
+        syncScheduleLabels();
+      });
+    });
 
     document.addEventListener("click", (e) => {
       if (accountPopover && !accountPopover.hidden && !accountPopover.contains(e.target) && !addAccountBtn?.contains(e.target)) {
@@ -3576,6 +3666,27 @@
         return;
       }
 
+      let recurringPayload = null;
+      if (publishMode === "recurring") {
+        ensureRecurringDefaults();
+        recurringPayload = getRecurringPayload();
+        if (!recurringPayload.start_at) {
+          showError("Pilih waktu Mulai untuk jadwal berulang.");
+          if (schedulePopover) schedulePopover.hidden = false;
+          return;
+        }
+        if ((recurringPayload.limit_type === "end_at" || recurringPayload.limit_type === "both") && !recurringPayload.end_at) {
+          showError("Pilih Batas Akhir tanggal untuk jadwal berulang.");
+          if (schedulePopover) schedulePopover.hidden = false;
+          return;
+        }
+        if ((recurringPayload.limit_type === "max_runs" || recurringPayload.limit_type === "both") && (!recurringPayload.max_runs || recurringPayload.max_runs < 1)) {
+          showError("Isi maksimal jumlah pengulangan (minimal 1 kali).");
+          if (schedulePopover) schedulePopover.hidden = false;
+          return;
+        }
+      }
+
       const targets = selected.map((acc) => {
         const cfg = ensureTargetConfig(acc);
         const item = { account_id: acc.id };
@@ -3611,13 +3722,52 @@
             media_asset_ids: mediaAssetIds,
             media_urls: stats.urls,
             targets,
-            scheduled_at: scheduledAt
+            scheduled_at: scheduledAt,
+            publish_mode: publishMode,
+            recurring: recurringPayload
           })
         });
 
         const data = await res.json();
         if (!res.ok || !data.ok) {
           showError(data?.error?.message || data?.message || `HTTP ${res.status}`);
+          return;
+        }
+
+        if (data.is_recurring && data.schedule) {
+          const s = data.schedule;
+          const runRes = data.run_result || null;
+          const limitLine = [s.max_runs ? `Maks. ${s.max_runs}x` : "", s.end_wib ? `s.d. ${s.end_wib}` : ""].filter(Boolean).join(" / ") || "-";
+          const infoLines = [
+            `<div style="margin-bottom:4px;"><strong>Interval:</strong> ${escapeHtml(s.interval_label)}</div>`,
+            `<div style="margin-bottom:4px;"><strong>Mulai:</strong> ${escapeHtml(s.start_wib)}</div>`,
+            `<div style="margin-bottom:4px;"><strong>Batas:</strong> ${escapeHtml(limitLine)}</div>`,
+            `<div style="margin-bottom:4px;"><strong>Terbit Berikutnya:</strong> ${escapeHtml(s.next_run_wib || "Selesai")}</div>`,
+            runRes ? `<div style="margin-top:6px;font-size:12px;color:var(--success-text);">Eksekusi pertama langsung diproses (${escapeHtml(String(s.runs_count || 1))}/${escapeHtml(String(s.max_runs || "∞"))}).</div>` : ""
+          ];
+          await Swal.fire({
+            icon: "success",
+            title: "Jadwal Berulang Diaktifkan",
+            html: `<div style="text-align:left;font-size:13px;line-height:1.5;">${infoLines.join("")}</div>`,
+            showCancelButton: true,
+            confirmButtonText: "Lihat Log Eksekusi",
+            cancelButtonText: "Tetap di Sini",
+            buttonsStyling: false,
+            customClass: {
+              popup: "tebar-swal-popup",
+              title: "tebar-swal-title",
+              htmlContainer: "tebar-swal-html",
+              actions: "tebar-swal-actions",
+              confirmButton: "btn-primary",
+              cancelButton: "btn-secondary"
+            }
+          }).then((r) => {
+            if (r.isConfirmed && window.__TEBAR_LOGS_RECURRING_URL__) {
+              window.location.href = window.__TEBAR_LOGS_RECURRING_URL__;
+            } else {
+              window.location.reload();
+            }
+          });
           return;
         }
 
@@ -3711,12 +3861,19 @@
         if (urlDrawerEl && mediaUrlsEl.value.trim() !== "") urlDrawerEl.hidden = false;
       }
 
-      publishMode = p.publish_mode === "schedule" ? "schedule" : "now";
+      publishMode = ["schedule", "recurring"].includes(p.publish_mode) ? p.publish_mode : "now";
       form.querySelectorAll("[data-composer-mode]").forEach((b) => {
         b.classList.toggle("active", b.getAttribute("data-composer-mode") === publishMode);
       });
-      if (scheduleWrap) scheduleWrap.hidden = publishMode !== "schedule";
       if (scheduleInput) scheduleInput.value = String(p.scheduled_at || "");
+      if (p.recurring && typeof p.recurring === "object") {
+        if (recStartInput && p.recurring.start_at) recStartInput.value = String(p.recurring.start_at);
+        if (recIntervalVal && p.recurring.interval_value) recIntervalVal.value = String(p.recurring.interval_value);
+        if (recIntervalUnit && p.recurring.interval_unit) recIntervalUnit.value = String(p.recurring.interval_unit);
+        if (recLimitType && p.recurring.limit_type) recLimitType.value = String(p.recurring.limit_type);
+        if (recEndInput && p.recurring.end_at) recEndInput.value = String(p.recurring.end_at);
+        if (recMaxInput && p.recurring.max_runs) recMaxInput.value = String(p.recurring.max_runs);
+      }
       syncScheduleLabels();
 
       renderUploadedMedia();
@@ -3767,7 +3924,8 @@
               media_urls_text: mediaUrlsEl?.value || "",
               uploaded_media: uploadedMedia,
               publish_mode: publishMode,
-              scheduled_at: scheduleInput?.value || ""
+              scheduled_at: scheduleInput?.value || "",
+              recurring: publishMode === "recurring" ? getRecurringPayload() : null
             }
           })
         });
@@ -3791,6 +3949,112 @@
     if (window.__TEBAR_INITIAL_DRAFT__) {
       applySingleDraft(window.__TEBAR_INITIAL_DRAFT__);
     }
+
+    // Modal Daftar & Pengelolaan Jadwal Berulang
+    const recModal = document.getElementById("composer-recurring-modal");
+    const recListEl = document.getElementById("composer-recurring-list");
+    const recCountEl = document.getElementById("composer-recurring-count");
+    const recOpenBtn = document.getElementById("btn-composer-recurring");
+    const recApiBase = window.__TEBAR_RECURRING_API__ || "/api/posts/recurring";
+
+    async function loadRecurringModalList() {
+      if (!recListEl) return;
+      recListEl.innerHTML = '<div style="font-size:12.5px;color:var(--muted-text);">Memuat daftar jadwal berulang...</div>';
+      try {
+        const res = await fetch(recApiBase, { headers: { Accept: "application/json" } });
+        const data = await res.json();
+        const list = Array.isArray(data?.schedules) ? data.schedules : [];
+        const activeCount = list.filter((x) => x.status === "active" || x.status === "paused").length;
+        if (recCountEl) recCountEl.textContent = String(activeCount);
+
+        if (list.length === 0) {
+          recListEl.innerHTML = '<div class="empty-state" style="padding:24px;"><strong>Belum ada jadwal berulang</strong><span>Pilih mode <strong>Berulang</strong> pada tombol waktu terbit di bawah untuk membuat jadwal Status WA / Story IG berulang.</span></div>';
+          return;
+        }
+
+        recListEl.innerHTML = list.map((s) => {
+          const stClass = s.status === "active" ? "connected" : (s.status === "completed" ? "info" : "warning");
+          const stLabel = s.status === "active" ? "Aktif" : (s.status === "paused" ? "Dijeda" : (s.status === "completed" ? "Selesai" : s.status));
+          const limitInfo = [s.max_runs ? `Maks ${s.max_runs}x` : "", s.end_wib ? `s.d. ${s.end_wib}` : ""].filter(Boolean).join(" / ");
+          return `
+            <div style="border:1px solid var(--border);border-radius:10px;padding:12px;background:var(--surface-subtle);display:flex;flex-direction:column;gap:6px;">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+                <strong style="font-size:13px;color:var(--heading);">${escapeHtml(s.title)}</strong>
+                <span class="badge-status ${stClass}"><span class="dot"></span><span>${escapeHtml(stLabel)}</span></span>
+              </div>
+              <div style="font-size:12px;color:var(--body);">
+                ${escapeHtml(s.interval_label)} &middot; ${s.targets_count} akun &middot; Terkirim: <strong>${s.runs_count}${s.max_runs ? "/" + s.max_runs : ""}</strong>
+              </div>
+              <div style="font-size:11.5px;color:var(--muted-text);">
+                Mulai: ${escapeHtml(s.start_wib)}${limitInfo ? ` &middot; Batas: ${escapeHtml(limitInfo)}` : ""}${s.next_run_wib ? ` &middot; Berikutnya: ${escapeHtml(s.next_run_wib)}` : ""}
+              </div>
+              ${s.last_error ? `<div style="font-size:11.5px;color:#b91c1c;background:#fee2e2;padding:5px 8px;border-radius:6px;">${escapeHtml(s.last_error)}</div>` : ""}
+              <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:2px;">
+                ${s.status !== "completed" ? `<button type="button" class="btn-secondary js-rec-toggle" data-id="${s.id}" style="height:28px;padding:0 10px;font-size:11.5px;">${s.status === "active" ? "Jeda" : "Lanjutkan"}</button>` : ""}
+                <button type="button" class="btn-secondary js-rec-delete" data-id="${s.id}" style="height:28px;padding:0 10px;font-size:11.5px;color:#b91c1c;">Hapus</button>
+              </div>
+            </div>`;
+        }).join("");
+      } catch (err) {
+        recListEl.innerHTML = `<div style="font-size:12.5px;color:#b91c1c;">Gagal memuat jadwal berulang: ${escapeHtml(err.message)}</div>`;
+      }
+    }
+
+    recOpenBtn?.addEventListener("click", () => {
+      recModal?.classList.add("open");
+      loadRecurringModalList();
+    });
+    document.getElementById("btn-close-composer-recurring")?.addEventListener("click", () => recModal?.classList.remove("open"));
+    document.getElementById("btn-cancel-composer-recurring")?.addEventListener("click", () => recModal?.classList.remove("open"));
+    recModal?.addEventListener("click", (e) => {
+      if (e.target === recModal) recModal.classList.remove("open");
+    });
+
+    recListEl?.addEventListener("click", async (e) => {
+      const toggleBtn = e.target.closest(".js-rec-toggle");
+      if (toggleBtn) {
+        const id = toggleBtn.dataset.id;
+        toggleBtn.disabled = true;
+        try {
+          const r = await fetch(`${recApiBase}/${id}/toggle`, {
+            method: "POST",
+            headers: { Accept: "application/json", "X-CSRF-TOKEN": csrfToken() }
+          });
+          if (r.ok) await loadRecurringModalList();
+        } finally {
+          toggleBtn.disabled = false;
+        }
+        return;
+      }
+
+      const delBtn = e.target.closest(".js-rec-delete");
+      if (delBtn && window.Swal) {
+        const id = delBtn.dataset.id;
+        const confirmRes = await Swal.fire({
+          icon: "warning",
+          title: "Hapus Jadwal Berulang?",
+          text: "Jadwal ini akan berhenti dan dihapus permanen.",
+          showCancelButton: true,
+          confirmButtonText: "Ya, Hapus",
+          cancelButtonText: "Batal",
+          buttonsStyling: false,
+          customClass: {
+            popup: "tebar-swal-popup",
+            title: "tebar-swal-title",
+            htmlContainer: "tebar-swal-html",
+            actions: "tebar-swal-actions",
+            confirmButton: "btn-primary",
+            cancelButton: "btn-secondary"
+          }
+        });
+        if (!confirmRes.isConfirmed) return;
+        const r = await fetch(`${recApiBase}/${id}`, {
+          method: "DELETE",
+          headers: { Accept: "application/json", "X-CSRF-TOKEN": csrfToken() }
+        });
+        if (r.ok) await loadRecurringModalList();
+      }
+    });
   }
 
   /* ========================================================================
