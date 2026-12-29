@@ -2196,20 +2196,39 @@
       updateCharRing();
     }
 
+    function formatMmSsTenth(totalSeconds) {
+      const sec = Math.max(0, Number(totalSeconds) || 0);
+      const mins = Math.floor(sec / 60);
+      const rem = sec - mins * 60;
+      const whole = Math.floor(rem);
+      const tenth = Math.min(9, Math.floor((rem - whole) * 10 + 1e-6));
+      return `${mins}:${String(whole).padStart(2, "0")}.${tenth}`;
+    }
+
+    function getCoverPillLabel(o) {
+      const hasCustom = o.reel_cover_mode === "custom" && Boolean((o.cover_media_id || "").trim() || o.cover_media_asset_id);
+      if (hasCustom) return "Cover: Gambar";
+      const hasOffset = o.reel_cover_mode === "offset" && o.thumb_offset_ms !== "" && o.thumb_offset_ms !== undefined && o.thumb_offset_ms !== null && Number.isFinite(Number(o.thumb_offset_ms));
+      if (hasOffset) return `Cover: ${formatMmSsTenth(Math.max(0, Number(o.thumb_offset_ms)) / 1000)}`;
+      return "Cover";
+    }
+
     function getPlatformPills(acc, cfg) {
       const p = acc.platform;
       const o = cfg.options;
 
       if (p === "instagram") {
         const viaAiograpi = isAiograpiRoute(acc, cfg);
-        const mediaTotal = getMediaStats().total;
+        const mediaStats = getMediaStats();
+        const mediaTotal = mediaStats.total;
+        const isSingleVideo = mediaStats.videoCount === 1 && mediaStats.imageCount === 0;
         const collabCount = (o.collaborators_text || "").split(",").map((s) => s.trim()).filter(Boolean).length;
-        const hasCustomCover = o.reel_cover_mode === "custom" && Boolean((o.cover_media_id || "").trim());
+        const hasCustomCover = o.reel_cover_mode === "custom" && Boolean((o.cover_media_id || "").trim() || o.cover_media_asset_id);
         const hasOffsetCover = o.reel_cover_mode === "offset" && o.thumb_offset_ms !== "" && o.thumb_offset_ms !== undefined && o.thumb_offset_ms !== null;
-        const hasReelCover = o.format !== "story" && (hasCustomCover || hasOffsetCover);
+        const hasReelCover = o.format !== "story" && isSingleVideo && (hasCustomCover || hasOffsetCover);
         const formatLabel = viaAiograpi
-          ? (o.format === "story" ? "Story" : (mediaTotal >= 2 ? `Carousel (${mediaTotal})` : (o.video_as === "video" ? "Video Feed" : "Feed / Reels")))
-          : (o.format === "story" ? "Story" : (mediaTotal >= 2 ? `Carousel (${mediaTotal})` : (hasReelCover ? "Reels (Cover)" : "Post / Reels")));
+          ? (o.format === "story" ? "Story" : (mediaTotal >= 2 ? `Carousel (${mediaTotal})` : (o.video_as === "video" ? "Video Feed" : "Reel")))
+          : (o.format === "story" ? "Story" : (mediaTotal >= 2 ? `Carousel (${mediaTotal})` : "Reel"));
         const pills = [
           {
             key: "ig_channel",
@@ -2220,10 +2239,19 @@
           {
             key: "ig_format",
             label: formatLabel,
-            active: o.format === "story" || mediaTotal >= 2 || Boolean(o.trial) || o.share_to_feed === false || hasReelCover || (viaAiograpi && o.video_as === "video"),
+            active: o.format === "story" || mediaTotal >= 2 || Boolean(o.trial) || o.share_to_feed === false || (viaAiograpi && o.video_as === "video"),
             caret: true
           }
         ];
+        if (o.format !== "story" && isSingleVideo) {
+          pills.push({
+            key: "ig_cover",
+            iconHtml: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>',
+            label: getCoverPillLabel(o),
+            active: hasReelCover,
+            caret: true
+          });
+        }
         if (o.format !== "story") {
           if (!viaAiograpi) {
             pills.push({
@@ -2384,10 +2412,6 @@
         } else {
           const stats = getMediaStats();
           const isSingleVideoReel = stats.videoCount === 1 && stats.imageCount === 0;
-          const coverMode = o.reel_cover_mode || "auto";
-          const offsetSecondsHint = o.thumb_offset_ms !== "" && o.thumb_offset_ms !== undefined && Number.isFinite(Number(o.thumb_offset_ms))
-            ? `${(Math.max(0, Number(o.thumb_offset_ms)) / 1000).toFixed(1)} detik`
-            : "0.0 detik (awal video)";
           bodyHtml = `
             <div class="field-group">
               <label>Format Post</label>
@@ -2409,45 +2433,66 @@
               <input type="checkbox" data-opt-acc="${escapeHtml(acc.id)}" data-opt-key="share_to_feed" ${o.share_to_feed !== false ? "checked" : ""} />
               <span>Tampilkan Reel di Feed (share_to_feed)</span>
             </label>
-            <div class="reel-cover-box">
-              <div class="field-group">
-                <label>Cover Reels (khusus 1 video)</label>
-                <select class="field-control" data-opt-acc="${escapeHtml(acc.id)}" data-opt-key="reel_cover_mode">
-                  <option value="auto" ${coverMode === "auto" ? "selected" : ""}>Otomatis (Default Instagram)</option>
-                  <option value="custom" ${coverMode === "custom" ? "selected" : ""}>Gambar Cover Kustom (cover_media_id)</option>
-                  <option value="offset" ${coverMode === "offset" ? "selected" : ""}>Pilih Frame Video (thumb_offset_ms)</option>
-                </select>
-              </div>
-              ${coverMode === "custom" ? `
-                ${o.cover_media_id ? `
-                <div class="reel-cover-preview-row">
-                  ${o.cover_preview_url ? `<img src="${escapeHtml(o.cover_preview_url)}" alt="Cover Reels" class="reel-cover-preview-thumb" />` : ""}
-                  <div style="min-width:0;flex:1;">
-                    <div style="font-size:12px;font-weight:600;color:var(--foreground);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(o.cover_name || o.cover_media_id)}</div>
-                    <div style="font-size:10.5px;color:#047857;">Siap dipakai sebagai cover Reels</div>
-                  </div>
-                  <button type="button" class="filter-clear-link" style="color:#b91c1c;font-size:11.5px;" id="btn-ig-clear-cover" data-cover-acc="${escapeHtml(acc.id)}">Hapus</button>
-                </div>` : ""}
-                <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-                  <label class="btn-secondary" style="height:30px;padding:0 10px;font-size:11.5px;cursor:pointer;" id="lbl-ig-upload-cover">
-                    <span>Upload Gambar Cover</span>
-                    <input type="file" id="ig-reel-cover-file" accept="image/jpeg,image/png,image/webp" data-cover-acc="${escapeHtml(acc.id)}" hidden />
-                  </label>
-                  <button type="button" class="btn-secondary" style="height:30px;padding:0 10px;font-size:11.5px;" id="btn-ig-pick-cover-gallery" data-cover-acc="${escapeHtml(acc.id)}">Pilih dari Galeri</button>
-                </div>
-                <span id="ig-reel-cover-status" style="font-size:11px;color:var(--muted-text);">Rasio disarankan 9:16 (1080&times;1920 px, JPG/PNG). Tidak ikut terlampir sebagai carousel.</span>
-              ` : ""}
-              ${coverMode === "offset" ? `
-                <div class="field-group">
-                  <label>Offset Frame Video (milidetik)</label>
-                  <input type="number" class="field-control font-mono" min="0" step="500" placeholder="Contoh: 3000 (3 detik)" value="${escapeHtml(o.thumb_offset_ms ?? "")}" data-opt-acc="${escapeHtml(acc.id)}" data-opt-key="thumb_offset_ms" />
-                  <span style="font-size:11px;color:var(--muted-text);" id="ig-reel-offset-hint">Posisi frame: ${escapeHtml(offsetSecondsHint)}</span>
-                </div>
-              ` : ""}
-              ${!isSingleVideoReel ? `<div style="font-size:11px;color:#b45309;">Catatan: Cover Reels otomatis dikirim saat media postingan berupa tepat 1 video.</div>` : ""}
-            </div>
+            ${isSingleVideoReel ? `
+            <button type="button" class="btn-secondary" id="btn-jump-ig-cover" style="height:32px;justify-content:space-between;padding:0 10px;font-size:12px;">
+              <span>Atur Cover Video (${escapeHtml(getCoverPillLabel(o))})</span>
+              <span>&rarr;</span>
+            </button>` : ""}
             ` : ""}`;
         }
+      } else if (openPillKey === "ig_cover") {
+        title = "Cover video";
+        const stats = getMediaStats();
+        const videoItem = stats.items.find((m) => m.kind === "video");
+        const coverMode = o.reel_cover_mode === "custom" ? "custom" : "offset";
+        const currentSec = o.thumb_offset_ms !== "" && o.thumb_offset_ms !== undefined && o.thumb_offset_ms !== null && Number.isFinite(Number(o.thumb_offset_ms))
+          ? Math.max(0, Number(o.thumb_offset_ms) / 1000)
+          : 0;
+        const maxDurationGuess = Math.max(10, Math.ceil(currentSec + 5));
+
+        bodyHtml = `
+          <div class="segmented-track" role="tablist">
+            <button type="button" class="segmented-btn ${coverMode === "offset" ? "active" : ""}" data-cover-tab="offset">Frame video</button>
+            <button type="button" class="segmented-btn ${coverMode === "custom" ? "active" : ""}" data-cover-tab="custom">Gambar sendiri</button>
+          </div>
+          ${coverMode === "offset" ? `
+            ${videoItem?.src ? `
+              <div style="display:flex;flex-direction:column;gap:8px;align-items:center;">
+                <video id="ig-cover-video-preview" class="ig-cover-video-frame" src="${escapeHtml(videoItem.src)}" muted playsinline preload="metadata" crossorigin="anonymous"></video>
+                <input type="range" id="ig-cover-frame-slider" class="ig-cover-range" min="0" max="${maxDurationGuess}" step="0.1" value="${currentSec.toFixed(1)}" />
+                <div class="ig-cover-meta-row" style="width:100%;">
+                  <span id="ig-cover-time-readout">${formatMmSsTenth(currentSec)} / <span id="ig-cover-dur-readout">0:00.0</span></span>
+                  <button type="button" class="filter-clear-link" id="btn-ig-first-frame" style="font-size:11.5px;">Pakai frame pertama</button>
+                </div>
+                <span id="ig-reel-cover-status" style="font-size:11px;color:var(--muted-text);width:100%;">Geser slider untuk memilih frame cover video.</span>
+              </div>
+            ` : `
+              <div class="field-group">
+                <label>Offset Frame Video (milidetik)</label>
+                <input type="number" class="field-control font-mono" min="0" step="500" placeholder="Contoh: 7500 (7.5 detik)" value="${escapeHtml(o.thumb_offset_ms ?? "")}" data-opt-acc="${escapeHtml(acc.id)}" data-opt-key="thumb_offset_ms" />
+                <span style="font-size:11px;color:var(--muted-text);">Pratinjau frame interaktif tersedia untuk video yang diunggah atau dipilih dari Galeri.</span>
+              </div>
+            `}
+          ` : `
+            ${(o.cover_media_id || o.cover_media_asset_id) ? `
+            <div class="reel-cover-preview-row">
+              ${o.cover_preview_url ? `<img src="${escapeHtml(o.cover_preview_url)}" alt="Cover Reels" class="reel-cover-preview-thumb" />` : ""}
+              <div style="min-width:0;flex:1;">
+                <div style="font-size:12px;font-weight:600;color:var(--foreground);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(o.cover_name || o.cover_media_id || "Cover Kustom")}</div>
+                <div style="font-size:10.5px;color:#047857;">Siap dipakai sebagai cover video</div>
+              </div>
+              <button type="button" class="filter-clear-link" style="color:#b91c1c;font-size:11.5px;" id="btn-ig-clear-cover" data-cover-acc="${escapeHtml(acc.id)}">Hapus</button>
+            </div>` : ""}
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <label class="btn-secondary" style="height:32px;padding:0 12px;font-size:12px;cursor:pointer;" id="lbl-ig-upload-cover">
+                <span>Upload Gambar</span>
+                <input type="file" id="ig-reel-cover-file" accept="image/jpeg,image/png,image/webp" data-cover-acc="${escapeHtml(acc.id)}" hidden />
+              </label>
+              <button type="button" class="btn-secondary" style="height:32px;padding:0 12px;font-size:12px;" id="btn-ig-pick-cover-gallery" data-cover-acc="${escapeHtml(acc.id)}">Pilih dari Galeri</button>
+            </div>
+            <span id="ig-reel-cover-status" style="font-size:11px;color:var(--muted-text);">Rasio disarankan 9:16 (1080&times;1920 px, JPG/PNG). Tidak ikut terlampir sebagai carousel.</span>
+          `}
+        `;
       } else if (openPillKey === "ig_collab") {
         title = "Kolaborator Instagram (maks 3)";
         bodyHtml = `
@@ -2663,6 +2708,116 @@
         el.addEventListener("change", handler);
       });
 
+      document.getElementById("btn-jump-ig-cover")?.addEventListener("click", (e) => {
+        e.stopPropagation();
+        openPillKey = "ig_cover";
+        renderToolbarPills();
+        renderOptionPopover();
+      });
+
+      optionPopoverEl.querySelectorAll("[data-cover-tab]").forEach((tabBtn) => {
+        tabBtn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          const mode = tabBtn.getAttribute("data-cover-tab") === "custom" ? "custom" : "offset";
+          o.reel_cover_mode = mode;
+          renderToolbarPills();
+          renderOptionPopover();
+          renderValidationAndNotices();
+          renderLivePreviews();
+        });
+      });
+
+      const coverVid = document.getElementById("ig-cover-video-preview");
+      const coverSlider = document.getElementById("ig-cover-frame-slider");
+      const coverTimeEl = document.getElementById("ig-cover-time-readout");
+      const firstFrameBtn = document.getElementById("btn-ig-first-frame");
+
+      if (coverVid && coverSlider) {
+        const updateScrubVisual = (sec, dur) => {
+          const safeDur = Number.isFinite(dur) && dur > 0 ? dur : Math.max(10, sec);
+          const safeSec = Math.min(safeDur, Math.max(0, sec));
+          if (coverTimeEl) {
+            coverTimeEl.textContent = `${formatMmSsTenth(safeSec)} / ${formatMmSsTenth(safeDur)}`;
+          }
+          const coverPillTextEl = toolbarPillsEl?.querySelector('[data-pill-key="ig_cover"] .js-pill-text');
+          if (coverPillTextEl) {
+            coverPillTextEl.textContent = `Cover: ${formatMmSsTenth(safeSec)}`;
+          }
+        };
+
+        const seekTo = (sec) => {
+          const dur = coverVid.duration;
+          const target = Number.isFinite(dur) && dur > 0 ? Math.min(dur, Math.max(0, sec)) : Math.max(0, sec);
+          try { coverVid.currentTime = target; } catch {}
+          updateScrubVisual(target, dur);
+        };
+
+        coverVid.addEventListener("loadedmetadata", () => {
+          const dur = Number(coverVid.duration || 0);
+          if (dur > 0) {
+            coverSlider.max = dur.toFixed(1);
+            const initSec = o.thumb_offset_ms !== "" && o.thumb_offset_ms !== undefined && o.thumb_offset_ms !== null
+              ? Math.min(dur, Math.max(0, Number(o.thumb_offset_ms) / 1000))
+              : 0;
+            coverSlider.value = initSec.toFixed(1);
+            seekTo(initSec);
+          }
+        });
+
+        coverSlider.addEventListener("input", () => {
+          const sec = Math.max(0, Number(coverSlider.value || 0));
+          o.reel_cover_mode = "offset";
+          o.thumb_offset_ms = Math.round(sec * 1000);
+          seekTo(sec);
+        });
+
+        coverSlider.addEventListener("change", async () => {
+          const sec = Math.max(0, Number(coverSlider.value || 0));
+          o.reel_cover_mode = "offset";
+          o.thumb_offset_ms = Math.round(sec * 1000);
+          renderToolbarPills();
+          renderValidationAndNotices();
+          renderLivePreviews();
+
+          if (isAiograpiRoute(acc, cfg) && sec > 0 && coverVid.videoWidth > 0 && coverVid.videoHeight > 0) {
+            const stEl = document.getElementById("ig-reel-cover-status");
+            if (stEl) stEl.textContent = "Menangkap frame sebagai thumbnail Aiograpi...";
+            try {
+              const canvas = document.createElement("canvas");
+              canvas.width = coverVid.videoWidth;
+              canvas.height = coverVid.videoHeight;
+              canvas.getContext("2d")?.drawImage(coverVid, 0, 0, canvas.width, canvas.height);
+              const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.9));
+              if (blob) {
+                const fd = new FormData();
+                fd.append("file", blob, `frame-${Math.round(sec * 10)}ds.jpg`);
+                fd.append("skip_tebar", "1");
+                const res = await uploadMediaWithProgress(window.__TEBAR_MEDIA_UPLOAD_URL__, fd);
+                if (res.ok && res.data?.ok) {
+                  o.cover_media_asset_id = res.data.media_asset_id || null;
+                  o.cover_preview_url = res.data.preview_url || "";
+                  if (stEl) stEl.textContent = `Frame ${formatMmSsTenth(sec)} tersimpan untuk thumbnail.`;
+                }
+              }
+            } catch {
+              if (stEl) stEl.textContent = "Geser slider untuk memilih frame cover video.";
+            }
+          }
+        });
+
+        firstFrameBtn?.addEventListener("click", (e) => {
+          e.stopPropagation();
+          o.reel_cover_mode = "offset";
+          o.thumb_offset_ms = 0;
+          o.cover_media_asset_id = null;
+          coverSlider.value = "0.0";
+          seekTo(0);
+          renderToolbarPills();
+          renderValidationAndNotices();
+          renderLivePreviews();
+        });
+      }
+
       document.getElementById("btn-ig-clear-cover")?.addEventListener("click", (e) => {
         e.stopPropagation();
         const id = e.currentTarget.getAttribute("data-cover-acc");
@@ -2693,9 +2848,10 @@
         showError("");
         const stEl = document.getElementById("ig-reel-cover-status");
         if (stEl) stEl.textContent = `Mengunggah cover ${file.name}...`;
+        const coverViaAiograpi = isAiograpiRoute(acc, targetConfigs[id]);
         const fd = new FormData();
         fd.append("file", file);
-        fd.append("skip_tebar", "0");
+        fd.append("skip_tebar", coverViaAiograpi ? "1" : "0");
         try {
           const res = await uploadMediaWithProgress(window.__TEBAR_MEDIA_UPLOAD_URL__, fd, (pct) => {
             if (stEl) stEl.textContent = pct >= 100 ? `Menyimpan cover ${file.name}...` : `Mengunggah cover (${pct}%)...`;
@@ -2742,6 +2898,7 @@
             const stEl = document.getElementById("ig-reel-cover-status");
             if (stEl) stEl.textContent = `Menyiapkan cover ${picked.display_name}...`;
             try {
+              const coverViaAiograpi = isAiograpiRoute(acc, targetConfigs[id]);
               const res = await fetch(window.__TEBAR_MEDIA_FROM_GALLERY_URL__ || "/api/media/upload-from-gallery", {
                 method: "POST",
                 headers: {
@@ -2749,7 +2906,7 @@
                   Accept: "application/json",
                   "X-CSRF-TOKEN": csrfToken()
                 },
-                body: JSON.stringify({ media_asset_id: picked.id, skip_tebar: false })
+                body: JSON.stringify({ media_asset_id: picked.id, skip_tebar: coverViaAiograpi })
               });
               const data = await res.json();
               if (!res.ok || !data.ok || !data.media?.id) {
@@ -2761,7 +2918,7 @@
                 opts.cover_media_asset_id = data.media_asset_id || picked.id;
                 opts.cover_name = data.name || picked.display_name;
                 opts.cover_preview_url = data.preview_url || picked.preview_url;
-                openPillKey = "ig_format";
+                openPillKey = "ig_cover";
                 renderToolbarPills();
                 renderOptionPopover();
                 renderValidationAndNotices();
@@ -2820,7 +2977,8 @@
       toolbarPillsEl.innerHTML = pills
         .map((pill) => `
           <button type="button" class="composer-pill-btn ${pill.active ? "active" : ""} ${pill.needsInput ? "needs-input" : ""} ${openPillKey === pill.key ? "is-open" : ""}" data-pill-key="${escapeHtml(pill.key)}">
-            <span>${escapeHtml(pill.label)}</span>
+            ${pill.iconHtml || ""}
+            <span class="js-pill-text">${escapeHtml(pill.label)}</span>
             ${pill.caret ? `<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>` : ""}
           </button>`)
         .join("");
@@ -2954,20 +3112,21 @@
             const viaAiograpi = isAiograpiRoute(acc, cfg);
             const isStory = cfg.options.format === "story";
             const isSingleVideoReel = !isStory && stats.items.length === 1 && firstMedia?.kind === "video";
-            const coverPoster = isSingleVideoReel && cfg.options.reel_cover_mode === "custom" && cfg.options.cover_preview_url
+            const coverPoster = isSingleVideoReel && cfg.options.cover_preview_url && (cfg.options.reel_cover_mode === "custom" || viaAiograpi)
               ? cfg.options.cover_preview_url
+              : "";
+            const offsetSecPreview = isSingleVideoReel && cfg.options.reel_cover_mode === "offset" && Number(cfg.options.thumb_offset_ms || 0) > 0
+              ? (Number(cfg.options.thumb_offset_ms) / 1000).toFixed(1)
               : "";
             const metaTags = [];
             if (isStory) metaTags.push("Format: Story");
             else if (stats.items.length >= 2) metaTags.push(`Carousel (${stats.items.length} media)`);
             else if (firstMedia?.kind === "video") {
               metaTags.push(viaAiograpi && cfg.options.video_as === "video" ? "Video Feed" : "Reels");
-              if (!viaAiograpi) {
-                if (cfg.options.reel_cover_mode === "custom" && cfg.options.cover_media_id) {
-                  metaTags.push(`Cover: ${cfg.options.cover_name || "Kustom"}`);
-                } else if (cfg.options.reel_cover_mode === "offset" && cfg.options.thumb_offset_ms !== "" && cfg.options.thumb_offset_ms !== undefined) {
-                  metaTags.push(`Cover frame: ${(Math.max(0, Number(cfg.options.thumb_offset_ms)) / 1000).toFixed(1)}s`);
-                }
+              if (cfg.options.reel_cover_mode === "custom" && (cfg.options.cover_media_id || cfg.options.cover_media_asset_id)) {
+                metaTags.push(`Cover: ${cfg.options.cover_name || "Kustom"}`);
+              } else if (cfg.options.reel_cover_mode === "offset" && cfg.options.thumb_offset_ms !== "" && cfg.options.thumb_offset_ms !== undefined) {
+                metaTags.push(`Cover: ${formatMmSsTenth(Math.max(0, Number(cfg.options.thumb_offset_ms)) / 1000)}`);
               }
             }
             if (!viaAiograpi && cfg.options.collaborators_text) metaTags.push(`Collab: ${cfg.options.collaborators_text}`);
@@ -2977,9 +3136,10 @@
             const igMediaBody = (() => {
               if (!firstMedia) return `<div class="preview-ig-placeholder">Instagram butuh foto atau video</div>`;
               if (firstMedia.kind === "video") {
-                const badge = coverPoster ? `<span class="preview-reel-cover-badge">Cover Reels</span>` : "";
+                const badge = (coverPoster || offsetSecPreview) ? `<span class="preview-reel-cover-badge">${offsetSecPreview ? `Cover ${formatMmSsTenth(Number(offsetSecPreview))}` : "Cover Reels"}</span>` : "";
+                const vidSrc = firstMedia.src + (offsetSecPreview && !coverPoster ? `#t=${offsetSecPreview}` : "");
                 return firstMedia.src
-                  ? `${badge}<video src="${escapeHtml(firstMedia.src)}" ${coverPoster ? `poster="${escapeHtml(coverPoster)}"` : ""} muted playsinline controls></video>`
+                  ? `${badge}<video src="${escapeHtml(vidSrc)}" ${coverPoster ? `poster="${escapeHtml(coverPoster)}"` : ""} muted playsinline controls></video>`
                   : `${badge}<div class="preview-ig-placeholder">Video terlampir: ${escapeHtml(firstMedia.name)}</div>`;
               }
               return mediaPreviewHtml("Instagram butuh foto atau video");
@@ -3210,8 +3370,13 @@
         if (o.format) out.format = o.format;
         if (viaAiograpi) {
           if (o.format !== "story") {
+            const mediaStats = getMediaStats();
+            const isSingleVideoReel = mediaStats.videoCount === 1 && mediaStats.imageCount === 0;
             if (o.video_as) out.video_as = o.video_as;
             if ((o.first_comment || "").trim()) out.first_comment = o.first_comment.trim();
+            if (isSingleVideoReel && Number(o.cover_media_asset_id || 0) > 0) {
+              out.cover_media_asset_id = Number(o.cover_media_asset_id);
+            }
           }
         } else {
           if (o.format !== "story") {

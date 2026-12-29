@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\InstagramConnection;
+use App\Models\MediaAsset;
 use App\Models\Setting;
 use App\Models\User;
 use App\Models\Workspace;
@@ -10,6 +11,7 @@ use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use RuntimeException;
 use Throwable;
@@ -735,6 +737,25 @@ class AiograpiService
                 }
                 $streams[] = $s;
                 $request = $request->attach('file', $s, $safeFilename);
+
+                if (in_array($endpoint, ['/api/upload/clip', '/api/upload/video'], true)) {
+                    $coverAssetId = (int) ($options['cover_media_asset_id'] ?? 0);
+                    if ($coverAssetId <= 0 && is_string($options['cover_media_id'] ?? null) && preg_match('/^local:(\d+)$/', (string) $options['cover_media_id'], $cm)) {
+                        $coverAssetId = (int) $cm[1];
+                    }
+                    if ($coverAssetId > 0 && Schema::hasTable('media_assets')) {
+                        $coverAsset = MediaAsset::query()->find($coverAssetId);
+                        if ($coverAsset && is_string($coverAsset->disk_path) && $coverAsset->disk_path !== '' && Storage::disk('local')->exists($coverAsset->disk_path)) {
+                            $coverAbs = Storage::disk('local')->path($coverAsset->disk_path);
+                            $coverStream = @fopen($coverAbs, 'rb');
+                            if ($coverStream !== false) {
+                                $streams[] = $coverStream;
+                                $coverName = basename((string) ($coverAsset->renamed_name ?: ($coverAsset->original_name ?: 'cover.jpg')));
+                                $request = $request->attach('thumbnail', $coverStream, $coverName);
+                            }
+                        }
+                    }
+                }
             }
 
             $res = $request->post($cfg['base_url'].$endpoint, $fields);

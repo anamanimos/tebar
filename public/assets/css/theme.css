@@ -2798,8 +2798,34 @@ a {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  max-height: 360px;
+  max-height: 460px;
   overflow-y: auto;
+}
+
+.ig-cover-video-frame {
+  width: 100%;
+  max-height: 245px;
+  border-radius: 10px;
+  background: #0f172a;
+  object-fit: contain;
+  display: block;
+}
+
+.ig-cover-range {
+  width: 100%;
+  margin: 4px 0 2px;
+  accent-color: #059669;
+  cursor: pointer;
+}
+
+.ig-cover-meta-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11.5px;
+  color: var(--muted-text);
+  font-family: var(--font-mono);
 }
 
 .reel-cover-box {

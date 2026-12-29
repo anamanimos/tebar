@@ -3,12 +3,14 @@
 namespace Tests\Feature;
 
 use App\Models\InstagramConnection;
+use App\Models\MediaAsset;
 use App\Models\Setting;
 use App\Models\User;
 use App\Models\Workspace;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
 class TebarInstagramAiograpiTest extends TestCase
@@ -408,5 +410,88 @@ class TebarInstagramAiograpiTest extends TestCase
             'username' => 'seragam_live',
             'status' => 'active',
         ]);
+    }
+
+    public function test_aiograpi_reel_attaches_custom_thumbnail_cover(): void
+    {
+        Storage::fake('local');
+
+        $user = User::factory()->create(['role' => User::ROLE_USER]);
+        $ws = Workspace::query()->create([
+            'id' => 'ws-reel-cover',
+            'name' => 'WS Reel Cover',
+            'owner_id' => $user->id,
+        ]);
+        $conn = InstagramConnection::query()->create([
+            'user_id' => $user->id,
+            'workspace_id' => $ws->id,
+            'session_name' => 'ig_reel_cover',
+            'username' => 'seragammalang',
+            'status' => 'active',
+        ]);
+
+        config([
+            'services.tebar.api_key' => null,
+            'services.aiograpi.base_url' => 'https://aiograpi.test',
+            'services.aiograpi.api_key' => 'aio_cover_key',
+        ]);
+
+        Storage::disk('local')->put('media-test/reel.mp4', 'FAKE_MP4_BYTES');
+        $videoAsset = MediaAsset::recordAsset([
+            'asset_id' => 'vid-1',
+            'stored_file' => 'reel.mp4',
+            'disk_path' => 'media-test/reel.mp4',
+            'original_name' => 'reel.mp4',
+            'renamed_name' => 'reel.mp4',
+            'mime_type' => 'video/mp4',
+            'file_size' => 14,
+            'source_type' => 'manual_single',
+        ], 'FAKE_MP4_BYTES');
+
+        $pngBytes = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=');
+        Storage::disk('local')->put('media-test/cover.png', $pngBytes);
+        $coverAsset = MediaAsset::recordAsset([
+            'asset_id' => 'cov-1',
+            'stored_file' => 'cover.png',
+            'disk_path' => 'media-test/cover.png',
+            'original_name' => 'cover.png',
+            'renamed_name' => 'cover.png',
+            'mime_type' => 'image/png',
+            'file_size' => strlen($pngBytes),
+            'width' => 1,
+            'height' => 1,
+            'source_type' => 'manual_single',
+        ], $pngBytes);
+
+        Http::fake([
+            'https://aiograpi.test/api/upload/clip' => Http::response([
+                'ok' => true,
+                'result' => ['id' => 'clip_999', 'code' => 'C_COVER_999'],
+            ], 200),
+        ]);
+
+        $this->actingAs($user);
+        $this->session(['tebar_profile_id' => $ws->id]);
+
+        $this->postJson('/api/posts', [
+            'content' => 'Reel dengan Cover Kustom',
+            'media_asset_ids' => [$videoAsset->id],
+            'targets' => [[
+                'account_id' => 'ig_priv:'.$conn->id,
+                'publish_via' => 'aiograpi',
+                'options' => [
+                    'format' => 'feed',
+                    'video_as' => 'clip',
+                    'cover_media_asset_id' => $coverAsset->id,
+                ],
+            ]],
+        ])->assertCreated()
+            ->assertJsonPath('ok', true);
+
+        Http::assertSent(function ($req) {
+            return $req->url() === 'https://aiograpi.test/api/upload/clip'
+                && $req->isMultipart()
+                && collect($req->data())->contains(fn ($part) => ($part['name'] ?? '') === 'thumbnail' && ($part['filename'] ?? '') === 'cover.png');
+        });
     }
 }
