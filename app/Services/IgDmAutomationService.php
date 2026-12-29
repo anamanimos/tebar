@@ -830,6 +830,29 @@ class IgDmAutomationService
             ];
         }
 
+        // Optional: Like random recent posts of the target account before sending DM
+        if ($campaign->like_before_dm && $target->liked_at === null) {
+            $likePauseErr = $this->performPreDmLikes($sender, $campaign, $target, 'saat like');
+            if ($likePauseErr !== null) {
+                $target->update([
+                    'status' => 'failed',
+                    'sender_connection_id' => $sender->id,
+                    'rendered_message' => $rendered['text'],
+                    'variant_index' => $rendered['index'],
+                    'error_message' => $likePauseErr,
+                ]);
+
+                return [
+                    'status' => 'error_paused',
+                    'message' => $likePauseErr,
+                    'sent' => 0,
+                    'skipped' => $result['skipped'],
+                    'failed' => 1,
+                    'paused' => true,
+                ];
+            }
+        }
+
         // Optional: Follow target account via Aiograpi before sending DM
         if ($campaign->follow_before_dm && $target->followed_at === null) {
             $followRes = $this->aiograpi->callMethod(
@@ -1733,6 +1756,9 @@ class IgDmAutomationService
                     'status' => $t->status,
                     'follow_status' => $t->follow_status,
                     'followed_at_wib' => $t->followed_at ? $t->followed_at->setTimezone('Asia/Jakarta')->format('d M Y H:i:s').' WIB' : null,
+                    'like_status' => $t->like_status,
+                    'liked_count' => (int) ($t->liked_count ?? 0),
+                    'liked_at_wib' => $t->liked_at ? $t->liked_at->setTimezone('Asia/Jakarta')->format('d M Y H:i:s').' WIB' : null,
                     'rendered_message' => $t->rendered_message,
                     'suggested_message' => $previewMsg,
                     'error_message' => $t->error_message,
@@ -1764,6 +1790,10 @@ class IgDmAutomationService
                 'skip_already_dmed' => $campaign->skip_already_dmed,
                 'follow_before_dm' => (bool) ($campaign->follow_before_dm ?? false),
                 'follow_delay_seconds' => (int) ($campaign->follow_delay_seconds ?? 5),
+                'like_before_dm' => (bool) ($campaign->like_before_dm ?? false),
+                'like_posts_min' => (int) ($campaign->like_posts_min ?? 1),
+                'like_posts_max' => (int) ($campaign->like_posts_max ?? 3),
+                'like_recent_pool' => (int) ($campaign->like_recent_pool ?? 6),
                 'sender_label' => $sender ? '@'.($sender->username ?: $sender->session_name) : '-',
                 'sender_display_name' => $sender?->display_name ?? '-',
                 'template_name' => $campaign->template?->name ?: 'Custom Variant ('.count((array) ($campaign->message_variants ?? [])).')',
@@ -1783,6 +1813,121 @@ class IgDmAutomationService
             ],
             'targets' => $targets,
         ];
+    }
+
+    /**
+     * Randomly like 1..N of a target's recent posts before sending DM.
+     * Returns fatal quarantine pause string if a security block occurs, or null otherwise.
+     */
+    private function performPreDmLikes(
+        InstagramConnection $sender,
+        IgDmCampaign $campaign,
+        IgDmTarget $target,
+        string $phaseLabel = 'saat like'
+    ): ?string {
+        if ($target->is_private) {
+            $target->update([
+                'like_status' => 'skipped',
+                'liked_count' => 0,
+                'liked_at' => now(),
+            ]);
+
+            return null;
+        }
+
+        $poolAmount = max(2, min(15, (int) ($campaign->like_recent_pool ?? 6)));
+        $mediasRes = $this->aiograpi->callMethod(
+            'user_medias',
+            $sender->session_name,
+            [],
+            ['user_id' => (string) $target->ig_user_id, 'amount' => $poolAmount],
+            true,
+            $sender->proxy
+        );
+
+        if (! ($mediasRes['ok'] ?? false)) {
+            $errMsg = (string) ($mediasRes['message'] ?? 'Gagal mengambil postingan terbaru target.');
+            $target->update(['like_status' => 'failed']);
+
+            if ($this->isFatalCircuitBreakerError($errMsg)) {
+                return $this->quarantineSenderOnFatalError($sender, $errMsg, $campaign, $phaseLabel);
+            }
+
+            return null;
+        }
+
+        $rawMedias = is_array($mediasRes['result'] ?? null) ? $mediasRes['result'] : [];
+        $eligibleIds = [];
+        foreach ($rawMedias as $m) {
+            if (! is_array($m)) {
+                continue;
+            }
+            if (! empty($m['has_liked'])) {
+                continue;
+            }
+            $mid = trim((string) ($m['id'] ?? $m['pk'] ?? ''));
+            if ($mid !== '' && ! in_array($mid, $eligibleIds, true)) {
+                $eligibleIds[] = $mid;
+            }
+        }
+
+        if ($eligibleIds === []) {
+            $target->update([
+                'like_status' => 'skipped',
+                'liked_count' => 0,
+                'liked_at' => now(),
+            ]);
+
+            return null;
+        }
+
+        // Randomize both WHICH recent posts are picked and HOW MANY within [min..max]
+        shuffle($eligibleIds);
+        $minLikes = max(1, min(10, (int) ($campaign->like_posts_min ?? 1)));
+        $maxLikes = max($minLikes, min(10, (int) ($campaign->like_posts_max ?? 3)));
+        $wantCount = min(count($eligibleIds), random_int($minLikes, $maxLikes));
+        $chosenIds = array_slice($eligibleIds, 0, $wantCount);
+
+        $likedCount = 0;
+        foreach ($chosenIds as $idx => $mediaId) {
+            $likeRes = $this->aiograpi->callMethod(
+                'media_like',
+                $sender->session_name,
+                [],
+                ['media_id' => $mediaId],
+                true,
+                $sender->proxy
+            );
+
+            if ($likeRes['ok'] ?? false) {
+                $likedCount++;
+                if (! app()->runningUnitTests()) {
+                    sleep(random_int(2, 5));
+                }
+            } else {
+                $likeErr = (string) ($likeRes['message'] ?? 'Gagal me-like postingan.');
+                if ($this->isFatalCircuitBreakerError($likeErr)) {
+                    $target->update([
+                        'like_status' => 'failed',
+                        'liked_count' => $likedCount,
+                    ]);
+
+                    return $this->quarantineSenderOnFatalError($sender, $likeErr, $campaign, $phaseLabel);
+                }
+            }
+        }
+
+        $target->update([
+            'like_status' => $likedCount > 0 ? 'liked' : 'failed',
+            'liked_count' => $likedCount,
+            'liked_at' => now(),
+        ]);
+
+        if ($likedCount > 0 && ! app()->runningUnitTests()) {
+            sleep(random_int(2, 6));
+        }
+
+        return null;
     }
 
     private function isFatalCircuitBreakerError(string $message): bool

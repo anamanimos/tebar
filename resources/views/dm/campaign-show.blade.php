@@ -99,7 +99,7 @@
       <div id="camp-progress-bar" class="dm-progress-fill {{ $c['status'] === 'completed' ? 'is-done' : '' }}" style="width:{{ $c['progress_pct'] }}%;"></div>
     </div>
     <div style="display:flex;justify-content:space-between;gap:12px;font-size:12px;color:var(--muted-text);flex-wrap:wrap;">
-      <span>Batas aman: <strong>{{ $c['hourly_limit'] }}/jam</strong> &middot; <strong>{{ $c['daily_limit'] }}/hari</strong> &middot; Jeda acak <strong>{{ $c['delay_min_seconds'] }}&ndash;{{ $c['delay_max_seconds'] }} dtk</strong> @if(!empty($c['follow_before_dm'])) &middot; <span class="badge-type">Follow dulu ({{ $c['follow_delay_seconds'] ?? 5 }} dtk)</span> @endif</span>
+      <span>Batas aman: <strong>{{ $c['hourly_limit'] }}/jam</strong> &middot; <strong>{{ $c['daily_limit'] }}/hari</strong> &middot; Jeda acak <strong>{{ $c['delay_min_seconds'] }}&ndash;{{ $c['delay_max_seconds'] }} dtk</strong> @if(!empty($c['follow_before_dm'])) &middot; <span class="badge-type">Follow dulu ({{ $c['follow_delay_seconds'] ?? 5 }} dtk)</span> @endif @if(!empty($c['like_before_dm'])) &middot; <span class="badge-type">Like acak {{ $c['like_posts_min'] ?? 1 }}&ndash;{{ $c['like_posts_max'] ?? 3 }}/{{ $c['like_recent_pool'] ?? 6 }} post</span> @endif</span>
       <span>Jadwal kirim berikutnya: <strong id="camp-next-run">{{ $c['next_run_wib'] ?: '—' }}</strong></span>
     </div>
   </div>
@@ -306,6 +306,7 @@
               <td>
                 ${badge}
                 ${t.follow_status === 'followed' ? `<span class="badge-type" style="margin-left:4px;">Followed</span>` : ''}
+                ${t.like_status === 'liked' ? `<span class="badge-type" style="margin-left:4px;">Liked ${Number(t.liked_count || 0)} post</span>` : ''}
                 ${t.sent_at_wib ? `<div style="font-size:11px;color:var(--muted-text);margin-top:3px;">${esc(t.sent_at_wib)}</div>` : ''}
               </td>
               <td style="text-align:right;white-space:nowrap;">

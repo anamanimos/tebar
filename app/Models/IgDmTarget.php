@@ -31,6 +31,9 @@ class IgDmTarget extends Model
         'sent_at',
         'follow_status',
         'followed_at',
+        'like_status',
+        'liked_count',
+        'liked_at',
     ];
 
     protected $casts = [
@@ -42,6 +45,8 @@ class IgDmTarget extends Model
         'scheduled_at' => 'datetime',
         'sent_at' => 'datetime',
         'followed_at' => 'datetime',
+        'liked_count' => 'integer',
+        'liked_at' => 'datetime',
     ];
 
     public static function tableReady(): bool

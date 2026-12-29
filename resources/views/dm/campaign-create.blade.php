@@ -262,6 +262,25 @@
               <span style="font-size:11.5px;color:var(--muted-text);">detik (disarankan 3&ndash;10 detik agar natural; masuk batas aksi aman Instagram).</span>
             </div>
           </div>
+
+          <div style="padding:11px 13px;border-radius:10px;border:1px solid var(--border);background:var(--surface-subtle);display:flex;flex-direction:column;gap:8px;">
+            <label style="display:inline-flex;align-items:center;gap:8px;font-size:12.5px;font-weight:600;color:var(--heading);cursor:pointer;">
+              <input type="checkbox" id="dm-camp-like-before" style="width:16px;height:16px;accent-color:var(--primary);" />
+              <span>Like beberapa postingan terakhir target secara acak sebelum DM (Opsional)</span>
+            </label>
+            <div id="dm-camp-like-options-wrap" style="display:none;flex-direction:column;gap:8px;padding-left:24px;">
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                <label for="dm-camp-like-min" style="font-size:12px;color:var(--body);">Jumlah like acak:</label>
+                <input type="number" id="dm-camp-like-min" class="field-control" value="1" min="1" max="10" style="width:68px;height:32px;font-size:12.5px;" />
+                <span style="font-size:12px;color:var(--muted-text);">s/d</span>
+                <input type="number" id="dm-camp-like-max" class="field-control" value="3" min="1" max="10" style="width:68px;height:32px;font-size:12.5px;" />
+                <span style="font-size:12px;color:var(--body);">postingan, dipilih acak dari</span>
+                <input type="number" id="dm-camp-like-pool" class="field-control" value="6" min="2" max="15" style="width:68px;height:32px;font-size:12.5px;" />
+                <span style="font-size:12px;color:var(--body);">postingan terakhir.</span>
+              </div>
+              <span style="font-size:11.5px;color:var(--muted-text);">Sistem memilih secara acak jumlah maupun postingannya dari feed terbaru target (jeda 2&ndash;5 dtk antar like). Akun privat dilewati otomatis agar tidak error.</span>
+            </div>
+          </div>
         </div>
       </section>
     </div>
@@ -297,6 +316,10 @@
         <div class="dm-summary-row">
           <span style="color:var(--muted-text);">Follow Sebelum DM</span>
           <strong id="sum-follow-mode" style="color:var(--heading);">Tidak (Langsung DM)</strong>
+        </div>
+        <div class="dm-summary-row">
+          <span style="color:var(--muted-text);">Like Post Sebelum DM</span>
+          <strong id="sum-like-mode" style="color:var(--heading);">Tidak</strong>
         </div>
       </div>
 
@@ -415,6 +438,16 @@
         if (followEl) {
           followEl.textContent = followOn ? `Ya (Follow → jeda ${followDelayVal} dtk → DM)` : 'Tidak (Langsung DM)';
           followEl.style.color = followOn ? 'var(--primary)' : 'var(--heading)';
+        }
+
+        const likeOn = Boolean(document.getElementById('dm-camp-like-before')?.checked);
+        const likeMin = Number(document.getElementById('dm-camp-like-min')?.value || 1);
+        const likeMax = Math.max(likeMin, Number(document.getElementById('dm-camp-like-max')?.value || 3));
+        const likePool = Number(document.getElementById('dm-camp-like-pool')?.value || 6);
+        const likeEl = document.getElementById('sum-like-mode');
+        if (likeEl) {
+          likeEl.textContent = likeOn ? `Ya (Acak ${likeMin}–${likeMax} dari ${likePool} post terakhir)` : 'Tidak';
+          likeEl.style.color = likeOn ? 'var(--primary)' : 'var(--heading)';
         }
 
         let firstText = '';
@@ -576,6 +609,15 @@
       });
       document.getElementById('dm-camp-follow-delay')?.addEventListener('input', refreshSummary);
 
+      document.getElementById('dm-camp-like-before')?.addEventListener('change', (e) => {
+        const wrap = document.getElementById('dm-camp-like-options-wrap');
+        if (wrap) wrap.style.display = e.target.checked ? 'flex' : 'none';
+        refreshSummary();
+      });
+      ['dm-camp-like-min', 'dm-camp-like-max', 'dm-camp-like-pool'].forEach((id) => {
+        document.getElementById(id)?.addEventListener('input', refreshSummary);
+      });
+
       ['dm-camp-group', 'dm-camp-sender', 'dm-camp-hourly', 'dm-camp-daily', 'dm-camp-delay-min', 'dm-camp-delay-max', 'dm-camp-start-time', 'dm-camp-end-time'].forEach((id) => {
         document.getElementById(id)?.addEventListener('change', refreshSummary);
         document.getElementById(id)?.addEventListener('input', refreshSummary);
@@ -629,6 +671,10 @@
           skip_already_dmed: Boolean(document.getElementById('dm-camp-skip-dmed')?.checked),
           follow_before_dm: Boolean(document.getElementById('dm-camp-follow-before')?.checked),
           follow_delay_seconds: Number(document.getElementById('dm-camp-follow-delay')?.value ?? 5),
+          like_before_dm: Boolean(document.getElementById('dm-camp-like-before')?.checked),
+          like_posts_min: Number(document.getElementById('dm-camp-like-min')?.value || 1),
+          like_posts_max: Number(document.getElementById('dm-camp-like-max')?.value || 3),
+          like_recent_pool: Number(document.getElementById('dm-camp-like-pool')?.value || 6),
           start_now: startNow,
         };
 

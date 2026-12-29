@@ -1005,4 +1005,103 @@ class TebarIgDmAutomationTest extends TestCase
             ->assertJsonPath('ok', true)
             ->assertJsonPath('saved_count', 1);
     }
+
+    public function test_optional_random_like_recent_posts_before_dm_works_and_skips_private(): void
+    {
+        $user = User::factory()->admin()->create();
+        $this->actingAs($user);
+
+        $ws = Workspace::query()->create(['id' => 'ws-dm-like', 'name' => 'Like Pre-DM WS', 'is_default' => true]);
+        $this->session(['tebar_profile_id' => $ws->id]);
+
+        config([
+            'services.tebar.api_key' => null,
+            'services.aiograpi.base_url' => 'https://aiograpi.nams.my.id',
+            'services.aiograpi.api_key' => 'aio_like_key',
+        ]);
+
+        $sender = InstagramConnection::query()->create([
+            'user_id' => $user->id,
+            'workspace_id' => $ws->id,
+            'session_name' => 'ig_like_sender',
+            'ig_user_id' => '9500',
+            'username' => 'sender_like',
+            'display_name' => 'Sender Like',
+            'status' => 'active',
+        ]);
+
+        // Create page exposes the optional like posts UI
+        $this->get('/dm-automation/campaigns/create')
+            ->assertOk()
+            ->assertSee('id="dm-camp-like-before"', false)
+            ->assertSee('id="dm-camp-like-min"', false)
+            ->assertSee('id="dm-camp-like-max"', false)
+            ->assertSee('id="dm-camp-like-pool"', false);
+
+        // Create campaign with random 2..3 likes from last 6 posts
+        $campRes = $this->postJson('/api/dm-automation/campaigns', [
+            'name' => 'Campaign Like Acak',
+            'sender_connection_id' => $sender->id,
+            'hourly_limit' => 5,
+            'daily_limit' => 20,
+            'delay_min_seconds' => 120,
+            'delay_max_seconds' => 240,
+            'message_variants' => ['Halo @{{username}}, cek katalog ya!'],
+            'like_before_dm' => true,
+            'like_posts_min' => 2,
+            'like_posts_max' => 3,
+            'like_recent_pool' => 6,
+            'start_now' => false,
+            'targets' => [
+                ['ig_user_id' => '8101', 'username' => 'akun_publik', 'is_private' => false, 'is_selected' => true],
+                ['ig_user_id' => '8102', 'username' => 'akun_privat', 'is_private' => true, 'is_selected' => true],
+            ],
+        ])->assertStatus(201)->assertJsonPath('ok', true);
+
+        $camp = IgDmCampaign::query()->findOrFail($campRes->json('campaign_id'));
+        $this->assertTrue((bool) $camp->like_before_dm);
+        $this->assertSame(2, $camp->like_posts_min);
+        $this->assertSame(3, $camp->like_posts_max);
+        $this->assertSame(6, $camp->like_recent_pool);
+
+        Http::fake([
+            'https://aiograpi.nams.my.id/api/call/user_medias' => Http::response([
+                'ok' => true,
+                'result' => [
+                    ['id' => 'med_1_8101', 'has_liked' => false],
+                    ['id' => 'med_2_8101', 'has_liked' => false],
+                    ['id' => 'med_3_8101', 'has_liked' => false],
+                    ['id' => 'med_4_8101', 'has_liked' => true], // already liked, should skip
+                    ['id' => 'med_5_8101', 'has_liked' => false],
+                ],
+            ], 200),
+            'https://aiograpi.nams.my.id/api/call/media_like' => Http::response(['ok' => true, 'result' => true], 200),
+            'https://aiograpi.nams.my.id/api/call/direct_send' => Http::response(['ok' => true, 'result' => ['id' => 'dm_like_1']], 200),
+        ]);
+
+        // Step 1: Public target -> likes 2..3 random recent posts, skips already-liked, then sends DM
+        $step1 = app(\App\Services\IgDmAutomationService::class)->processSingleStep($camp->fresh(), true);
+        $this->assertSame('sent', $step1['status']);
+
+        $tPublic = IgDmTarget::query()->where('campaign_id', $camp->id)->where('username', 'akun_publik')->firstOrFail();
+        $this->assertSame('liked', $tPublic->like_status);
+        $this->assertGreaterThanOrEqual(2, $tPublic->liked_count);
+        $this->assertLessThanOrEqual(3, $tPublic->liked_count);
+        $this->assertNotNull($tPublic->liked_at);
+
+        Http::assertSent(fn ($req) => str_ends_with($req->url(), '/api/call/user_medias')
+            && data_get($req->data(), 'kwargs.user_id') === '8101'
+            && data_get($req->data(), 'kwargs.amount') === 6);
+
+        Http::assertNotSent(fn ($req) => str_ends_with($req->url(), '/api/call/media_like')
+            && data_get($req->data(), 'kwargs.media_id') === 'med_4_8101');
+
+        // Step 2: Private target -> skips user_medias/like gracefully and proceeds to DM
+        $step2 = app(\App\Services\IgDmAutomationService::class)->processSingleStep($camp->fresh(), true);
+        $this->assertSame('sent', $step2['status']);
+
+        $tPrivate = IgDmTarget::query()->where('campaign_id', $camp->id)->where('username', 'akun_privat')->firstOrFail();
+        $this->assertSame('skipped', $tPrivate->like_status);
+        $this->assertSame(0, $tPrivate->liked_count);
+    }
 }

@@ -528,6 +528,10 @@ class IgDmAutomationController extends Controller
             'skip_already_dmed' => ['nullable', 'boolean'],
             'follow_before_dm' => ['nullable', 'boolean'],
             'follow_delay_seconds' => ['nullable', 'integer', 'min:0', 'max:30'],
+            'like_before_dm' => ['nullable', 'boolean'],
+            'like_posts_min' => ['nullable', 'integer', 'min:1', 'max:10'],
+            'like_posts_max' => ['nullable', 'integer', 'min:1', 'max:10'],
+            'like_recent_pool' => ['nullable', 'integer', 'min:2', 'max:15'],
             'start_immediately' => ['nullable', 'boolean'],
             'start_now' => ['nullable', 'boolean'],
             'targets' => ['required_without:target_group_id', 'nullable', 'array', 'min:1'],
@@ -637,6 +641,10 @@ class IgDmAutomationController extends Controller
         $startNow = (bool) ($validated['start_immediately'] ?? ($validated['start_now'] ?? true));
         $followBeforeDm = (bool) ($validated['follow_before_dm'] ?? false);
         $followDelaySec = max(0, min(30, (int) ($validated['follow_delay_seconds'] ?? 5)));
+        $likeBeforeDm = (bool) ($validated['like_before_dm'] ?? false);
+        $likeMin = max(1, min(10, (int) ($validated['like_posts_min'] ?? 1)));
+        $likeMax = max($likeMin, min(10, (int) ($validated['like_posts_max'] ?? 3)));
+        $likePool = max(2, min(15, (int) ($validated['like_recent_pool'] ?? 6)));
 
         $campaign = IgDmCampaign::query()->create([
             'workspace_id' => $workspaceId,
@@ -659,6 +667,10 @@ class IgDmAutomationController extends Controller
             'skip_already_dmed' => (bool) ($validated['skip_already_dmed'] ?? true),
             'follow_before_dm' => $followBeforeDm,
             'follow_delay_seconds' => $followDelaySec,
+            'like_before_dm' => $likeBeforeDm,
+            'like_posts_min' => $likeMin,
+            'like_posts_max' => $likeMax,
+            'like_recent_pool' => $likePool,
             'status' => $startNow ? 'running' : 'draft',
             'next_run_at' => $startNow ? now() : null,
             'started_at' => $startNow ? now() : null,
