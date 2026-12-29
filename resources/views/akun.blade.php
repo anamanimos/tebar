@@ -204,7 +204,7 @@
 
   <!-- Modal Hubungkan Akun Baru (WhatsApp GOWA, GOWA Existing, Remote Link, WA Newsletter) -->
   <div class="modal-backdrop" id="connect-account-modal" role="dialog" aria-modal="true" aria-labelledby="connect-account-title">
-    <div class="modal-card" style="max-width:500px;">
+    <div class="modal-card" id="connect-account-modal-card" style="max-width:500px;transition:max-width 0.18s ease;">
       <div class="modal-head">
         <h3 id="connect-account-title">Hubungkan akun baru</h3>
         <button type="button" class="btn-icon" style="width:30px;height:30px;" id="btn-close-connect-modal" aria-label="Tutup">
@@ -271,6 +271,7 @@
 
         <div class="ig-auth-tabs" role="tablist" aria-label="Metode Login Instagram">
           <button type="button" class="ig-auth-tab is-active" data-ig-tab="sessionid">Session ID</button>
+          <button type="button" class="ig-auth-tab" data-ig-tab="browser">Login Browser (Live)</button>
           <button type="button" class="ig-auth-tab" data-ig-tab="import">Import / Export JSON</button>
           @if ($isAdminUser)
             <button type="button" class="ig-auth-tab" data-ig-tab="server">Sesi Server</button>
@@ -289,6 +290,38 @@
           <div>
             <label for="ig-proxy-sid" style="display:block;font-size:12px;font-weight:600;color:var(--heading);margin-bottom:4px;">Proxy <span style="font-weight:400;color:var(--muted-text);">(opsional)</span></label>
             <input type="text" id="ig-proxy-sid" class="field-control font-mono" style="width:100%;height:34px;font-size:12px;" placeholder="http://user:pass@host:port" />
+          </div>
+        </div>
+
+        <!-- Tab 1b: Live Interactive Browser (WSS CDP Screencast via Ticket) -->
+        <div id="ig-panel-browser" style="display:none;flex-direction:column;gap:8px;">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+            <span id="ig-browser-status-badge" class="akun-conn-pill" style="font-size:11.5px;">Siap memulai browser login</span>
+            <div style="display:flex;gap:6px;align-items:center;">
+              <input type="text" id="ig-browser-proxy" class="field-control font-mono" style="width:180px;height:30px;font-size:11.5px;" placeholder="Proxy opsional..." />
+              <button type="button" class="btn-primary" id="btn-ig-browser-start" style="height:30px;padding:0 11px;font-size:12px;">Buka Browser IG</button>
+              <button type="button" class="btn-secondary" id="btn-ig-browser-stop" style="display:none;height:30px;padding:0 10px;font-size:12px;">Tutup</button>
+            </div>
+          </div>
+
+          <div id="ig-browser-stage" style="position:relative;width:100%;aspect-ratio:4/3;max-height:58vh;background:#0f172a;border:1px solid var(--border);border-radius:10px;overflow:hidden;display:flex;align-items:center;justify-content:center;outline:none;cursor:pointer;" tabindex="0">
+            <img id="ig-browser-frame" alt="Live Instagram Browser" style="display:none;width:100%;height:100%;object-fit:contain;user-select:none;-webkit-user-drag:none;" draggable="false" />
+            <div id="ig-browser-placeholder" style="text-align:center;color:#94a3b8;padding:18px;font-size:12.5px;line-height:1.5;">
+              Klik <strong>Buka Browser IG</strong> untuk menampilkan browser login Instagram di server.<br />
+              Setelah berhasil login, cookie <code>sessionid</code> otomatis tersimpan &amp; browser langsung ditutup.
+            </div>
+          </div>
+
+          <div id="ig-browser-controls" style="display:none;gap:6px;align-items:center;flex-wrap:wrap;">
+            <input type="text" id="ig-browser-type-input" class="field-control" style="flex:1;min-width:170px;height:32px;font-size:12px;" placeholder="Ketik / tempel username, password, atau OTP lalu klik Kirim..." />
+            <button type="button" class="btn-secondary" id="btn-ig-browser-send-text" style="height:32px;padding:0 10px;font-size:12px;">Kirim Teks</button>
+            <button type="button" class="btn-secondary" id="btn-ig-browser-enter" style="height:32px;padding:0 9px;font-size:11.5px;">Enter</button>
+            <button type="button" class="btn-secondary" id="btn-ig-browser-tab" style="height:32px;padding:0 9px;font-size:11.5px;">Tab</button>
+            <button type="button" class="btn-secondary" id="btn-ig-browser-backspace" style="height:32px;padding:0 9px;font-size:11.5px;">Backspace</button>
+            <button type="button" class="btn-secondary" id="btn-ig-browser-reload-ig" style="height:32px;padding:0 9px;font-size:11.5px;" title="Kembali ke halaman login Instagram">Halaman Login</button>
+          </div>
+          <div id="ig-browser-hint" style="display:none;font-size:11px;color:var(--muted-text);line-height:1.4;">
+            Klik area layar browser di atas lalu ketik langsung lewat keyboard, atau gunakan kolom bantu di atas jika ingin menempel (paste) teks/kode OTP.
           </div>
         </div>
 
@@ -423,7 +456,7 @@
 
   <!-- Modal Khusus Koneksi ke-2 Instagram (Tebar API <-> Aiograpi) -->
   <div class="modal-backdrop" id="ig-dual-link-modal" role="dialog" aria-modal="true" aria-labelledby="ig-dual-link-title">
-    <div class="modal-card" style="max-width:500px;">
+    <div class="modal-card" id="ig-dual-link-modal-card" style="max-width:500px;transition:max-width 0.18s ease;">
       <div class="modal-head">
         <div>
           <h3 id="ig-dual-link-title" style="margin:0;">Hubungkan Koneksi ke-2</h3>
@@ -446,6 +479,7 @@
 
         <div class="ig-auth-tabs" role="tablist" aria-label="Metode Koneksi ke-2 Aiograpi">
           <button type="button" class="ig-auth-tab is-active" data-dual-tab="sessionid">Session ID</button>
+          <button type="button" class="ig-auth-tab" data-dual-tab="browser">Login Browser</button>
           <button type="button" class="ig-auth-tab" data-dual-tab="import">Import JSON</button>
           @if ($isAdminUser)
             <button type="button" class="ig-auth-tab" data-dual-tab="server">Sesi Server</button>
@@ -460,6 +494,32 @@
           <div>
             <label for="dual-ig-proxy" style="display:block;font-size:12px;font-weight:600;color:var(--heading);margin-bottom:4px;">Proxy <span style="font-weight:400;color:var(--muted-text);">(opsional)</span></label>
             <input type="text" id="dual-ig-proxy" class="field-control font-mono" style="width:100%;height:34px;font-size:12px;" placeholder="http://user:pass@host:port" />
+          </div>
+        </div>
+
+        <div id="dual-panel-browser" style="display:none;flex-direction:column;gap:8px;">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+            <span id="dual-browser-status-badge" class="akun-conn-pill" style="font-size:11.5px;">Siap memulai browser login</span>
+            <div style="display:flex;gap:6px;align-items:center;">
+              <input type="text" id="dual-browser-proxy" class="field-control font-mono" style="width:170px;height:30px;font-size:11.5px;" placeholder="Proxy opsional..." />
+              <button type="button" class="btn-primary" id="btn-dual-browser-start" style="height:30px;padding:0 11px;font-size:12px;">Buka Browser IG</button>
+              <button type="button" class="btn-secondary" id="btn-dual-browser-stop" style="display:none;height:30px;padding:0 10px;font-size:12px;">Tutup</button>
+            </div>
+          </div>
+
+          <div id="dual-browser-stage" style="position:relative;width:100%;aspect-ratio:4/3;max-height:56vh;background:#0f172a;border:1px solid var(--border);border-radius:10px;overflow:hidden;display:flex;align-items:center;justify-content:center;outline:none;cursor:pointer;" tabindex="0">
+            <img id="dual-browser-frame" alt="Live Instagram Browser" style="display:none;width:100%;height:100%;object-fit:contain;user-select:none;-webkit-user-drag:none;" draggable="false" />
+            <div id="dual-browser-placeholder" style="text-align:center;color:#94a3b8;padding:18px;font-size:12.5px;line-height:1.5;">
+              Klik <strong>Buka Browser IG</strong> untuk login langsung akun ini.
+            </div>
+          </div>
+
+          <div id="dual-browser-controls" style="display:none;gap:6px;align-items:center;flex-wrap:wrap;">
+            <input type="text" id="dual-browser-type-input" class="field-control" style="flex:1;min-width:170px;height:32px;font-size:12px;" placeholder="Ketik / tempel teks atau OTP..." />
+            <button type="button" class="btn-secondary" id="btn-dual-browser-send-text" style="height:32px;padding:0 10px;font-size:12px;">Kirim Teks</button>
+            <button type="button" class="btn-secondary" id="btn-dual-browser-enter" style="height:32px;padding:0 9px;font-size:11.5px;">Enter</button>
+            <button type="button" class="btn-secondary" id="btn-dual-browser-tab" style="height:32px;padding:0 9px;font-size:11.5px;">Tab</button>
+            <button type="button" class="btn-secondary" id="btn-dual-browser-backspace" style="height:32px;padding:0 9px;font-size:11.5px;">Backspace</button>
           </div>
         </div>
 
@@ -530,12 +590,15 @@
     window.__TEBAR_IS_ADMIN__ = @json($isAdminUser);
     window.__TEBAR_ACTIVE_WS_NAME__ = @json($wsActiveName);
     window.__TEBAR_IG_SESSIONS_URL__ = @json(route('api.instagram.sessions'));
+    window.__TEBAR_IG_BROWSER_TICKET_URL__ = @json(route('api.instagram.browser-login.ticket'));
     window.__TEBAR_IG_CONNECT_URL__ = @json(route('api.instagram.connect'));
     window.__TEBAR_IG_BASE__ = @json(url('/api/instagram'));
     window.__TEBAR_IG_DELETE_BASE__ = @json(url('/instagram/connections'));
 
     (() => {
       const modal = document.getElementById('connect-account-modal');
+      const modalCard = document.getElementById('connect-account-modal-card');
+      const dualModalCard = document.getElementById('ig-dual-link-modal-card');
       const openBtn = document.getElementById('btn-open-connect-modal');
       const openMobileBtn = document.getElementById('btn-open-connect-modal-mobile');
       const closeBtn = document.getElementById('btn-close-connect-modal');
@@ -577,6 +640,8 @@
 
       function closeModal() {
         stopPoll();
+        mainBrowserCtrl?.stop();
+        if (modalCard) modalCard.style.maxWidth = '500px';
         modal?.classList.remove('open');
       }
 
@@ -844,9 +909,271 @@
       const igTabs = Array.from(document.querySelectorAll('[data-ig-tab]'));
       const igPanels = {
         sessionid: document.getElementById('ig-panel-sessionid'),
+        browser: document.getElementById('ig-panel-browser'),
         import: document.getElementById('ig-panel-import'),
         server: document.getElementById('ig-panel-server'),
       };
+
+      function createWssBrowserLoginController(opts) {
+        const badgeEl = document.getElementById(opts.badgeId);
+        const startBtn = document.getElementById(opts.startBtnId);
+        const stopBtn = document.getElementById(opts.stopBtnId);
+        const proxyInput = document.getElementById(opts.proxyInputId);
+        const stageEl = document.getElementById(opts.stageId);
+        const frameEl = document.getElementById(opts.frameId);
+        const placeholderEl = document.getElementById(opts.placeholderId);
+        const controlsEl = document.getElementById(opts.controlsId);
+        const hintEl = opts.hintId ? document.getElementById(opts.hintId) : null;
+        const typeInput = document.getElementById(opts.typeInputId);
+        const sendTextBtn = document.getElementById(opts.sendTextBtnId);
+        const enterBtn = document.getElementById(opts.enterBtnId);
+        const tabBtn = document.getElementById(opts.tabBtnId);
+        const backspaceBtn = document.getElementById(opts.backspaceBtnId);
+        const reloadIgBtn = opts.reloadIgBtnId ? document.getElementById(opts.reloadIgBtnId) : null;
+
+        let ws = null;
+        let streamW = 1024;
+        let streamH = 768;
+        let lastMoveAt = 0;
+
+        function setBadge(text, tone = 'neutral') {
+          if (!badgeEl) return;
+          badgeEl.textContent = text;
+          badgeEl.className = 'akun-conn-pill' + (tone === 'ok' ? ' is-ok' : (tone === 'warn' ? ' is-warn' : ''));
+        }
+
+        function setError(msg) {
+          const target = opts.getErrorEl?.();
+          if (!target) return;
+          target.style.display = msg ? 'block' : 'none';
+          target.textContent = msg || '';
+        }
+
+        function setRunningUi(running) {
+          if (startBtn) startBtn.style.display = running ? 'none' : '';
+          if (stopBtn) stopBtn.style.display = running ? '' : 'none';
+          if (controlsEl) controlsEl.style.display = running ? 'flex' : 'none';
+          if (hintEl) hintEl.style.display = running ? 'block' : 'none';
+          if (frameEl) frameEl.style.display = running ? 'block' : 'none';
+          if (placeholderEl) placeholderEl.style.display = running ? 'none' : 'block';
+        }
+
+        function sendMsg(payload) {
+          if (ws && ws.readyState === WebSocket.OPEN) {
+            ws.send(JSON.stringify(payload));
+          }
+        }
+
+        function stop(quiet = false) {
+          if (ws) {
+            try {
+              if (ws.readyState === WebSocket.OPEN) {
+                ws.send(JSON.stringify({ type: 'close' }));
+              }
+              ws.close();
+            } catch {}
+            ws = null;
+          }
+          setRunningUi(false);
+          if (!quiet) setBadge('Siap memulai browser login', 'neutral');
+        }
+
+        function computeCoords(e) {
+          const target = frameEl && frameEl.style.display !== 'none' ? frameEl : stageEl;
+          if (!target) return { x: 0, y: 0 };
+          const rect = target.getBoundingClientRect();
+          if (!rect.width || !rect.height) return { x: 0, y: 0 };
+          const rx = (e.clientX - rect.left) / rect.width;
+          const ry = (e.clientY - rect.top) / rect.height;
+          return {
+            x: Math.max(0, Math.min(streamW - 1, Math.round(rx * streamW))),
+            y: Math.max(0, Math.min(streamH - 1, Math.round(ry * streamH))),
+          };
+        }
+
+        async function start() {
+          stop(true);
+          setError('');
+          if (startBtn) startBtn.disabled = true;
+          setBadge('Membuat tiket sesi browser...', 'warn');
+
+          try {
+            const linkTarget = opts.getLinkTarget?.() || null;
+            const proxy = proxyInput?.value.trim() || '';
+            const res = await fetch(window.__TEBAR_IG_BROWSER_TICKET_URL__, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-CSRF-TOKEN': csrf },
+              body: JSON.stringify({
+                workspace_id: window.__TEBAR_ACTIVE_WORKSPACE_ID__ || '',
+                tebar_account_id: linkTarget?.id || null,
+                tebar_username: linkTarget?.username ? String(linkTarget.username).replace(/^@/, '') : null,
+                proxy: proxy || null,
+                width: streamW,
+                height: streamH,
+              }),
+            });
+            const ticketData = await res.json().catch(() => ({}));
+            if (!res.ok || !ticketData.ok || !ticketData.ws_url) {
+              throw new Error(ticketData.message || 'Gagal meminta tiket browser login.');
+            }
+
+            streamW = Number(ticketData.width || 1024);
+            streamH = Number(ticketData.height || 768);
+            const activeSessionName = ticketData.session_name;
+
+            setRunningUi(true);
+            setBadge('Membuka Chromium headless...', 'warn');
+
+            ws = new WebSocket(ticketData.ws_url);
+
+            ws.onmessage = async (ev) => {
+              let msg;
+              try { msg = JSON.parse(ev.data); } catch { return; }
+
+              if (msg.type === 'frame' && msg.data && frameEl) {
+                frameEl.src = 'data:image/jpeg;base64,' + msg.data;
+              } else if (msg.type === 'status') {
+                if (msg.status === 'launching') setBadge('Meluncurkan browser Instagram...', 'warn');
+                else if (msg.status === 'ready') {
+                  setBadge('Siap — silakan login Instagram di layar', 'ok');
+                  stageEl?.focus();
+                } else if (msg.status === 'saving') {
+                  setBadge('Menyimpan session Instagram...', 'warn');
+                }
+              } else if (msg.type === 'login_success') {
+                setBadge(`Login berhasil (@${msg.username || activeSessionName}) — menautkan...`, 'ok');
+                const targetSession = msg.session_name || activeSessionName;
+                if (ws) {
+                  try { ws.close(); } catch {}
+                  ws = null;
+                }
+                try {
+                  await sendIgConnectRequest({
+                    mode: 'browser_login',
+                    session_name: targetSession,
+                    proxy: proxy || null,
+                  }, linkTarget);
+                } catch (err) {
+                  setRunningUi(false);
+                  setError(err.message || 'Login berhasil di server tetapi gagal menyimpan ke workspace.');
+                  setBadge('Gagal menautkan ke workspace', 'warn');
+                }
+              } else if (msg.type === 'error') {
+                setError(msg.detail || 'Browser login mengalami error.');
+                stop(true);
+                setBadge('Koneksi browser terputus', 'warn');
+              }
+            };
+
+            ws.onerror = () => {
+              setError('Koneksi WebSocket ke server Aiograpi gagal.');
+              stop(true);
+              setBadge('Koneksi WebSocket gagal', 'warn');
+            };
+
+            ws.onclose = () => {
+              ws = null;
+            };
+          } catch (err) {
+            setRunningUi(false);
+            setError(err.message || 'Gagal memulai browser login.');
+            setBadge('Gagal memulai browser', 'warn');
+          } finally {
+            if (startBtn) startBtn.disabled = false;
+          }
+        }
+
+        startBtn?.addEventListener('click', start);
+        stopBtn?.addEventListener('click', () => stop(false));
+
+        stageEl?.addEventListener('mousedown', (e) => {
+          if (!ws || ws.readyState !== WebSocket.OPEN) return;
+          e.preventDefault();
+          stageEl.focus();
+          const { x, y } = computeCoords(e);
+          const btnMap = { 0: 'left', 1: 'middle', 2: 'right' };
+          sendMsg({ type: 'click', x, y, button: btnMap[e.button] || 'left', clickCount: e.detail >= 2 ? 2 : 1 });
+        });
+
+        stageEl?.addEventListener('mousemove', (e) => {
+          if (!ws || ws.readyState !== WebSocket.OPEN) return;
+          const now = performance.now();
+          if (now - lastMoveAt < 50) return;
+          lastMoveAt = now;
+          const { x, y } = computeCoords(e);
+          sendMsg({ type: 'move', x, y });
+        });
+
+        stageEl?.addEventListener('wheel', (e) => {
+          if (!ws || ws.readyState !== WebSocket.OPEN) return;
+          e.preventDefault();
+          sendMsg({ type: 'wheel', deltaX: Math.round(e.deltaX), deltaY: Math.round(e.deltaY) });
+        }, { passive: false });
+
+        stageEl?.addEventListener('keydown', (e) => {
+          if (!ws || ws.readyState !== WebSocket.OPEN) return;
+          if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'v') return;
+          e.preventDefault();
+          if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+            sendMsg({ type: 'type', text: e.key });
+          } else {
+            const allowedSpecial = ['Enter', 'Backspace', 'Tab', 'Escape', 'Delete', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'];
+            if (allowedSpecial.includes(e.key)) {
+              sendMsg({ type: 'key', key: e.key });
+            }
+          }
+        });
+
+        stageEl?.addEventListener('paste', (e) => {
+          if (!ws || ws.readyState !== WebSocket.OPEN) return;
+          const pasted = e.clipboardData?.getData('text') || '';
+          if (pasted) {
+            e.preventDefault();
+            sendMsg({ type: 'type', text: pasted });
+          }
+        });
+
+        const sendHelperText = () => {
+          const val = typeInput?.value || '';
+          if (!val || !ws || ws.readyState !== WebSocket.OPEN) return;
+          sendMsg({ type: 'type', text: val });
+          typeInput.value = '';
+          stageEl?.focus();
+        };
+        sendTextBtn?.addEventListener('click', sendHelperText);
+        typeInput?.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            sendHelperText();
+          }
+        });
+        enterBtn?.addEventListener('click', () => { sendMsg({ type: 'key', key: 'Enter' }); stageEl?.focus(); });
+        tabBtn?.addEventListener('click', () => { sendMsg({ type: 'key', key: 'Tab' }); stageEl?.focus(); });
+        backspaceBtn?.addEventListener('click', () => { sendMsg({ type: 'key', key: 'Backspace' }); stageEl?.focus(); });
+        reloadIgBtn?.addEventListener('click', () => { sendMsg({ type: 'goto', url: 'https://www.instagram.com/accounts/login/' }); stageEl?.focus(); });
+
+        return { stop };
+      }
+
+      const mainBrowserCtrl = createWssBrowserLoginController({
+        badgeId: 'ig-browser-status-badge',
+        startBtnId: 'btn-ig-browser-start',
+        stopBtnId: 'btn-ig-browser-stop',
+        proxyInputId: 'ig-browser-proxy',
+        stageId: 'ig-browser-stage',
+        frameId: 'ig-browser-frame',
+        placeholderId: 'ig-browser-placeholder',
+        controlsId: 'ig-browser-controls',
+        hintId: 'ig-browser-hint',
+        typeInputId: 'ig-browser-type-input',
+        sendTextBtnId: 'btn-ig-browser-send-text',
+        enterBtnId: 'btn-ig-browser-enter',
+        tabBtnId: 'btn-ig-browser-tab',
+        backspaceBtnId: 'btn-ig-browser-backspace',
+        reloadIgBtnId: 'btn-ig-browser-reload-ig',
+        getErrorEl: () => igErrorEl,
+        getLinkTarget: () => null,
+      });
 
       function showIgError(msg) {
         if (!igErrorEl) return;
@@ -918,14 +1245,20 @@
         if (tab === 'server' && !window.__TEBAR_IS_ADMIN__) {
           tab = 'sessionid';
         }
+        if (igActiveTab === 'browser' && tab !== 'browser') {
+          mainBrowserCtrl?.stop();
+        }
         igActiveTab = tab;
         showIgError('');
         igTabs.forEach((b) => b.classList.toggle('is-active', b.getAttribute('data-ig-tab') === tab));
         Object.entries(igPanels).forEach(([k, el]) => {
           if (el) el.style.display = k === tab ? 'flex' : 'none';
         });
+        if (modalCard) {
+          modalCard.style.maxWidth = tab === 'browser' ? '820px' : '500px';
+        }
         if (igSubmitBtn) {
-          igSubmitBtn.style.display = tab === 'server' ? 'none' : '';
+          igSubmitBtn.style.display = (tab === 'server' || tab === 'browser') ? 'none' : '';
         }
         if (tab === 'server') {
           loadServerSessionsInto(document.getElementById('ig-server-sessions-list'), (s) => submitIgConnect({ mode: 'server_session', session_name: s.session_name }), true, igErrorEl);
@@ -1110,7 +1443,11 @@
       }
 
       document.getElementById('btn-choose-ig-aiograpi')?.addEventListener('click', openIgStep);
-      document.getElementById('btn-ig-back')?.addEventListener('click', () => showStep(step1));
+      document.getElementById('btn-ig-back')?.addEventListener('click', () => {
+        mainBrowserCtrl?.stop();
+        if (modalCard) modalCard.style.maxWidth = '500px';
+        showStep(step1);
+      });
 
       // Dedicated Dual-Connection Modal (#ig-dual-link-modal)
       const dualModal = document.getElementById('ig-dual-link-modal');
@@ -1125,6 +1462,7 @@
       const dualTabs = Array.from(document.querySelectorAll('[data-dual-tab]'));
       const dualPanels = {
         sessionid: document.getElementById('dual-panel-sessionid'),
+        browser: document.getElementById('dual-panel-browser'),
         import: document.getElementById('dual-panel-import'),
         server: document.getElementById('dual-panel-server'),
       };
@@ -1133,7 +1471,27 @@
       let dualTargetTebarAcc = null;
       let dualTargetAiConn = null;
 
+      const dualBrowserCtrl = createWssBrowserLoginController({
+        badgeId: 'dual-browser-status-badge',
+        startBtnId: 'btn-dual-browser-start',
+        stopBtnId: 'btn-dual-browser-stop',
+        proxyInputId: 'dual-browser-proxy',
+        stageId: 'dual-browser-stage',
+        frameId: 'dual-browser-frame',
+        placeholderId: 'dual-browser-placeholder',
+        controlsId: 'dual-browser-controls',
+        typeInputId: 'dual-browser-type-input',
+        sendTextBtnId: 'btn-dual-browser-send-text',
+        enterBtnId: 'btn-dual-browser-enter',
+        tabBtnId: 'btn-dual-browser-tab',
+        backspaceBtnId: 'btn-dual-browser-backspace',
+        getErrorEl: () => dualAddErrEl,
+        getLinkTarget: () => dualTargetTebarAcc,
+      });
+
       function closeDualModal() {
+        dualBrowserCtrl?.stop();
+        if (dualModalCard) dualModalCard.style.maxWidth = '500px';
         dualModal?.classList.remove('open');
         dualTargetTebarAcc = null;
         dualTargetAiConn = null;
@@ -1148,13 +1506,19 @@
 
       function switchDualTab(tab) {
         if (tab === 'server' && !window.__TEBAR_IS_ADMIN__) tab = 'sessionid';
+        if (dualActiveTab === 'browser' && tab !== 'browser') {
+          dualBrowserCtrl?.stop();
+        }
         dualActiveTab = tab;
         if (dualAddErrEl) { dualAddErrEl.style.display = 'none'; dualAddErrEl.textContent = ''; }
         dualTabs.forEach((b) => b.classList.toggle('is-active', b.getAttribute('data-dual-tab') === tab));
         Object.entries(dualPanels).forEach(([k, el]) => {
           if (el) el.style.display = k === tab ? 'flex' : 'none';
         });
-        if (dualSubmitBtn) dualSubmitBtn.style.display = tab === 'server' ? 'none' : '';
+        if (dualModalCard) {
+          dualModalCard.style.maxWidth = tab === 'browser' ? '820px' : '500px';
+        }
+        if (dualSubmitBtn) dualSubmitBtn.style.display = (tab === 'server' || tab === 'browser') ? 'none' : '';
         if (tab === 'server') {
           loadServerSessionsInto(
             document.getElementById('dual-server-sessions-list'),

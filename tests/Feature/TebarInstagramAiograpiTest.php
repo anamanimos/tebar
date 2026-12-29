@@ -321,4 +321,83 @@ class TebarInstagramAiograpiTest extends TestCase
         ])->assertStatus(422)
             ->assertJsonPath('ok', false);
     }
+
+    public function test_browser_login_ticket_and_connect_mode_work_for_workspace_user(): void
+    {
+        $user = User::factory()->create(['role' => User::ROLE_USER]);
+        $ws = Workspace::query()->create([
+            'id' => 'ws-browser-1',
+            'name' => 'WS Browser',
+            'owner_id' => $user->id,
+        ]);
+        $this->actingAs($user);
+        $this->session(['tebar_profile_id' => $ws->id]);
+
+        config([
+            'services.tebar.api_key' => null,
+            'services.aiograpi.base_url' => 'https://aiograpi.nams.my.id',
+            'services.aiograpi.api_key' => 'aio_secret_browser',
+        ]);
+
+        Http::fake([
+            'https://aiograpi.nams.my.id/api/auth/browser-login/ticket' => Http::response([
+                'ok' => true,
+                'ticket' => 'tkt_abc123',
+                'session_name' => 'ig_seragam',
+                'expires_in' => 120,
+            ], 200),
+            'https://aiograpi.nams.my.id/api/session/export*' => Http::response([
+                'session_name' => 'ig_seragam',
+                'settings' => [
+                    'uuids' => ['uuid' => 'u-browser'],
+                    'cookies' => ['sessionid' => 'browser-sid-999'],
+                ],
+            ], 200),
+            'https://aiograpi.nams.my.id/api/call/account_info' => Http::response([
+                'ok' => true,
+                'method' => 'account_info',
+                'result' => [
+                    'pk' => '777888999',
+                    'username' => 'seragam_live',
+                    'full_name' => 'Seragam Live Browser',
+                    'profile_pic_url' => 'https://cdn.example.com/browser-ig.jpg',
+                ],
+            ], 200),
+        ]);
+
+        // UI exposes Login Browser (Live) tab and ticket route, without exposing master API key
+        $this->get('/akun')
+            ->assertOk()
+            ->assertSee('data-ig-tab="browser"', false)
+            ->assertSee('btn-ig-browser-start', false)
+            ->assertDontSee('aio_secret_browser', false);
+
+        // Request single-use WebSocket ticket
+        $this->postJson('/api/instagram/browser-login/ticket', [
+            'workspace_id' => $ws->id,
+            'tebar_username' => '@seragam',
+        ])->assertOk()
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('ticket', 'tkt_abc123')
+            ->assertJsonPath('session_name', 'ig_seragam')
+            ->assertJsonPath('ws_url', 'wss://aiograpi.nams.my.id/api/auth/browser-login/ws?ticket=tkt_abc123&width=1024&height=768');
+
+        // After WS sends login_success, connect endpoint attaches browser_login session to workspace
+        $this->postJson('/api/instagram/connect', [
+            'mode' => 'browser_login',
+            'session_name' => 'ig_seragam',
+            'workspace_id' => $ws->id,
+        ])->assertCreated()
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('session_name', 'ig_seragam')
+            ->assertJsonPath('username', 'seragam_live');
+
+        $this->assertDatabaseHas('instagram_connections', [
+            'session_name' => 'ig_seragam',
+            'workspace_id' => $ws->id,
+            'login_method' => 'browser_login',
+            'username' => 'seragam_live',
+            'status' => 'active',
+        ]);
+    }
 }

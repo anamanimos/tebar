@@ -84,13 +84,59 @@ class InstagramController extends Controller
     }
 
     /**
-     * Connect an Instagram account via Aiograpi (`sessionid`, `import_json`, `import_file`, or admin `server_session`).
+     * Issue a single-use WebSocket ticket for interactive browser login without exposing Aiograpi API Key.
+     */
+    public function browserLoginTicket(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'workspace_id' => ['nullable', 'string', 'max:120'],
+            'tebar_account_id' => ['nullable', 'string', 'max:120'],
+            'tebar_username' => ['nullable', 'string', 'max:120'],
+            'proxy' => ['nullable', 'string', 'max:255'],
+            'width' => ['nullable', 'integer', 'min:360', 'max:1280'],
+            'height' => ['nullable', 'integer', 'min:480', 'max:1080'],
+        ]);
+
+        $user = $request->user();
+        $resolver = app(WorkspaceContextResolver::class);
+        $workspaceId = trim((string) ($validated['workspace_id'] ?? $resolver->activeWorkspaceId($request, $user)));
+        if ($workspaceId !== '' && $user && ! $user->canAccessWorkspaceId($workspaceId)) {
+            return response()->json(['ok' => false, 'message' => 'Anda tidak memiliki akses ke workspace ini.'], 403);
+        }
+
+        $tebarHandle = ltrim(trim((string) ($validated['tebar_username'] ?? '')), '@');
+        $baseSeed = $tebarHandle !== '' ? 'ig_'.$tebarHandle : 'ig_'.Str::lower(Str::random(8));
+        $sessionName = $this->aiograpi->sanitizeSessionName($baseSeed);
+        if (InstagramConnection::query()->where('session_name', $sessionName)->exists()) {
+            $sessionName = $this->aiograpi->sanitizeSessionName($sessionName.'_'.Str::lower(Str::random(4)));
+        }
+
+        try {
+            $ticketData = $this->aiograpi->createBrowserLoginTicket(
+                $sessionName,
+                $validated['proxy'] ?? null,
+                120,
+                (int) ($validated['width'] ?? 1024),
+                (int) ($validated['height'] ?? 768),
+            );
+        } catch (Throwable $e) {
+            return response()->json([
+                'ok' => false,
+                'message' => $e->getMessage(),
+            ], 422);
+        }
+
+        return response()->json($ticketData);
+    }
+
+    /**
+     * Connect an Instagram account via Aiograpi (`sessionid`, `browser_login`, `import_json`, `import_file`, or admin `server_session`).
      * Supports linking with an existing Tebar account (`tebar_account_id`) so the account has 2 connections.
      */
     public function connect(Request $request): JsonResponse
     {
         $validated = $request->validate([
-            'mode' => ['required', 'string', 'in:sessionid,import_json,import_file,server_session'],
+            'mode' => ['required', 'string', 'in:sessionid,import_json,import_file,server_session,browser_login'],
             'session_name' => ['nullable', 'string', 'max:120'],
             'workspace_id' => ['nullable', 'string', 'max:120'],
             'tebar_account_id' => ['nullable', 'string', 'max:120'],
@@ -141,6 +187,7 @@ class InstagramController extends Controller
         try {
             $authResult = match ($mode) {
                 'sessionid' => $this->handleSessionIdConnect($validated, $sessionName),
+                'browser_login' => $this->handleBrowserLoginConnect($validated, $sessionName),
                 'import_json' => $this->handleImportJsonConnect($validated, $sessionName),
                 'import_file' => $this->handleImportFileConnect($request, $validated, $sessionName),
                 'server_session' => $this->aiograpi->attachServerSession($sessionName),
@@ -417,6 +464,19 @@ class InstagramController extends Controller
         }
 
         return $this->aiograpi->loginBySessionId($sessionId, $sessionName, $validated['proxy'] ?? null);
+    }
+
+    /**
+     * @param  array<string, mixed>  $validated
+     * @return array<string, mixed>
+     */
+    private function handleBrowserLoginConnect(array $validated, string $sessionName): array
+    {
+        if (trim((string) ($validated['session_name'] ?? '')) === '') {
+            throw new \InvalidArgumentException('Nama session hasil browser login tidak ditemukan.');
+        }
+
+        return $this->aiograpi->attachServerSession($sessionName, $validated['proxy'] ?? null);
     }
 
     /**

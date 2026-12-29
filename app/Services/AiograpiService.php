@@ -233,6 +233,54 @@ class AiograpiService
     }
 
     /**
+     * Issue a short-lived single-use browser-login ticket via POST /api/auth/browser-login/ticket
+     * so the frontend WebSocket never handles the master Aiograpi API key.
+     *
+     * @return array{ok: bool, ticket: string, session_name: string, expires_in: int, ws_url: string, width: int, height: int}
+     */
+    public function createBrowserLoginTicket(
+        string $sessionName,
+        ?string $proxy = null,
+        int $ttlSeconds = 120,
+        int $width = 1024,
+        int $height = 768
+    ): array {
+        $cfg = $this->requireConfigured();
+        $cleanSessionName = $this->sanitizeSessionName($sessionName);
+        $ttl = max(30, min(300, $ttlSeconds));
+        $w = max(360, min(1280, $width));
+        $h = max(480, min(1080, $height));
+
+        $payload = [
+            'session_name' => $cleanSessionName,
+            'proxy' => ($proxy !== null && trim($proxy) !== '') ? trim($proxy) : null,
+            'ttl_seconds' => $ttl,
+        ];
+
+        $res = $this->httpClient($cfg['api_key'], $cfg['timeout'])
+            ->post($cfg['base_url'].'/api/auth/browser-login/ticket', $payload);
+
+        $body = $res->json();
+        $ticket = is_array($body) ? trim((string) ($body['ticket'] ?? '')) : '';
+        if (! $res->successful() || empty($body['ok']) || $ticket === '') {
+            throw new RuntimeException($this->extractError($body, 'Gagal membuat tiket browser login (HTTP '.$res->status().').'));
+        }
+
+        $wsBase = preg_replace('/^http(s?):/i', 'ws$1:', $cfg['base_url']) ?: $cfg['base_url'];
+        $wsUrl = rtrim($wsBase, '/').'/api/auth/browser-login/ws?ticket='.urlencode($ticket).'&width='.$w.'&height='.$h;
+
+        return [
+            'ok' => true,
+            'ticket' => $ticket,
+            'session_name' => (string) ($body['session_name'] ?? $cleanSessionName),
+            'expires_in' => (int) ($body['expires_in'] ?? $ttl),
+            'ws_url' => $wsUrl,
+            'width' => $w,
+            'height' => $h,
+        ];
+    }
+
+    /**
      * Authenticate via Instagram username/password (alternative method).
      *
      * @return array{
