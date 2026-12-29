@@ -154,12 +154,15 @@ class PostController extends Controller
                 $aiograpiTargets[] = $t;
             } else {
                 // Remove composer-internal keys before forwarding to Tebar API
-                unset($opts['publish_via'], $opts['video_as']);
+                unset($opts['publish_via'], $opts['video_as'], $opts['reel_cover_mode'], $opts['cover_name'], $opts['cover_preview_url'], $opts['cover_media_asset_id']);
                 $cleanTarget = ['account_id' => $aid];
                 if (array_key_exists('content', $t)) {
                     $cleanTarget['content'] = $t['content'];
                 }
                 if ($opts !== []) {
+                    if (array_key_exists('thumb_offset_ms', $opts) && $opts['thumb_offset_ms'] !== '' && $opts['thumb_offset_ms'] !== null) {
+                        $opts['thumb_offset_ms'] = max(0, (int) $opts['thumb_offset_ms']);
+                    }
                     $cleanTarget['options'] = $opts;
                 }
                 $tebarTargets[] = $cleanTarget;
@@ -252,6 +255,51 @@ class PostController extends Controller
                     if ($uploadedId !== '') {
                         $asset->update(['tebar_media_id' => $uploadedId]);
                         $tebarMediaIds[] = $uploadedId;
+                    }
+                }
+            }
+
+            foreach ($tebarTargets as $idx => $t) {
+                $coverRef = trim((string) ($t['options']['cover_media_id'] ?? ''));
+                if (str_starts_with($coverRef, 'local:')) {
+                    $coverAssetId = (int) substr($coverRef, 6);
+                    /** @var MediaAsset|null $coverAsset */
+                    $coverAsset = $coverAssetId > 0 ? MediaAsset::query()->find($coverAssetId) : null;
+                    if (! $coverAsset || ! is_string($coverAsset->disk_path) || $coverAsset->disk_path === '' || ! Storage::disk('local')->exists($coverAsset->disk_path)) {
+                        return response()->json([
+                            'ok' => false,
+                            'error' => ['message' => 'File gambar Cover Reels lokal tidak ditemukan untuk diunggah ke Tebar API.'],
+                        ], 422);
+                    }
+                    if (is_string($coverAsset->tebar_media_id) && $coverAsset->tebar_media_id !== '') {
+                        $tebarTargets[$idx]['options']['cover_media_id'] = $coverAsset->tebar_media_id;
+                    } else {
+                        $coverFilename = (string) ($coverAsset->renamed_name ?: ($coverAsset->original_name ?: $coverAsset->stored_file));
+                        $coverAbs = Storage::disk('local')->path($coverAsset->disk_path);
+                        $coverStream = is_file($coverAbs) ? @fopen($coverAbs, 'rb') : false;
+                        try {
+                            $coverPayload = is_resource($coverStream) ? $coverStream : (string) Storage::disk('local')->get($coverAsset->disk_path);
+                            $coverUp = $this->postService->uploadMedia($coverFilename, $coverPayload, $sessionKey, $sessionProfile);
+                        } finally {
+                            if (is_resource($coverStream)) {
+                                @fclose($coverStream);
+                            }
+                        }
+                        if (! ($coverUp['ok'] ?? false)) {
+                            return response()->json([
+                                'ok' => false,
+                                'error' => $coverUp['error'] ?? ['message' => 'Gagal mengunggah gambar Cover Reels ke Tebar API.'],
+                            ], ($coverUp['status'] ?? 422) >= 400 ? (int) $coverUp['status'] : 422);
+                        }
+                        $uploadedCoverId = (string) ($coverUp['body']['data']['id'] ?? $coverUp['body']['id'] ?? '');
+                        if ($uploadedCoverId === '') {
+                            return response()->json([
+                                'ok' => false,
+                                'error' => ['message' => 'Server Tebar API tidak mengembalikan ID media untuk Cover Reels.'],
+                            ], 422);
+                        }
+                        $coverAsset->update(['tebar_media_id' => $uploadedCoverId]);
+                        $tebarTargets[$idx]['options']['cover_media_id'] = $uploadedCoverId;
                     }
                 }
             }

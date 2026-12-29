@@ -797,4 +797,99 @@ class TebarPostsTest extends TestCase
             return $fileParts->count() === 2;
         });
     }
+
+    public function test_posts_create_forwards_instagram_reel_cover_media_id_and_thumb_offset_ms(): void
+    {
+        config([
+            'services.tebar.base_url' => 'https://api.tebar.app/v1',
+            'services.tebar.api_key' => 'tb_live_reel_cover',
+            'services.tebar.profile_id' => 'prof-reel',
+        ]);
+
+        // Upload cover image locally only first (skip_tebar=1) so store() exercises lazy upload of local:<id>
+        $coverAssetId = $this->postJson('/api/media/upload', [
+            'file' => UploadedFile::fake()->image('reel-cover.jpg', 1080, 1920),
+            'skip_tebar' => '1',
+        ])->assertCreated()
+            ->json('media_asset_id');
+
+        Http::fake([
+            'https://api.tebar.app/v1/accounts*' => Http::response([
+                'data' => [
+                    [
+                        'id' => 'acc-ig-reel',
+                        'profile_id' => 'prof-reel',
+                        'platform' => 'instagram',
+                        'username' => 'toko_reel',
+                        'display_name' => 'Toko Reel IG',
+                        'status' => 'active',
+                    ],
+                    [
+                        'id' => 'acc-ig-reel-2',
+                        'profile_id' => 'prof-reel',
+                        'platform' => 'instagram',
+                        'username' => 'toko_reel_2',
+                        'display_name' => 'Toko Reel IG 2',
+                        'status' => 'active',
+                    ],
+                ],
+            ], 200),
+            'https://api.tebar.app/v1/media/upload*' => Http::response([
+                'data' => ['id' => 'tebar-cover-991'],
+            ], 201),
+            'https://api.tebar.app/v1/posts*' => Http::response([
+                'data' => ['id' => 'post-reel-100', 'status' => 'scheduled'],
+            ], 201),
+        ]);
+
+        $this->postJson('/api/posts', [
+            'content' => 'Reels produk baru dengan cover kustom',
+            'media_ids' => ['tebar-video-123'],
+            'targets' => [
+                [
+                    'account_id' => 'acc-ig-reel',
+                    'publish_via' => 'tebar',
+                    'options' => [
+                        'format' => 'feed',
+                        'share_to_feed' => true,
+                        'reel_cover_mode' => 'custom',
+                        'cover_media_id' => 'local:'.$coverAssetId,
+                        'cover_media_asset_id' => $coverAssetId,
+                        'cover_name' => 'reel-cover.jpg',
+                        'cover_preview_url' => 'https://tebar.test/api/gallery/'.$coverAssetId.'/preview',
+                    ],
+                ],
+                [
+                    'account_id' => 'acc-ig-reel-2',
+                    'publish_via' => 'tebar',
+                    'options' => [
+                        'format' => 'feed',
+                        'reel_cover_mode' => 'offset',
+                        'thumb_offset_ms' => '4500',
+                    ],
+                ],
+            ],
+            'scheduled_at' => '2026-12-30T11:00',
+        ])->assertCreated()
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('tebar_dispatched', true);
+
+        Http::assertSent(fn ($req) => $req->method() === 'POST'
+            && str_contains($req->url(), '/v1/media/upload?name=reel-cover.jpg'));
+
+        Http::assertSent(function ($req) {
+            if ($req->method() !== 'POST' || ! str_ends_with($req->url(), '/v1/posts')) {
+                return false;
+            }
+            $t0 = $req['targets'][0]['options'] ?? [];
+            $t1 = $req['targets'][1]['options'] ?? [];
+
+            return ($t0['cover_media_id'] ?? null) === 'tebar-cover-991'
+                && ! array_key_exists('reel_cover_mode', $t0)
+                && ! array_key_exists('cover_name', $t0)
+                && ! array_key_exists('cover_preview_url', $t0)
+                && ! array_key_exists('cover_media_asset_id', $t0)
+                && ($t1['thumb_offset_ms'] ?? null) === 4500;
+        });
+    }
 }
