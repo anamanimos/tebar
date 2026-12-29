@@ -26,7 +26,6 @@
         'id' => (int) $m->id,
         'slug' => (string) $m->slug,
         'name' => (string) $m->name,
-        'description' => (string) ($m->description ?? ''),
         'is_public' => (bool) $m->is_public,
         'items' => is_array($m->items) ? $m->items : [],
         'public_url' => route('api.public.menus.show', ['slug' => $m->slug]),
@@ -46,12 +45,24 @@
       height: 36px;
       font-size: 13px;
     }
-    .mb-page select.field-control {
-      padding-right: 28px;
+    .mb-top-card {
+      padding: 16px 18px;
+      margin-bottom: 16px;
+    }
+    .mb-top-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.4fr);
+      gap: 12px;
+      align-items: end;
+    }
+    @media (max-width: 960px) {
+      .mb-top-grid {
+        grid-template-columns: 1fr;
+      }
     }
     .mb-split-grid {
       display: grid;
-      grid-template-columns: 320px minmax(0, 1fr);
+      grid-template-columns: 300px minmax(0, 1fr);
       gap: 16px;
       align-items: start;
     }
@@ -65,22 +76,6 @@
       flex-direction: column;
       gap: 14px;
       min-width: 0;
-    }
-    .mb-grid-2 {
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 10px;
-    }
-    .mb-grid-3 {
-      display: grid;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-      gap: 12px;
-    }
-    @media (max-width: 780px) {
-      .mb-grid-3,
-      .mb-grid-2 {
-        grid-template-columns: 1fr;
-      }
     }
     .mb-card-pad {
       padding: 16px 18px;
@@ -107,12 +102,10 @@
       color: var(--heading);
       margin-bottom: 5px;
     }
-    .mb-endpoint-pill-row {
+    .mb-url-join {
       display: flex;
       align-items: center;
       gap: 6px;
-      flex-wrap: wrap;
-      margin-top: 8px;
     }
     .mb-tree-list {
       list-style: none;
@@ -130,9 +123,6 @@
       display: flex;
       flex-direction: column;
       gap: 8px;
-    }
-    .mb-item-wrap {
-      position: relative;
     }
     .mb-item-card {
       background: var(--surface);
@@ -200,7 +190,7 @@
     }
     .mb-item-url {
       font-family: var(--font-mono);
-      font-size: 11px;
+      font-size: 11.5px;
       color: var(--muted-text);
       white-space: nowrap;
       overflow: hidden;
@@ -226,14 +216,13 @@
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      transition: background-color 120ms ease, color 120ms ease;
     }
     .mb-icon-mini:hover {
       background: var(--surface-muted);
       color: var(--foreground);
     }
     .mb-item-editor {
-      padding: 14px;
+      padding: 12px 14px;
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));
       gap: 10px 12px;
@@ -269,18 +258,9 @@
       font-family: var(--font-mono);
       font-size: 12px;
       line-height: 1.55;
-      max-height: 300px;
+      max-height: 280px;
       overflow: auto;
       white-space: pre;
-    }
-    .mb-switch-label {
-      display: inline-flex;
-      align-items: center;
-      gap: 9px;
-      font-size: 12.5px;
-      font-weight: 600;
-      color: var(--heading);
-      cursor: pointer;
     }
   </style>
 
@@ -297,7 +277,7 @@
             <span class="role-pill is-admin">Admin</span>
             <span class="badge-status connected" id="mb-public-status-badge"><span class="dot"></span><span id="mb-public-status-pill">{{ ($initialMenu['is_public'] ?? true) ? 'Publik JSON API' : 'Privat' }}</span></span>
           </div>
-          <p class="section-sub">Susun navigasi bertingkat ala WordPress untuk aplikasi pendamping (akses publik JSON + CORS).</p>
+          <p class="section-sub">Susun menu (Teks &amp; URL) dengan drag &amp; drop ala WordPress untuk aplikasi pendamping.</p>
         </div>
       </div>
 
@@ -319,134 +299,87 @@
       </div>
     </div>
 
+    <!-- Compact Top Bar: Menu Name, Slug & Public JSON URL -->
+    <section class="card mb-top-card">
+      <div class="mb-top-grid">
+        <div>
+          <label class="mb-field-label" for="mb-meta-name">Nama Menu *</label>
+          <input type="text" id="mb-meta-name" class="field-control" value="{{ $initialMenu['name'] ?? 'Menu Utama' }}" placeholder="Menu Utama" />
+        </div>
+        <div>
+          <label class="mb-field-label" for="mb-meta-slug">Slug Endpoint Publik *</label>
+          <input type="text" id="mb-meta-slug" class="field-control font-mono" value="{{ $initialMenu['slug'] ?? 'main-menu' }}" placeholder="main-menu" />
+        </div>
+        <div>
+          <label class="mb-field-label" for="mb-public-url">Endpoint JSON Publik (Tanpa Login + CORS)</label>
+          <div class="mb-url-join">
+            <input type="text" id="mb-public-url" class="field-control font-mono" style="background:var(--surface-subtle);font-size:12px;" value="{{ $initialMenu['public_url'] ?? route('api.public.menus.show', ['slug' => 'main-menu']) }}" readonly />
+            <button type="button" class="btn-secondary" id="mb-copy-url-btn" style="height:36px;padding:0 12px;font-size:12px;white-space:nowrap;">Salin</button>
+            <a href="{{ $initialMenu['public_url'] ?? route('api.public.menus.show', ['slug' => 'main-menu']) }}" target="_blank" rel="noopener noreferrer" id="mb-open-url-link" class="btn-secondary" style="height:36px;padding:0 12px;font-size:12px;text-decoration:none;white-space:nowrap;">Buka &nearr;</a>
+          </div>
+        </div>
+      </div>
+
+      <div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--border-subtle);display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+        <div style="display:flex;align-items:center;gap:16px;flex-wrap:wrap;">
+          <label style="display:inline-flex;align-items:center;gap:8px;font-size:12.5px;font-weight:600;color:var(--heading);cursor:pointer;">
+            <input type="checkbox" id="mb-meta-public" {{ ($initialMenu['is_public'] ?? true) ? 'checked' : '' }} />
+            <span>Akses JSON publik aktif</span>
+          </label>
+          <a href="{{ ($initialMenu['public_url'] ?? route('api.public.menus.show', ['slug' => 'main-menu'])).'?raw=1' }}" target="_blank" rel="noopener noreferrer" id="mb-open-raw-link" class="filter-clear-link font-mono" style="font-size:11.5px;text-decoration:underline;">?raw=1 (Array)</a>
+          <a href="{{ route('api.public.menus.index') }}" target="_blank" rel="noopener noreferrer" class="filter-clear-link font-mono" style="font-size:11.5px;text-decoration:underline;">/api/public/menus (Semua)</a>
+        </div>
+        <div style="display:flex;align-items:center;gap:10px;">
+          <span style="font-size:11.5px;color:var(--muted-text);" id="mb-updated-note">{{ $initialMenu['updated_wib'] ?? 'Belum disimpan' }}</span>
+          <button type="button" class="btn-secondary" id="mb-delete-menu-btn" style="height:28px;padding:0 10px;font-size:12px;color:#b91c1c;" @if(!$initialMenu) hidden @endif>
+            Hapus Menu
+          </button>
+        </div>
+      </div>
+    </section>
+
     <div class="mb-split-grid">
-      <!-- Left Sidebar Column: Endpoint + Add Item Form -->
+      <!-- Left Column: Simple Add Item (Text & URL only) -->
       <aside class="mb-col-stack">
-        <!-- Endpoint & Status Card -->
-        <section class="card settings-nav-card">
-          <div class="bulk-hud-section-title">Endpoint JSON Publik</div>
-          <div class="bulk-hud-metrics" style="margin-top:6px;">
-            <div class="bulk-hud-chip is-highlight">
-              <span class="bulk-hud-label">Total Item</span>
-              <strong class="bulk-hud-value" id="mb-item-count-pill">0 item</strong>
-            </div>
-            <div class="bulk-hud-chip">
-              <span class="bulk-hud-label">CORS &amp; Akses</span>
-              <strong class="bulk-hud-value" id="mb-hud-access">{{ ($initialMenu['is_public'] ?? true) ? 'Terbuka' : 'Terkunci' }}</strong>
-            </div>
-          </div>
-
-          <div class="bulk-hud-divider"></div>
-
-          <label class="mb-field-label" for="mb-public-url">GET Endpoint Menu Ini</label>
-          <input type="text" id="mb-public-url" class="field-control font-mono" style="height:34px;font-size:11.5px;background:var(--surface-subtle);" value="{{ $initialMenu['public_url'] ?? route('api.public.menus.show', ['slug' => 'main-menu']) }}" readonly />
-
-          <div class="mb-endpoint-pill-row">
-            <button type="button" class="btn-primary" id="mb-copy-url-btn" style="height:30px;padding:0 11px;font-size:12px;">Salin URL</button>
-            <a href="{{ $initialMenu['public_url'] ?? route('api.public.menus.show', ['slug' => 'main-menu']) }}" target="_blank" rel="noopener noreferrer" id="mb-open-url-link" class="btn-secondary" style="height:30px;padding:0 11px;font-size:12px;text-decoration:none;">Buka JSON &nearr;</a>
-            <a href="{{ ($initialMenu['public_url'] ?? route('api.public.menus.show', ['slug' => 'main-menu'])).'?raw=1' }}" target="_blank" rel="noopener noreferrer" id="mb-open-raw-link" class="btn-secondary" style="height:30px;padding:0 11px;font-size:12px;text-decoration:none;">Raw Array</a>
-          </div>
-
-          <div style="margin-top:10px;font-size:11.5px;color:var(--muted-text);line-height:1.45;">
-            Semua menu publik: <a href="{{ route('api.public.menus.index') }}" target="_blank" rel="noopener noreferrer" class="font-mono" style="color:var(--primary);text-decoration:underline;">/api/public/menus</a>
-          </div>
-        </section>
-
-        <!-- Add Item Form -->
         <section class="card mb-card-pad">
           <div class="mb-card-head">
             <h2>Tambah Item Menu</h2>
           </div>
-          <form id="mb-add-item-form" style="display:flex;flex-direction:column;gap:10px;">
+          <form id="mb-add-item-form" style="display:flex;flex-direction:column;gap:11px;">
             <div>
-              <label class="mb-field-label" for="mb-add-label">Label Teks *</label>
-              <input type="text" id="mb-add-label" class="field-control" placeholder="Contoh: Beranda / Katalog" required />
+              <label class="mb-field-label" for="mb-add-label">Text Menu *</label>
+              <input type="text" id="mb-add-label" class="field-control" placeholder="Contoh: Beranda" required />
             </div>
             <div>
-              <label class="mb-field-label" for="mb-add-url">URL / Path</label>
-              <input type="text" id="mb-add-url" class="field-control font-mono" placeholder="/katalog atau https://..." />
+              <label class="mb-field-label" for="mb-add-url">URL *</label>
+              <input type="text" id="mb-add-url" class="field-control font-mono" placeholder="/katalog atau https://..." required />
             </div>
-            <div class="mb-grid-2">
-              <div>
-                <label class="mb-field-label" for="mb-add-icon">Icon (opsional)</label>
-                <input type="text" id="mb-add-icon" class="field-control font-mono" placeholder="home / bag" />
-              </div>
-              <div>
-                <label class="mb-field-label" for="mb-add-target">Target Tab</label>
-                <select id="mb-add-target" class="field-control">
-                  <option value="_self">Tab Sama</option>
-                  <option value="_blank">Tab Baru</option>
-                </select>
-              </div>
-            </div>
-            <div class="mb-grid-2">
-              <div>
-                <label class="mb-field-label" for="mb-add-badge">Badge</label>
-                <input type="text" id="mb-add-badge" class="field-control" placeholder="Baru / Promo" />
-              </div>
-              <div>
-                <label class="mb-field-label" for="mb-add-classes">CSS Class</label>
-                <input type="text" id="mb-add-classes" class="field-control font-mono" placeholder="nav-cta" />
-              </div>
-            </div>
-            <button type="submit" class="btn-primary" style="height:36px;justify-content:center;margin-top:2px;">+ Tambahkan ke Struktur</button>
+            <button type="submit" class="btn-primary" style="height:36px;justify-content:center;margin-top:2px;">+ Tambahkan ke Menu</button>
           </form>
         </section>
       </aside>
 
-      <!-- Main Right Column: Metadata + Drag & Drop Tree + Clean JSON Preview -->
+      <!-- Right Column: Drag & Drop Tree + Live JSON -->
       <div class="mb-col-stack">
-        <!-- Menu Metadata -->
-        <section class="card mb-card-pad">
-          <div class="mb-card-head">
-            <h2>Identitas &amp; Pengaturan Menu</h2>
-            <button type="button" class="btn-secondary" id="mb-delete-menu-btn" style="height:28px;padding:0 10px;font-size:12px;color:#b91c1c;" @if(!$initialMenu) hidden @endif>
-              Hapus Menu
-            </button>
-          </div>
-          <div class="mb-grid-3">
-            <div>
-              <label class="mb-field-label" for="mb-meta-name">Nama Menu *</label>
-              <input type="text" id="mb-meta-name" class="field-control" value="{{ $initialMenu['name'] ?? 'Menu Utama' }}" placeholder="Menu Utama" />
-            </div>
-            <div>
-              <label class="mb-field-label" for="mb-meta-slug">Slug Endpoint Publik *</label>
-              <input type="text" id="mb-meta-slug" class="field-control font-mono" value="{{ $initialMenu['slug'] ?? 'main-menu' }}" placeholder="main-menu" />
-            </div>
-            <div>
-              <label class="mb-field-label" for="mb-meta-desc">Catatan / Aplikasi Tujuan</label>
-              <input type="text" id="mb-meta-desc" class="field-control" value="{{ $initialMenu['description'] ?? '' }}" placeholder="Portal / Landing Page" />
-            </div>
-          </div>
-          <div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--border-subtle);display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
-            <label class="mb-switch-label" for="mb-meta-public">
-              <input type="checkbox" id="mb-meta-public" {{ ($initialMenu['is_public'] ?? true) ? 'checked' : '' }} />
-              <span>Izinkan akses JSON publik tanpa login (<code class="font-mono" style="font-size:11.5px;">/api/public/menus/{slug}</code>)</span>
-            </label>
-            <span style="font-size:11.5px;color:var(--muted-text);" id="mb-updated-note">{{ $initialMenu['updated_wib'] ?? 'Belum disimpan' }}</span>
-          </div>
-        </section>
-
-        <!-- Drag & Drop Menu Tree -->
         <section class="card mb-card-pad">
           <div class="mb-card-head">
             <div>
               <h2>Struktur Menu (Drag &amp; Drop)</h2>
               <div style="font-size:11.5px;color:var(--muted-text);margin-top:2px;">
-                Seret kartu ke <strong>atas</strong>, <strong>kanan/tengah (submenu)</strong>, atau <strong>bawah</strong> item lain, atau gunakan <strong>&larr; / &rarr;</strong> &amp; <strong>&uarr; / &darr;</strong>.
+                Seret kartu ke <strong>atas</strong>, <strong>tengah/kanan (submenu)</strong>, atau <strong>bawah</strong> item lain, atau gunakan <strong>&larr; / &rarr;</strong> &amp; <strong>&uarr; / &darr;</strong>.
               </div>
             </div>
+            <span class="badge-type" id="mb-item-count-pill">0 item</span>
           </div>
 
           <ul class="mb-tree-list" id="mb-tree-root"></ul>
 
           <div class="empty-state" id="mb-empty-tree" style="padding:32px 20px;" hidden>
             <strong>Menu masih kosong</strong>
-            <span>Tambahkan item menu dari panel kiri atau klik <strong>Impor JSON</strong> untuk mulai menyusun.</span>
+            <span>Tambahkan item Text &amp; URL dari panel kiri atau klik <strong>Impor JSON</strong>.</span>
           </div>
         </section>
 
-        <!-- Clean Code JSON Preview -->
         <section class="card mb-card-pad">
           <div class="mb-card-head">
             <h2>Pratinjau Output JSON</h2>
@@ -464,9 +397,9 @@
     </div>
   </div>
 
-  <!-- Import JSON Modal (Standard TEBAR Modal) -->
+  <!-- Import JSON Modal -->
   <div class="modal-backdrop" id="mb-import-modal" role="dialog" aria-modal="true" aria-labelledby="mb-import-modal-title">
-    <div class="modal-card" style="max-width:540px;">
+    <div class="modal-card" style="max-width:520px;">
       <div class="modal-head">
         <h3 id="mb-import-modal-title">Impor Struktur JSON</h3>
         <button type="button" class="btn-icon js-close-import-modal" style="width:30px;height:30px;" aria-label="Tutup">
@@ -475,11 +408,11 @@
       </div>
       <div class="modal-body" style="gap:10px;">
         <p style="margin:0;font-size:12.5px;color:var(--muted-text);line-height:1.45;">
-          Tempel array JSON item menu (atau respons JSON objek yang memiliki kunci <code class="font-mono">items</code>) untuk dimuat ke editor drag &amp; drop.
+          Tempel array JSON item (<code class="font-mono">label</code>, <code class="font-mono">url</code>, <code class="font-mono">children</code>) untuk dimuat ke editor.
         </p>
         <textarea id="mb-import-json" rows="8" class="field-control font-mono" style="width:100%;height:auto;padding:10px;font-size:12px;" placeholder='[
   { "label": "Beranda", "url": "/", "children": [] },
-  { "label": "Produk", "url": "/produk", "badge": "Baru", "children": [] }
+  { "label": "Produk", "url": "/produk", "children": [] }
 ]'></textarea>
       </div>
       <div class="modal-foot">
@@ -504,11 +437,9 @@
       const switcherEl = document.getElementById('mb-menu-switcher');
       const nameInput = document.getElementById('mb-meta-name');
       const slugInput = document.getElementById('mb-meta-slug');
-      const descInput = document.getElementById('mb-meta-desc');
       const publicCheckbox = document.getElementById('mb-meta-public');
       const publicStatusBadge = document.getElementById('mb-public-status-badge');
       const publicStatusPill = document.getElementById('mb-public-status-pill');
-      const hudAccessEl = document.getElementById('mb-hud-access');
       const updatedNoteEl = document.getElementById('mb-updated-note');
       const publicUrlInput = document.getElementById('mb-public-url');
       const jsonSlugLabel = document.getElementById('mb-json-slug-label');
@@ -575,12 +506,8 @@
       function cleanTreeForExport(list) {
         return list.map((item) => ({
           id: item.id || makeId(),
-          label: String(item.label || '').trim(),
+          label: String(item.label || item.text || '').trim(),
           url: String(item.url || '').trim(),
-          icon: String(item.icon || '').trim(),
-          target: item.target === '_blank' ? '_blank' : '_self',
-          badge: String(item.badge || '').trim(),
-          classes: String(item.classes || '').trim(),
           children: cleanTreeForExport(Array.isArray(item.children) ? item.children : []),
         }));
       }
@@ -616,7 +543,6 @@
           publicStatusBadge.classList.toggle('connected', pub);
           publicStatusBadge.classList.toggle('offline', !pub);
         }
-        if (hudAccessEl) hudAccessEl.textContent = pub ? 'Terbuka' : 'Terkunci';
       }
 
       function updateJsonPreview() {
@@ -653,8 +579,7 @@
                       <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="6" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="9" cy="18" r="1"/><circle cx="15" cy="6" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="15" cy="18" r="1"/></svg>
                     </span>
                     <div style="min-width:0;display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-                      <span class="mb-item-title">${esc(item.label || '(Tanpa Label)')}</span>
-                      ${item.badge ? `<span class="badge-type" style="font-size:10.5px;">${esc(item.badge)}</span>` : ''}
+                      <span class="mb-item-title">${esc(item.label || '(Tanpa Text)')}</span>
                       ${item.url ? `<span class="mb-item-url">${esc(item.url)}</span>` : ''}
                     </div>
                   </div>
@@ -670,31 +595,12 @@
                 ${isExpanded ? `
                 <div class="mb-item-editor">
                   <div>
-                    <label class="mb-field-label">Label Teks</label>
+                    <label class="mb-field-label">Text Menu</label>
                     <input type="text" class="field-control js-mb-edit" data-id="${esc(item.id)}" data-field="label" value="${esc(item.label || '')}" />
                   </div>
                   <div>
-                    <label class="mb-field-label">URL / Path</label>
+                    <label class="mb-field-label">URL</label>
                     <input type="text" class="field-control font-mono js-mb-edit" data-id="${esc(item.id)}" data-field="url" value="${esc(item.url || '')}" />
-                  </div>
-                  <div>
-                    <label class="mb-field-label">Icon</label>
-                    <input type="text" class="field-control font-mono js-mb-edit" data-id="${esc(item.id)}" data-field="icon" value="${esc(item.icon || '')}" />
-                  </div>
-                  <div>
-                    <label class="mb-field-label">Target Tab</label>
-                    <select class="field-control js-mb-edit" data-id="${esc(item.id)}" data-field="target">
-                      <option value="_self" ${item.target !== '_blank' ? 'selected' : ''}>Tab Sama (_self)</option>
-                      <option value="_blank" ${item.target === '_blank' ? 'selected' : ''}>Tab Baru (_blank)</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label class="mb-field-label">Badge</label>
-                    <input type="text" class="field-control js-mb-edit" data-id="${esc(item.id)}" data-field="badge" value="${esc(item.badge || '')}" />
-                  </div>
-                  <div>
-                    <label class="mb-field-label">CSS Class</label>
-                    <input type="text" class="field-control font-mono js-mb-edit" data-id="${esc(item.id)}" data-field="classes" value="${esc(item.classes || '')}" />
                   </div>
                 </div>` : ''}
               </div>
@@ -734,7 +640,6 @@
         tree = structuredClone(Array.isArray(menuObj?.items) ? menuObj.items : []);
         if (nameInput) nameInput.value = menuObj?.name || 'Menu Baru';
         if (slugInput) slugInput.value = menuObj?.slug || 'menu-baru';
-        if (descInput) descInput.value = menuObj?.description || '';
         if (publicCheckbox) publicCheckbox.checked = menuObj ? Boolean(menuObj.is_public) : true;
         if (updatedNoteEl) updatedNoteEl.textContent = menuObj?.updated_wib || 'Belum disimpan';
         if (deleteMenuBtn) deleteMenuBtn.hidden = !activeOriginalSlug;
@@ -900,7 +805,7 @@
         loc.node[inp.dataset.field] = inp.value;
         if (inp.dataset.field === 'label') {
           const titleEl = inp.closest('.mb-item-card')?.querySelector('.mb-item-title');
-          if (titleEl) titleEl.textContent = inp.value || '(Tanpa Label)';
+          if (titleEl) titleEl.textContent = inp.value || '(Tanpa Text)';
         } else if (inp.dataset.field === 'url') {
           const urlEl = inp.closest('.mb-item-card')?.querySelector('.mb-item-url');
           if (urlEl) urlEl.textContent = inp.value;
@@ -908,20 +813,17 @@
         updateJsonPreview();
       });
 
-      // Add New Item
+      // Add New Item (Text + URL only)
       document.getElementById('mb-add-item-form')?.addEventListener('submit', (e) => {
         e.preventDefault();
         const label = document.getElementById('mb-add-label')?.value.trim() || '';
+        const url = document.getElementById('mb-add-url')?.value.trim() || '';
         if (!label) return;
 
         tree.push({
           id: makeId(),
           label,
-          url: document.getElementById('mb-add-url')?.value.trim() || '',
-          icon: document.getElementById('mb-add-icon')?.value.trim() || '',
-          target: document.getElementById('mb-add-target')?.value === '_blank' ? '_blank' : '_self',
-          badge: document.getElementById('mb-add-badge')?.value.trim() || '',
-          classes: document.getElementById('mb-add-classes')?.value.trim() || '',
+          url,
           children: [],
         });
 
@@ -987,7 +889,6 @@
         loadMenuIntoForm({
           slug: '',
           name: 'Menu Baru',
-          description: '',
           is_public: true,
           items: [],
           updated_wib: 'Belum disimpan',
@@ -1028,7 +929,6 @@
                 original_slug: activeOriginalSlug || null,
                 slug,
                 name,
-                description: (descInput?.value || '').trim(),
                 is_public: publicCheckbox ? publicCheckbox.checked : true,
                 items: cleanTreeForExport(tree),
               }),

@@ -51,7 +51,7 @@ class CompanionMenu extends Model
                 continue;
             }
 
-            $label = trim((string) ($item['label'] ?? ($item['title'] ?? '')));
+            $label = trim((string) ($item['label'] ?? ($item['text'] ?? ($item['title'] ?? ''))));
             if ($label === '') {
                 continue;
             }
@@ -61,30 +61,15 @@ class CompanionMenu extends Model
                 $id = 'item_'.Str::lower(Str::random(8)).'_'.($idx + 1);
             }
 
-            $target = (string) ($item['target'] ?? '_self');
-            if (! in_array($target, ['_self', '_blank'], true)) {
-                $target = '_self';
-            }
-
             $rawChildren = is_array($item['children'] ?? null) ? $item['children'] : [];
             $children = self::normalizeTree($rawChildren, $depth + 1);
 
-            $entry = [
+            $clean[] = [
                 'id' => $id,
                 'label' => $label,
                 'url' => trim((string) ($item['url'] ?? '')),
-                'icon' => trim((string) ($item['icon'] ?? '')),
-                'target' => $target,
-                'badge' => trim((string) ($item['badge'] ?? '')),
-                'classes' => trim((string) ($item['classes'] ?? '')),
                 'children' => $children,
             ];
-
-            if (isset($item['meta']) && is_array($item['meta']) && $item['meta'] !== []) {
-                $entry['meta'] = $item['meta'];
-            }
-
-            $clean[] = $entry;
         }
 
         return $clean;

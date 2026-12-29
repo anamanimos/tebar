@@ -43,29 +43,17 @@ class TebarMenuBuilderTest extends TestCase
                 'id' => 'm_home',
                 'label' => 'Beranda',
                 'url' => '/',
-                'icon' => 'home',
-                'target' => '_self',
-                'badge' => '',
-                'classes' => '',
                 'children' => [],
             ],
             [
                 'id' => 'm_prod',
                 'label' => 'Produk',
                 'url' => '/produk',
-                'icon' => 'box',
-                'target' => '_self',
-                'badge' => 'Baru',
-                'classes' => 'highlight',
                 'children' => [
                     [
                         'id' => 'm_seragam',
                         'label' => 'Seragam Sekolah',
                         'url' => '/produk/seragam',
-                        'icon' => '',
-                        'target' => '_blank',
-                        'badge' => '',
-                        'classes' => '',
                         'children' => [],
                     ],
                 ],
@@ -75,7 +63,6 @@ class TebarMenuBuilderTest extends TestCase
         $this->postJson('/api/admin/menus', [
             'slug' => 'portal utama',
             'name' => 'Portal Utama',
-            'description' => 'Menu aplikasi katalog pendamping',
             'is_public' => true,
             'items' => $nestedItems,
         ])->assertCreated()
@@ -89,16 +76,17 @@ class TebarMenuBuilderTest extends TestCase
             'is_public' => 1,
         ]);
 
-        // Unauthenticated public JSON access works with CORS header
+        // Unauthenticated public JSON access works with CORS header and clean minimal fields (id, label, url, children)
         auth()->logout();
         $pubShow = $this->getJson('/api/public/menus/portal-utama')
             ->assertOk()
             ->assertHeader('Access-Control-Allow-Origin', '*')
             ->assertJsonPath('ok', true)
             ->assertJsonPath('slug', 'portal-utama')
+            ->assertJsonPath('items.1.url', '/produk')
             ->assertJsonPath('items.1.children.0.label', 'Seragam Sekolah');
 
-        $this->assertSame('Baru', $pubShow->json('items.1.badge'));
+        $this->assertArrayNotHasKey('badge', $pubShow->json('items.1'));
 
         // Raw array format (?raw=1)
         $this->getJson('/api/public/menus/portal-utama?raw=1')
