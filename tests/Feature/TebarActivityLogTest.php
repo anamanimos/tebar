@@ -157,10 +157,13 @@ class TebarActivityLogTest extends TestCase
         $this->actingAs($user);
         $this->session(['tebar_profile_id' => $ws->id]);
 
-        // All logs page
+        // All logs page (standardized filter toolbar + hidro-table)
         $this->get('/logs')
             ->assertOk()
-            ->assertSee('Log Aktivitas &amp; Warm-Up', false)
+            ->assertSee('Log Aktivitas')
+            ->assertSee('btn-open-filter', false)
+            ->assertSee('multiselect-filter-modal', false)
+            ->assertSee('hidro-table', false)
             ->assertSee('Engagement &amp; Warm-Up', false)
             ->assertSee('@seragammalang')
             ->assertSee('@sekolah_sma1')
@@ -177,6 +180,12 @@ class TebarActivityLogTest extends TestCase
             ->assertSee('@sekolah_sma1')
             ->assertDontSee('@osissman2')
             ->assertDontSee('Ibu Rina');
+
+        // Multi-select category & status filter
+        $this->getJson('/api/logs?category=scroll_like,dm_campaign&status=success')
+            ->assertOk()
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('pagination.total', 2);
 
         // Status filter: failed only
         $this->get('/logs?status=failed')

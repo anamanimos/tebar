@@ -57,22 +57,18 @@ class ActivityLogController extends Controller
         $user = $request->user();
         $workspaceId = $this->activeWorkspaceId($request);
 
-        $category = (string) $request->query('category', 'all');
-        if (! in_array($category, ['all', 'scroll_like', 'ig_automation', 'dm_campaign', 'agent_run'], true)) {
-            $category = 'all';
-        }
+        $validCats = ['scroll_like', 'ig_automation', 'dm_campaign', 'agent_run'];
+        $selectedCategories = $this->parseMultiString($request->query('category'), $validCats);
 
-        $statusFilter = (string) $request->query('status', 'all');
-        if (! in_array($statusFilter, ['all', 'success', 'failed', 'skipped'], true)) {
-            $statusFilter = 'all';
-        }
+        $validStatuses = ['success', 'failed', 'skipped'];
+        $selectedStatuses = $this->parseMultiString($request->query('status'), $validStatuses);
 
         $dateRange = (string) $request->query('date_range', 'all');
         if (! in_array($dateRange, ['all', 'today', '7d', '30d'], true)) {
             $dateRange = 'all';
         }
 
-        $accountId = max(0, (int) $request->query('account_id', 0));
+        $selectedAccountIds = $this->parseMultiInt($request->query('account_id'));
         $search = trim((string) $request->query('q', ''));
 
         $perPage = (int) $request->query('per_page', 50);
@@ -95,36 +91,45 @@ class ActivityLogController extends Controller
         $sinceUtc = $this->resolveSinceUtc($dateRange);
         $entries = collect();
 
+        $wantAllCats = $selectedCategories === [];
+        $wantScrollLike = $wantAllCats || in_array('scroll_like', $selectedCategories, true);
+        $wantIgAuto = $wantAllCats || in_array('ig_automation', $selectedCategories, true);
+        $wantDmCampaign = $wantAllCats || in_array('dm_campaign', $selectedCategories, true);
+        $wantAgentRun = $wantAllCats || in_array('agent_run', $selectedCategories, true);
+
         // 1. Engagement & Warm-Up (scroll.like) + Auto DM / Follower (follower.new, dm.message)
-        if (in_array($category, ['all', 'scroll_like', 'ig_automation'], true) && IgAutomationLog::tableReady()) {
+        if (($wantScrollLike || $wantIgAuto) && IgAutomationLog::tableReady()) {
             $autoQuery = IgAutomationLog::query()
                 ->accessibleBy($user, $workspaceId)
                 ->with('connection:id,username,session_name')
                 ->orderByDesc('executed_at')
                 ->orderByDesc('id');
 
-            if ($category === 'scroll_like') {
-                $autoQuery->where('event_type', 'scroll.like');
-            } elseif ($category === 'ig_automation') {
-                $autoQuery->whereIn('event_type', ['follower.new', 'dm.message']);
+            $eventTypes = [];
+            if ($wantScrollLike) {
+                $eventTypes[] = 'scroll.like';
             }
+            if ($wantIgAuto) {
+                $eventTypes[] = 'follower.new';
+                $eventTypes[] = 'dm.message';
+            }
+            $autoQuery->whereIn('event_type', $eventTypes);
 
-            if ($accountId > 0) {
-                $autoQuery->where('instagram_connection_id', $accountId);
+            if ($selectedAccountIds !== []) {
+                $autoQuery->whereIn('instagram_connection_id', $selectedAccountIds);
             }
 
             if ($sinceUtc !== null) {
                 $autoQuery->where('executed_at', '>=', $sinceUtc);
             }
 
-            $autoRows = $autoQuery->limit(300)->get();
-            foreach ($autoRows as $row) {
+            foreach ($autoQuery->limit(300)->get() as $row) {
                 $entries->push($this->normalizeAutomationLog($row));
             }
         }
 
         // 2. Campaign DM Instagram outbound actions (DM, Follow, Like before DM)
-        if (in_array($category, ['all', 'dm_campaign'], true) && IgDmTarget::tableReady()) {
+        if ($wantDmCampaign && IgDmTarget::tableReady()) {
             $dmQuery = IgDmTarget::query()
                 ->with([
                     'campaign:id,name,workspace_id',
@@ -142,22 +147,21 @@ class ActivityLogController extends Controller
 
             $this->scopeByWorkspace($dmQuery, $user, $workspaceId);
 
-            if ($accountId > 0) {
-                $dmQuery->where('sender_connection_id', $accountId);
+            if ($selectedAccountIds !== []) {
+                $dmQuery->whereIn('sender_connection_id', $selectedAccountIds);
             }
 
             if ($sinceUtc !== null) {
                 $dmQuery->where('updated_at', '>=', $sinceUtc);
             }
 
-            $dmRows = $dmQuery->limit(300)->get();
-            foreach ($dmRows as $row) {
+            foreach ($dmQuery->limit(300)->get() as $row) {
                 $entries->push($this->normalizeDmTarget($row));
             }
         }
 
-        // 3. AI Agent runs (unless filtered to a specific IG account)
-        if (in_array($category, ['all', 'agent_run'], true) && $accountId === 0 && Schema::hasTable('agent_runs')) {
+        // 3. AI Agent runs (skipped when filtering to specific Instagram connections)
+        if ($wantAgentRun && $selectedAccountIds === [] && Schema::hasTable('agent_runs')) {
             $agentQuery = AgentRun::query()
                 ->with('agent:id,name')
                 ->orderByDesc('created_at')
@@ -169,15 +173,14 @@ class ActivityLogController extends Controller
                 $agentQuery->where('created_at', '>=', $sinceUtc);
             }
 
-            $agentRows = $agentQuery->limit(250)->get();
-            foreach ($agentRows as $row) {
+            foreach ($agentQuery->limit(250)->get() as $row) {
                 $entries->push($this->normalizeAgentRun($row));
             }
         }
 
         // Filter by normalized status & free-text search, then sort newest first
-        $filtered = $entries->filter(function (array $item) use ($statusFilter, $search): bool {
-            if ($statusFilter !== 'all' && $item['status_norm'] !== $statusFilter) {
+        $filtered = $entries->filter(function (array $item) use ($selectedStatuses, $search): bool {
+            if ($selectedStatuses !== [] && ! in_array($item['status_norm'], $selectedStatuses, true)) {
                 return false;
             }
 
@@ -203,12 +206,15 @@ class ActivityLogController extends Controller
         $page = min($page, $lastPage);
         $items = $filtered->slice(($page - 1) * $perPage, $perPage)->values()->all();
 
+        $activeTab = count($selectedCategories) === 1 ? $selectedCategories[0] : 'all';
+
         return [
             'filters' => [
-                'category' => $category,
-                'status' => $statusFilter,
+                'category' => $activeTab,
+                'categories' => $selectedCategories,
+                'statuses' => $selectedStatuses,
+                'account_ids' => $selectedAccountIds,
                 'date_range' => $dateRange,
-                'account_id' => $accountId,
                 'q' => $search,
                 'per_page' => $perPage,
             ],
@@ -492,6 +498,43 @@ class ActivityLogController extends Controller
             'timestamp_ts' => $ts->getTimestamp(),
             'timestamp_wib' => $ts->copy()->setTimezone('Asia/Jakarta')->format('d M Y H:i:s').' WIB',
         ];
+    }
+
+    /**
+     * @param  mixed  $raw
+     * @param  array<int, string>  $allowed
+     * @return array<int, string>
+     */
+    private function parseMultiString(mixed $raw, array $allowed): array
+    {
+        $parts = is_array($raw) ? $raw : explode(',', (string) $raw);
+        $out = [];
+        foreach ($parts as $p) {
+            $val = trim((string) $p);
+            if ($val !== '' && $val !== 'all' && in_array($val, $allowed, true)) {
+                $out[] = $val;
+            }
+        }
+
+        return array_values(array_unique($out));
+    }
+
+    /**
+     * @param  mixed  $raw
+     * @return array<int, int>
+     */
+    private function parseMultiInt(mixed $raw): array
+    {
+        $parts = is_array($raw) ? $raw : explode(',', (string) $raw);
+        $out = [];
+        foreach ($parts as $p) {
+            $num = (int) trim((string) $p);
+            if ($num > 0) {
+                $out[] = $num;
+            }
+        }
+
+        return array_values(array_unique($out));
     }
 
     private function scopeByWorkspace(Builder $query, ?User $user, string $workspaceId): void
