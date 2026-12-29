@@ -84,7 +84,8 @@ class TebarSsoAuthTest extends TestCase
 
         // 1. Regular ERP staff -> auto-created as ROLE_USER
         $this->get('/auth/sso?token=tok_staff_1&email=rina@damaijaya.my.id')
-            ->assertRedirect('/');
+            ->assertRedirect('/')
+            ->assertSessionHas('toast', 'Login ERP berhasil. Selamat datang, Rina Marketing!');
 
         $this->assertAuthenticated();
         $this->assertDatabaseHas('users', [
@@ -215,5 +216,29 @@ class TebarSsoAuthTest extends TestCase
             ->postJson('/admin/sso/test', ['base_url' => 'https://app.damaijaya.my.id'])
             ->assertOk()
             ->assertJsonPath('ok', true);
+    }
+
+    public function test_email_login_flashes_success_toast_and_home_exposes_it(): void
+    {
+        $user = User::factory()->create([
+            'name' => 'Budi Santoso',
+            'email' => 'budi@damaijaya.my.id',
+            'password' => bcrypt('secret-pass-123'),
+            'is_active' => true,
+        ]);
+
+        $res = $this->post('/login', [
+            'email' => 'budi@damaijaya.my.id',
+            'password' => 'secret-pass-123',
+        ]);
+
+        $res->assertRedirect('/')
+            ->assertSessionHas('toast', 'Login berhasil. Selamat datang, Budi Santoso!');
+
+        $this->actingAs($user)
+            ->withSession(['toast' => 'Login ERP berhasil. Selamat datang, Budi Santoso!'])
+            ->get('/')
+            ->assertOk()
+            ->assertSee('Login ERP berhasil. Selamat datang, Budi Santoso!', false);
     }
 }

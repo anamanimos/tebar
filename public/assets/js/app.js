@@ -3605,7 +3605,38 @@
   }
 
   let toastTimer = null;
-  function showToast(msg) {
+  function inferToastIcon(msg, explicitIcon) {
+    if (explicitIcon) return explicitIcon;
+    const text = String(msg || "").toLowerCase();
+    if (/^(gagal|error|terjadi error)/.test(text) || text.includes("tidak dapat") || text.includes("tidak ditemukan")) {
+      return "error";
+    }
+    if (text.includes("memuat ulang") || text.includes("mengunggah") || text.includes("sedang")) {
+      return "info";
+    }
+    return "success";
+  }
+
+  function showToast(msg, icon = null) {
+    if (typeof Swal !== "undefined") {
+      Swal.fire({
+        toast: true,
+        position: "top-end",
+        backdrop: false,
+        icon: inferToastIcon(msg, icon),
+        title: String(msg || ""),
+        showConfirmButton: false,
+        timer: 3200,
+        timerProgressBar: true,
+        buttonsStyling: false,
+        customClass: {
+          container: "tebar-swal-toast-container",
+          popup: "tebar-swal-popup tebar-swal-toast",
+          title: "tebar-swal-title"
+        }
+      });
+      return;
+    }
     const el = document.getElementById("app-toast");
     if (!el) return;
     el.textContent = msg;

@@ -1339,11 +1339,18 @@
           await Swal.fire({
             toast: true,
             position: 'top-end',
+            backdrop: false,
             icon: 'success',
             title: d.message || 'Automation diaktifkan',
             showConfirmButton: false,
-            timer: 2200,
-            customClass: { popup: 'tebar-swal-popup', title: 'tebar-swal-title' },
+            timer: 2000,
+            timerProgressBar: true,
+            buttonsStyling: false,
+            customClass: {
+              container: 'tebar-swal-toast-container',
+              popup: 'tebar-swal-popup tebar-swal-toast',
+              title: 'tebar-swal-title',
+            },
           });
           window.location.reload();
         } catch (err) {
@@ -1384,6 +1391,22 @@
         const d = await r.json().catch(() => ({}));
         if (r.ok && d.ok) {
           closeModal();
+          await Swal.fire({
+            toast: true,
+            position: 'top-end',
+            backdrop: false,
+            icon: 'success',
+            title: d.message || 'Automation dimatikan',
+            showConfirmButton: false,
+            timer: 1800,
+            timerProgressBar: true,
+            buttonsStyling: false,
+            customClass: {
+              container: 'tebar-swal-toast-container',
+              popup: 'tebar-swal-popup tebar-swal-toast',
+              title: 'tebar-swal-title',
+            },
+          });
           window.location.reload();
         } else {
           Swal.fire({ icon: 'error', title: 'Gagal Mematikan', text: d.message || 'Terjadi kesalahan.', buttonsStyling: false, customClass: swalClass });

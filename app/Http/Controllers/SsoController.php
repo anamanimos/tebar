@@ -251,7 +251,8 @@ class SsoController extends Controller
         Auth::login($user, true);
         $request->session()->regenerate();
 
-        return redirect()->route('home');
+        return redirect()->intended(route('home'))
+            ->with('toast', "Login ERP berhasil. Selamat datang, {$user->name}!");
     }
 
     private function failToLogin(string $message): RedirectResponse

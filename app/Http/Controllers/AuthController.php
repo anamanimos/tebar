@@ -42,7 +42,9 @@ class AuthController extends Controller
 
         $request->session()->regenerate();
 
-        return redirect()->intended(route('home'));
+        $msg = 'Login berhasil. Selamat datang, '.($user?->name ?? 'User').'!';
+
+        return redirect()->intended(route('home'))->with('toast', $msg);
     }
 
     public function logout(Request $request): RedirectResponse

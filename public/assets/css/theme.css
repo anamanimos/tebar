@@ -5721,8 +5721,63 @@ a {
 .tebar-swal-actions {
   gap: 8px !important;
 }
-.swal2-container.swal2-backdrop-show {
+.swal2-container.swal2-backdrop-show:not(.tebar-swal-toast-container):not(.swal2-no-backdrop):not(:has(.swal2-toast)) {
   background: rgba(15, 23, 42, 0.45) !important;
   backdrop-filter: blur(4px) !important;
   -webkit-backdrop-filter: blur(4px) !important;
+}
+
+body.swal2-toast-shown .swal2-container,
+.swal2-container.tebar-swal-toast-container,
+.swal2-container.swal2-no-backdrop,
+.swal2-container:has(.swal2-toast) {
+  background: transparent !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  pointer-events: none !important;
+  width: auto !important;
+  max-width: calc(100vw - 24px) !important;
+}
+
+.swal2-popup.swal2-toast,
+.tebar-swal-popup.swal2-toast,
+.tebar-swal-popup.tebar-swal-toast,
+.tebar-swal-toast {
+  font-family: 'Schibsted Grotesk', -apple-system, BlinkMacSystemFont, sans-serif !important;
+  background: rgba(255, 255, 255, 0.92) !important;
+  backdrop-filter: blur(18px) saturate(180%) !important;
+  -webkit-backdrop-filter: blur(18px) saturate(180%) !important;
+  color: var(--heading, #0f172a) !important;
+  border: 1px solid rgba(226, 232, 240, 0.92) !important;
+  outline: 1px solid rgba(16, 185, 129, 0.14) !important;
+  border-radius: 14px !important;
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.95) !important;
+  padding: 10px 14px !important;
+  width: auto !important;
+  max-width: min(390px, calc(100vw - 28px)) !important;
+  pointer-events: auto !important;
+}
+
+.swal2-popup.swal2-toast .swal2-title,
+.tebar-swal-popup.swal2-toast .tebar-swal-title,
+.tebar-swal-toast .tebar-swal-title {
+  font-size: 13px !important;
+  font-weight: 600 !important;
+  line-height: 1.4 !important;
+  color: var(--heading, #0f172a) !important;
+  margin: 0 !important;
+  padding: 0 !important;
+}
+
+.swal2-popup.swal2-toast .swal2-icon {
+  margin: 0 !important;
+  transform: scale(0.75);
+  transform-origin: center;
+  flex-shrink: 0;
+}
+
+.swal2-popup.swal2-toast .swal2-timer-progress-bar {
+  background: rgba(16, 185, 129, 0.6) !important;
+  height: 3px !important;
+  border-radius: 0 0 14px 14px !important;
 }

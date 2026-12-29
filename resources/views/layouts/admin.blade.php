@@ -153,8 +153,13 @@
         </div>
       </main>
     </div>
+
+    <div class="toast" id="app-toast" role="status" aria-live="polite"></div>
   </div>
 
+  <script>
+    window.__TEBAR_FLASH__ = @json(session('toast'));
+  </script>
   <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
   <script src="{{ asset('assets/js/app.js') }}?v={{ filemtime(public_path('assets/js/app.js')) }}"></script>
   <script>
