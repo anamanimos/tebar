@@ -682,7 +682,7 @@
           title: `Proxy Akun ${acc.name || acc.username || "Instagram"}`,
           html: `
             <div style="text-align:left;font-size:12.5px;color:#475569;margin-bottom:10px;line-height:1.5;">
-              Gunakan <strong>1 proxy residential / mobile Indonesia khusus per 1 akun</strong> untuk mencegah <code>AccountSuspended / challenge_required</code> akibat IP server datacenter. Kosongkan untuk menghapus proxy.
+              Gunakan <strong>1 proxy residential / mobile Indonesia khusus per 1 akun</strong> agar selaras dengan profil Aiograpi (<code>id_ID / GMT+07:00</code>) dan mencegah <code>AccountSuspended / challenge_required</code>. Kosongkan untuk menghapus proxy.
             </div>
             <input id="swal-ig-proxy-input" class="field-control" type="text" placeholder="http://user:pass@ip:port atau socks5://user:pass@ip:port" style="width:100%;height:38px;padding:0 12px;border:1px solid #cbd5e1;border-radius:8px;font-family:'JetBrains Mono',monospace;font-size:12px;" />
           `,
@@ -723,7 +723,7 @@
         const jsonStr = JSON.stringify({ session_name: d.session_name, settings: d.settings }, null, 2);
         const res = await Swal.fire({
           title: `Session JSON (${d.session_name})`,
-          html: `<textarea id="swal-ig-export-box" readonly style="width:100%;height:170px;padding:8px 10px;border:1px solid #cbd5e1;border-radius:8px;font-family:'JetBrains Mono',monospace;font-size:11px;">${escapeHtml(jsonStr)}</textarea>`,
+          html: `<div style="text-align:left;font-size:11.5px;color:#92400e;background:#fffbeb;border:1px solid #fcd34d;padding:7px 10px;border-radius:8px;margin-bottom:8px;line-height:1.45;">Jangan jalankan file session ini secara bersamaan di 2 server/perangkat berbeda agar fingerprint <code>id_ID / GMT+07:00</code> tidak memicu checkpoint Instagram.</div><textarea id="swal-ig-export-box" readonly style="width:100%;height:170px;padding:8px 10px;border:1px solid #cbd5e1;border-radius:8px;font-family:'JetBrains Mono',monospace;font-size:11px;">${escapeHtml(jsonStr)}</textarea>`,
           showCancelButton: true,
           confirmButtonText: "Unduh .json",
           cancelButtonText: "Salin & Tutup",

@@ -12,6 +12,11 @@
     </div>
 
     <div class="modal-body" style="gap:14px;">
+      <!-- Safety Warning: Research Account Separation -->
+      <div style="padding:10px 12px;border-radius:10px;background:#fffbeb;border:1px solid #fcd34d;color:#92400e;font-size:11.5px;line-height:1.5;">
+        <strong>Tips Keamanan Sesi:</strong> Saat mengumpulkan target dengan Ekstensi Chrome di browser, gunakan <strong>akun Instagram riset/sekunder</strong> — <strong>jangan</strong> pakai akun produksi yang sedang aktif di Aiograpi agar tidak terjadi bentrok fingerprint Web Desktop vs Android (<code>id_ID / GMT+07:00</code>).
+      </div>
+
       <!-- Step 1: Download & Install -->
       <div style="padding:12px 14px;border-radius:10px;background:var(--surface-blue-tint);border:1px solid var(--border-blue-tint);display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
         <div style="flex:1;min-width:240px;">

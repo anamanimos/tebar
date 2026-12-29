@@ -365,12 +365,21 @@ class TebarInstagramAiograpiTest extends TestCase
             ], 200),
         ]);
 
-        // UI exposes Login Browser (Live) tab and ticket route, without exposing master API key
+        // UI exposes Login Browser (Live) as recommended default tab, mandatory Incognito warnings & confirmations, and hides master API key
         $this->get('/akun')
             ->assertOk()
             ->assertSee('data-ig-tab="browser"', false)
             ->assertSee('btn-ig-browser-start', false)
+            ->assertSee('ig-sid-incognito-confirm', false)
+            ->assertSee('dual-ig-sid-incognito-confirm', false)
+            ->assertSee('Incognito / Private Browser', false)
+            ->assertSee('GMT+07:00', false)
             ->assertDontSee('aio_secret_browser', false);
+
+        // Chrome extension modal warns users to browse with a secondary/research IG account
+        $this->get('/dm-automation/targets')
+            ->assertOk()
+            ->assertSee('akun Instagram riset/sekunder', false);
 
         // Request single-use WebSocket ticket
         $this->postJson('/api/instagram/browser-login/ticket', [

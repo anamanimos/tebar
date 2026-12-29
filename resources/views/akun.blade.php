@@ -270,35 +270,26 @@
         @endif
 
         <div class="ig-auth-tabs" role="tablist" aria-label="Metode Login Instagram">
-          <button type="button" class="ig-auth-tab is-active" data-ig-tab="sessionid">Session ID</button>
-          <button type="button" class="ig-auth-tab" data-ig-tab="browser">Login Browser (Live)</button>
+          <button type="button" class="ig-auth-tab is-active" data-ig-tab="browser" style="display:inline-flex;align-items:center;gap:5px;">
+            <span>Login Browser (Live)</span>
+            <span style="font-size:10px;padding:1px 6px;border-radius:999px;background:#dcfce7;color:#166534;font-weight:700;">Aman</span>
+          </button>
+          <button type="button" class="ig-auth-tab" data-ig-tab="sessionid">Session ID</button>
           <button type="button" class="ig-auth-tab" data-ig-tab="import">Import / Export JSON</button>
           @if ($isAdminUser)
             <button type="button" class="ig-auth-tab" data-ig-tab="server">Sesi Server</button>
           @endif
         </div>
 
-        <!-- Tab 1: Session ID -->
-        <div id="ig-panel-sessionid" style="display:flex;flex-direction:column;gap:8px;">
+        <!-- Tab 1 (Recommended): Live Interactive Browser (WSS CDP Screencast via Ticket) -->
+        <div id="ig-panel-browser" style="display:flex;flex-direction:column;gap:8px;">
           <div style="font-size:11.5px;color:#047857;background:#ecfdf5;border:1px solid #a7f3d0;padding:8px 10px;border-radius:8px;line-height:1.45;">
-            Login menggunakan cookie <code>sessionid</code> dari browser Instagram yang sudah login (stabil &amp; bebas <code>ClientNeedsUpgradeError</code>).
+            <strong>Direkomendasikan:</strong> Login langsung lewat browser server. Setelah <code>sessionid</code> tertangkap (profil Android Indonesia <code>id_ID / GMT+07:00</code>), browser otomatis ditutup sehingga sesi tidak bentrok.
           </div>
-          <div>
-            <label for="ig-sessionid" style="display:block;font-size:12px;font-weight:600;color:var(--heading);margin-bottom:4px;">Cookie <code>sessionid</code></label>
-            <input type="text" id="ig-sessionid" class="field-control font-mono" style="width:100%;height:36px;font-size:12px;" placeholder="Tempel nilai cookie sessionid Instagram..." />
-          </div>
-          <div>
-            <label for="ig-proxy-sid" style="display:block;font-size:12px;font-weight:600;color:var(--heading);margin-bottom:4px;">Proxy <span style="font-weight:400;color:var(--muted-text);">(opsional)</span></label>
-            <input type="text" id="ig-proxy-sid" class="field-control font-mono" style="width:100%;height:34px;font-size:12px;" placeholder="http://user:pass@host:port" />
-          </div>
-        </div>
-
-        <!-- Tab 1b: Live Interactive Browser (WSS CDP Screencast via Ticket) -->
-        <div id="ig-panel-browser" style="display:none;flex-direction:column;gap:8px;">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
             <span id="ig-browser-status-badge" class="akun-conn-pill" style="font-size:11.5px;">Siap memulai browser login</span>
             <div style="display:flex;gap:6px;align-items:center;">
-              <input type="text" id="ig-browser-proxy" class="field-control font-mono" style="width:180px;height:30px;font-size:11.5px;" placeholder="Proxy opsional..." />
+              <input type="text" id="ig-browser-proxy" class="field-control font-mono" style="width:195px;height:30px;font-size:11.5px;" placeholder="Proxy Residential ID (opsional)..." />
               <button type="button" class="btn-primary" id="btn-ig-browser-start" style="height:30px;padding:0 11px;font-size:12px;">Buka Browser IG</button>
               <button type="button" class="btn-secondary" id="btn-ig-browser-stop" style="display:none;height:30px;padding:0 10px;font-size:12px;">Tutup</button>
             </div>
@@ -325,6 +316,26 @@
           </div>
         </div>
 
+        <!-- Tab 2: Session ID (with mandatory Incognito security warning) -->
+        <div id="ig-panel-sessionid" style="display:none;flex-direction:column;gap:8px;">
+          <div style="font-size:11.5px;color:#92400e;background:#fffbeb;border:1px solid #fcd34d;padding:9px 11px;border-radius:8px;line-height:1.45;">
+            <strong>Peringatan Keamanan Session:</strong> Wajib ambil <code>sessionid</code> dari jendela <strong>Incognito / Private Browser</strong>, lalu <strong>langsung tutup jendela Incognito tersebut</strong> setelah berhasil terhubung.<br />
+            Jangan memakai <code>sessionid</code> yang sama di browser pribadi dan Aiograpi secara bersamaan (bentrok fingerprint Web vs Android <code>id_ID / GMT+07:00</code> memicu <em>checkpoint / account review</em>).
+          </div>
+          <div>
+            <label for="ig-sessionid" style="display:block;font-size:12px;font-weight:600;color:var(--heading);margin-bottom:4px;">Cookie <code>sessionid</code></label>
+            <input type="text" id="ig-sessionid" class="field-control font-mono" style="width:100%;height:36px;font-size:12px;" placeholder="Tempel nilai cookie sessionid Instagram dari Incognito..." />
+          </div>
+          <div>
+            <label for="ig-proxy-sid" style="display:block;font-size:12px;font-weight:600;color:var(--heading);margin-bottom:4px;">Proxy Residential/Mobile Indonesia <span style="font-weight:400;color:var(--muted-text);">(opsional, sesuaikan GMT+07:00)</span></label>
+            <input type="text" id="ig-proxy-sid" class="field-control font-mono" style="width:100%;height:34px;font-size:12px;" placeholder="http://user:pass@ip-indonesia:port" />
+          </div>
+          <label style="display:flex;align-items:flex-start;gap:7px;font-size:11.5px;color:var(--heading);cursor:pointer;padding:6px 8px;background:#f8fafc;border:1px solid var(--border);border-radius:8px;">
+            <input type="checkbox" id="ig-sid-incognito-confirm" style="margin-top:2px;flex-shrink:0;" />
+            <span>Saya mengambil <code>sessionid</code> dari jendela <strong>Incognito / Private</strong> dan akan langsung menutup jendela tersebut setelah terhubung.</span>
+          </label>
+        </div>
+
         <!-- Tab 2: Import & Export JSON -->
         <div id="ig-panel-import" style="display:none;flex-direction:column;gap:10px;">
           <div>
@@ -342,6 +353,9 @@
 
           <div id="ig-export-section" style="display:none;flex-direction:column;gap:7px;padding:10px 12px;border-radius:10px;background:#f8fafc;border:1px solid var(--border);">
             <div style="font-size:12px;font-weight:700;color:var(--heading);">Ekspor Session JSON Akun Terhubung</div>
+            <div style="font-size:11px;color:#92400e;line-height:1.4;">
+              Simpan file backup ini secara aman. Jangan jalankan session yang sama secara bersamaan di 2 server/perangkat berbeda sekaligus.
+            </div>
             <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
               <select id="ig-export-account-select" class="field-control" style="flex:1;min-width:160px;height:34px;font-size:12px;"></select>
               <button type="button" class="btn-secondary" id="btn-ig-export-copy" style="height:34px;padding:0 10px;font-size:12px;">Salin JSON</button>
@@ -478,30 +492,25 @@
         </div>
 
         <div class="ig-auth-tabs" role="tablist" aria-label="Metode Koneksi ke-2 Aiograpi">
-          <button type="button" class="ig-auth-tab is-active" data-dual-tab="sessionid">Session ID</button>
-          <button type="button" class="ig-auth-tab" data-dual-tab="browser">Login Browser</button>
+          <button type="button" class="ig-auth-tab is-active" data-dual-tab="browser" style="display:inline-flex;align-items:center;gap:5px;">
+            <span>Login Browser</span>
+            <span style="font-size:10px;padding:1px 6px;border-radius:999px;background:#dcfce7;color:#166534;font-weight:700;">Aman</span>
+          </button>
+          <button type="button" class="ig-auth-tab" data-dual-tab="sessionid">Session ID</button>
           <button type="button" class="ig-auth-tab" data-dual-tab="import">Import JSON</button>
           @if ($isAdminUser)
             <button type="button" class="ig-auth-tab" data-dual-tab="server">Sesi Server</button>
           @endif
         </div>
 
-        <div id="dual-panel-sessionid" style="display:flex;flex-direction:column;gap:8px;">
-          <div>
-            <label for="dual-ig-sessionid" style="display:block;font-size:12px;font-weight:600;color:var(--heading);margin-bottom:4px;">Cookie <code>sessionid</code> Instagram</label>
-            <input type="text" id="dual-ig-sessionid" class="field-control font-mono" style="width:100%;height:36px;font-size:12px;" placeholder="Tempel cookie sessionid akun ini..." />
+        <div id="dual-panel-browser" style="display:flex;flex-direction:column;gap:8px;">
+          <div style="font-size:11.5px;color:#047857;background:#ecfdf5;border:1px solid #a7f3d0;padding:8px 10px;border-radius:8px;line-height:1.45;">
+            <strong>Direkomendasikan:</strong> Login langsung di browser server (profil Android <code>id_ID / GMT+07:00</code>); jendela otomatis ditutup saat selesai.
           </div>
-          <div>
-            <label for="dual-ig-proxy" style="display:block;font-size:12px;font-weight:600;color:var(--heading);margin-bottom:4px;">Proxy <span style="font-weight:400;color:var(--muted-text);">(opsional)</span></label>
-            <input type="text" id="dual-ig-proxy" class="field-control font-mono" style="width:100%;height:34px;font-size:12px;" placeholder="http://user:pass@host:port" />
-          </div>
-        </div>
-
-        <div id="dual-panel-browser" style="display:none;flex-direction:column;gap:8px;">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
             <span id="dual-browser-status-badge" class="akun-conn-pill" style="font-size:11.5px;">Siap memulai browser login</span>
             <div style="display:flex;gap:6px;align-items:center;">
-              <input type="text" id="dual-browser-proxy" class="field-control font-mono" style="width:170px;height:30px;font-size:11.5px;" placeholder="Proxy opsional..." />
+              <input type="text" id="dual-browser-proxy" class="field-control font-mono" style="width:185px;height:30px;font-size:11.5px;" placeholder="Proxy Residential ID (opsional)..." />
               <button type="button" class="btn-primary" id="btn-dual-browser-start" style="height:30px;padding:0 11px;font-size:12px;">Buka Browser IG</button>
               <button type="button" class="btn-secondary" id="btn-dual-browser-stop" style="display:none;height:30px;padding:0 10px;font-size:12px;">Tutup</button>
             </div>
@@ -521,6 +530,24 @@
             <button type="button" class="btn-secondary" id="btn-dual-browser-tab" style="height:32px;padding:0 9px;font-size:11.5px;">Tab</button>
             <button type="button" class="btn-secondary" id="btn-dual-browser-backspace" style="height:32px;padding:0 9px;font-size:11.5px;">Backspace</button>
           </div>
+        </div>
+
+        <div id="dual-panel-sessionid" style="display:none;flex-direction:column;gap:8px;">
+          <div style="font-size:11.5px;color:#92400e;background:#fffbeb;border:1px solid #fcd34d;padding:8px 10px;border-radius:8px;line-height:1.45;">
+            <strong>Wajib Incognito:</strong> Ambil <code>sessionid</code> di jendela Incognito lalu langsung tutup jendela tersebut setelah terhubung agar tidak bentrok dengan fingerprint Android <code>id_ID / GMT+07:00</code>.
+          </div>
+          <div>
+            <label for="dual-ig-sessionid" style="display:block;font-size:12px;font-weight:600;color:var(--heading);margin-bottom:4px;">Cookie <code>sessionid</code> Instagram</label>
+            <input type="text" id="dual-ig-sessionid" class="field-control font-mono" style="width:100%;height:36px;font-size:12px;" placeholder="Tempel cookie sessionid dari Incognito..." />
+          </div>
+          <div>
+            <label for="dual-ig-proxy" style="display:block;font-size:12px;font-weight:600;color:var(--heading);margin-bottom:4px;">Proxy Residential/Mobile Indonesia <span style="font-weight:400;color:var(--muted-text);">(opsional)</span></label>
+            <input type="text" id="dual-ig-proxy" class="field-control font-mono" style="width:100%;height:34px;font-size:12px;" placeholder="http://user:pass@ip-indonesia:port" />
+          </div>
+          <label style="display:flex;align-items:flex-start;gap:7px;font-size:11.5px;color:var(--heading);cursor:pointer;padding:6px 8px;background:#f8fafc;border:1px solid var(--border);border-radius:8px;">
+            <input type="checkbox" id="dual-ig-sid-incognito-confirm" style="margin-top:2px;flex-shrink:0;" />
+            <span>Saya mengambil <code>sessionid</code> dari jendela <strong>Incognito</strong> &amp; akan langsung menutupnya.</span>
+          </label>
         </div>
 
         <div id="dual-panel-import" style="display:none;flex-direction:column;gap:8px;">
@@ -613,7 +640,7 @@
 
       let pollTimer = null;
       let currentConnId = null;
-      let igActiveTab = 'sessionid';
+      let igActiveTab = 'browser';
 
       function hideAllSteps() {
         [step1, stepIg, stepWaChoice, stepGowaList, stepWaQr, stepRemote, stepNl].forEach((el) => {
@@ -1389,6 +1416,24 @@
         if (!res.ok || !data.ok) {
           throw new Error(data.message || 'Gagal menghubungkan akun Instagram.');
         }
+
+        const usedMode = extraPayload instanceof FormData ? extraPayload.get('mode') : extraPayload?.mode;
+        if (usedMode === 'sessionid' && typeof Swal !== 'undefined') {
+          await Swal.fire({
+            icon: 'success',
+            title: 'Instagram Terhubung!',
+            text: 'Segera tutup jendela browser Incognito tempat Anda menyalin sessionid agar tidak bentrok dengan sesi Android Aiograpi.',
+            confirmButtonText: 'Saya Mengerti',
+            buttonsStyling: false,
+            customClass: {
+              popup: 'tebar-swal-popup',
+              title: 'tebar-swal-title',
+              htmlContainer: 'tebar-swal-html',
+              actions: 'tebar-swal-actions',
+              confirmButton: 'btn-primary',
+            },
+          });
+        }
         window.location.reload();
       }
 
@@ -1406,6 +1451,10 @@
           if (igActiveTab === 'sessionid') {
             const sessionid = document.getElementById('ig-sessionid')?.value.trim() || '';
             const proxy = document.getElementById('ig-proxy-sid')?.value.trim() || '';
+            const confirmedIncognito = Boolean(document.getElementById('ig-sid-incognito-confirm')?.checked);
+            if (!confirmedIncognito) {
+              throw new Error('Centang konfirmasi bahwa sessionid diambil lewat jendela Incognito dan akan langsung ditutup.');
+            }
             await submitIgConnect({ mode: 'sessionid', sessionid, proxy: proxy || null });
           } else if (igActiveTab === 'import') {
             const fileInput = document.getElementById('ig-import-file');
@@ -1437,7 +1486,7 @@
 
       function openIgStep() {
         populateIgExportOptions();
-        switchIgTab('sessionid');
+        switchIgTab('browser');
         showStep(stepIg);
         modal?.classList.add('open');
       }
@@ -1574,6 +1623,10 @@
           if (dualActiveTab === 'sessionid') {
             const sessionid = document.getElementById('dual-ig-sessionid')?.value.trim() || '';
             const proxy = document.getElementById('dual-ig-proxy')?.value.trim() || '';
+            const confirmedIncognito = Boolean(document.getElementById('dual-ig-sid-incognito-confirm')?.checked);
+            if (!confirmedIncognito) {
+              throw new Error('Centang konfirmasi bahwa sessionid diambil lewat Incognito dan akan langsung ditutup.');
+            }
             await sendIgConnectRequest({ mode: 'sessionid', sessionid, proxy: proxy || null }, dualTargetTebarAcc);
           } else if (dualActiveTab === 'import') {
             const file = document.getElementById('dual-ig-import-file')?.files?.[0] || null;
@@ -1641,7 +1694,7 @@
           }
         }
 
-        switchDualTab('sessionid');
+        switchDualTab('browser');
         dualModal?.classList.add('open');
       };
 
