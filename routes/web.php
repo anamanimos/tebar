@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\AccountController;
+use App\Http\Controllers\ActivityLogController;
 use App\Http\Controllers\AdminUserController;
 use App\Http\Controllers\AgentController;
 use App\Http\Controllers\AuthController;
@@ -139,6 +140,10 @@ Route::middleware(['auth', 'active.user'])->group(function () {
     Route::get('/claude-media', [McpPhotoController::class, 'index'])->name('claude.media.index');
     Route::get('/api/claude-media', [McpPhotoController::class, 'listJson'])->name('api.claude.media.list');
     Route::post('/api/claude-media/regenerate-key', [McpPhotoController::class, 'regenerateKey'])->name('api.claude.media.regenerate');
+
+    // Halaman Khusus Log Aktivitas & Engagement Warm-Up
+    Route::get('/logs', [ActivityLogController::class, 'index'])->name('logs.index');
+    Route::get('/api/logs', [ActivityLogController::class, 'apiIndex'])->name('api.logs.index');
 
     // WhatsApp & Inbox Routes
     Route::post('/api/whatsapp/connect', [WhatsappController::class, 'startConnect'])->name('api.whatsapp.connect');

@@ -496,8 +496,9 @@
         <h2 style="margin:0;font-size:15.5px;font-weight:700;color:var(--heading);">Automation Instagram</h2>
         <p style="margin:2px 0 0;font-size:12.5px;color:var(--muted-text);">Pilih satu kartu di bawah, pilih akun Instagram di modal, sesuaikan balasannya, lalu aktifkan.</p>
       </div>
-      <div style="display:flex;align-items:center;gap:10px;">
+      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
         <button type="button" class="filter-clear-link" id="btn-toggle-logs-drawer">Riwayat Log ({{ $logs->count() }})</button>
+        <a href="{{ route('logs.index', ['category' => 'scroll_like']) }}" class="filter-clear-link" style="text-decoration:none;">Log Warm-Up &amp; Aktivitas &rarr;</a>
         <a href="{{ route('dm.index') }}" class="filter-clear-link" style="text-decoration:none;">Campaign Broadcast DM &rarr;</a>
       </div>
     </div>
