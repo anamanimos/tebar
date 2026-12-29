@@ -68,7 +68,8 @@ class TebarMcpPhotoTest extends TestCase
         ])->assertOk()
             ->assertJsonPath('result.tools.0.name', 'simpan_foto')
             ->assertJsonPath('result.tools.0._meta.openai/fileParams.0', 'image')
-            ->assertJsonPath('result.tools.1.name', 'buat_link_upload');
+            ->assertJsonPath('result.tools.1.name', 'buat_link_upload')
+            ->assertJsonPath('result.tools.2.name', 'simpan_foto_base64');
 
         $this->postJson('/api/mcp/'.self::MCP_SECRET, [
             'jsonrpc' => '2.0',
@@ -276,5 +277,59 @@ class TebarMcpPhotoTest extends TestCase
         $this->call('PUT', $m2[1], [], [], [], ['CONTENT_TYPE' => 'application/octet-stream'], $pngBytes)
             ->assertStatus(201)
             ->assertJsonPath('ok', true);
+    }
+
+    public function test_simpan_foto_base64_and_data_uri_work_without_curl(): void
+    {
+        Storage::fake('local');
+
+        $b64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
+
+        // 1. Dedicated simpan_foto_base64 tool
+        $res1 = $this->postJson('/api/mcp/'.self::MCP_SECRET, [
+            'jsonrpc' => '2.0',
+            'id' => 301,
+            'method' => 'tools/call',
+            'params' => [
+                'name' => 'simpan_foto_base64',
+                'arguments' => [
+                    'image_base64' => 'data:image/png;base64,'.$b64,
+                    'file_name' => 'tes-upload-tebar.png',
+                    'caption' => 'Tes Langsung Base64',
+                ],
+            ],
+        ])->assertOk()
+            ->assertJsonPath('result.isError', false);
+
+        $this->assertStringContainsString('Tersimpan: mcp-test/', (string) $res1->json('result.content.0.text'));
+        $this->assertDatabaseHas('media_assets', [
+            'source_type' => 'claude_mcp',
+            'renamed_name' => 'Tes Langsung Base64.png',
+        ]);
+
+        // 2. simpan_foto also accepts data URI in download_url
+        $res2 = $this->postJson('/api/mcp/'.self::MCP_SECRET, [
+            'jsonrpc' => '2.0',
+            'id' => 302,
+            'method' => 'tools/call',
+            'params' => [
+                'name' => 'simpan_foto',
+                'arguments' => [
+                    'image' => [
+                        'download_url' => 'data:image/png;base64,'.$b64,
+                        'file_id' => 'file_data_uri',
+                        'file_name' => 'kotak-oranye.png',
+                    ],
+                    'caption' => 'Via Data URI',
+                ],
+            ],
+        ])->assertOk()
+            ->assertJsonPath('result.isError', false);
+
+        $this->assertStringContainsString('Tersimpan: mcp-test/', (string) $res2->json('result.content.0.text'));
+        $this->assertDatabaseHas('media_assets', [
+            'source_type' => 'claude_mcp',
+            'renamed_name' => 'Via Data URI.png',
+        ]);
     }
 }

@@ -170,12 +170,26 @@ class McpPhotoController extends Controller
                             'additionalProperties' => false,
                         ],
                     ],
+                    [
+                        'name' => 'simpan_foto_base64',
+                        'description' => 'Simpan satu gambar langsung lewat protokol MCP menggunakan string base64 atau data URI (cocok dipakai jika curl di container Claude tidak bisa resolve host / domain belum masuk allowlist).',
+                        'inputSchema' => [
+                            'type' => 'object',
+                            'properties' => [
+                                'image_base64' => ['type' => 'string', 'description' => 'String base64 murni atau data URI (data:image/png;base64,...).'],
+                                'file_name' => ['type' => 'string', 'description' => 'Nama file gambar (opsional).'],
+                                'caption' => ['type' => 'string', 'description' => 'Caption atau judul gambar (opsional).'],
+                            ],
+                            'required' => ['image_base64'],
+                            'additionalProperties' => false,
+                        ],
+                    ],
                 ]]);
 
             case 'tools/call':
                 $toolName = (string) $request->input('params.name', 'simpan_foto');
                 $args = (array) $request->input('params.arguments', []);
-                Log::info('mcp tool call', ['tool' => $toolName, 'args' => $args]);
+                Log::info('mcp tool call', ['tool' => $toolName, 'arg_keys' => array_keys($args)]);
 
                 if ($toolName === 'buat_link_upload') {
                     $token = Str::random(40);
@@ -194,13 +208,58 @@ class McpPhotoController extends Controller
                     );
                 }
 
+                if ($toolName === 'simpan_foto_base64') {
+                    $rawB64 = (string) (data_get($args, 'image_base64') ?? data_get($args, 'data_url') ?? '');
+                    $decoded = $this->decodeBase64ImagePayload($rawB64);
+                    if ($decoded === null) {
+                        return $text('Data base64 atau data URI tidak valid.', true);
+                    }
+
+                    $saved = $this->storeMcpImageBytes(
+                        $decoded,
+                        trim((string) data_get($args, 'file_name', '')),
+                        trim((string) data_get($args, 'caption', '')),
+                        ''
+                    );
+
+                    if (! $saved['ok']) {
+                        return $text($saved['error'], true);
+                    }
+
+                    $assetNote = $saved['asset'] ? ' | ID Galeri #'.$saved['asset']->id : '';
+
+                    return $text("Tersimpan: {$saved['path']} ({$saved['width']}x{$saved['height']}{$assetNote})");
+                }
+
                 if ($toolName !== 'simpan_foto') {
                     return $text('Tool tidak dikenal: '.$toolName, true);
                 }
 
                 $url = data_get($args, 'image.download_url');
+                if (is_string($url) && str_starts_with($url, 'data:image/')) {
+                    $decoded = $this->decodeBase64ImagePayload($url);
+                    if ($decoded === null) {
+                        return $text('Data URI gambar tidak valid.', true);
+                    }
+
+                    $saved = $this->storeMcpImageBytes(
+                        $decoded,
+                        trim((string) (data_get($args, 'image.file_name') ?? '')),
+                        trim((string) data_get($args, 'caption', '')),
+                        trim((string) (data_get($args, 'image.file_id') ?? ''))
+                    );
+
+                    if (! $saved['ok']) {
+                        return $text($saved['error'], true);
+                    }
+
+                    $assetNote = $saved['asset'] ? ' | ID Galeri #'.$saved['asset']->id : '';
+
+                    return $text("Tersimpan: {$saved['path']} ({$saved['width']}x{$saved['height']}{$assetNote})");
+                }
+
                 if (! is_string($url) || ! str_starts_with($url, 'https://')) {
-                    return $text('Tidak ada download_url HTTPS yang valid. Untuk Claude, panggil tool buat_link_upload lalu unggah file via curl. Diterima: '.json_encode($args), true);
+                    return $text('Tidak ada download_url HTTPS atau data URI yang valid. Untuk Claude, gunakan tool simpan_foto_base64 atau buat_link_upload.', true);
                 }
 
                 // SSRF guard: block private / reserved IP ranges
@@ -309,6 +368,27 @@ class McpPhotoController extends Controller
             'preview_url' => $asset ? route('gallery.preview', $asset) : null,
             'message' => "Tersimpan: {$saved['path']} ({$saved['width']}x{$saved['height']}{$assetNote})",
         ], 201);
+    }
+
+    private function decodeBase64ImagePayload(string $raw): ?string
+    {
+        $trimmed = trim($raw);
+        if ($trimmed === '') {
+            return null;
+        }
+
+        if (preg_match('/^data:image\/[a-zA-Z0-9+.-]+;base64,(.+)$/s', $trimmed, $m)) {
+            $trimmed = $m[1];
+        }
+
+        $clean = preg_replace('/\s+/', '', $trimmed);
+        if (! is_string($clean) || $clean === '') {
+            return null;
+        }
+
+        $decoded = base64_decode($clean, true);
+
+        return is_string($decoded) && $decoded !== '' ? $decoded : null;
     }
 
     /**
