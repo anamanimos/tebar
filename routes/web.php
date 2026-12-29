@@ -17,6 +17,7 @@ use App\Http\Controllers\IgDmExtensionController;
 use App\Http\Controllers\InboxController;
 use App\Http\Controllers\InstagramController;
 use App\Http\Controllers\McpPhotoController;
+use App\Http\Controllers\MenuBuilderController;
 use App\Http\Controllers\PostController;
 use App\Http\Controllers\SettingsController;
 use App\Http\Controllers\SsoController;
@@ -43,6 +44,11 @@ Route::middleware(\App\Http\Middleware\ExternalApiCors::class)->group(function (
     Route::post('/api/ext/dm/targets/add', [IgDmExtensionController::class, 'addTargets'])->name('api.ext.dm.targets.add');
     Route::get('/api/ext/ideas/context', [IdeaExtensionController::class, 'context'])->name('api.ext.ideas.context');
     Route::post('/api/ext/ideas', [IdeaExtensionController::class, 'store'])->name('api.ext.ideas.store');
+
+    // Public Menu JSON endpoints for external companion apps (no auth required, CORS enabled)
+    Route::options('/api/public/menus/{any?}', [IgDmExtensionController::class, 'preflight'])->where('any', '.*');
+    Route::get('/api/public/menus', [MenuBuilderController::class, 'publicIndex'])->name('api.public.menus.index');
+    Route::get('/api/public/menus/{slug}', [MenuBuilderController::class, 'publicShow'])->name('api.public.menus.show');
 });
 
 // Auth & SSO Damai Jaya
@@ -261,8 +267,14 @@ Route::middleware(['auth', 'active.user'])->group(function () {
         Route::post('/admin/users/erp', [AdminUserController::class, 'fetchErpUsers'])->name('admin.users.erp');
         Route::post('/admin/users/import-erp', [AdminUserController::class, 'importErpUsers'])->name('admin.users.import-erp');
 
+        Route::redirect('/admin', '/admin/sso')->name('admin.index');
+
         Route::get('/admin/sso', [SsoController::class, 'adminSso'])->name('admin.sso');
         Route::post('/admin/sso', [SsoController::class, 'saveAdminSso'])->name('admin.sso.save');
         Route::post('/admin/sso/test', [SsoController::class, 'testConnection'])->name('admin.sso.test');
+
+        Route::get('/admin/menus', [MenuBuilderController::class, 'index'])->name('admin.menus');
+        Route::post('/api/admin/menus', [MenuBuilderController::class, 'save'])->name('api.admin.menus.save');
+        Route::delete('/api/admin/menus/{slug}', [MenuBuilderController::class, 'destroy'])->name('api.admin.menus.destroy');
     });
 });

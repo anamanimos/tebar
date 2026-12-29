@@ -88,6 +88,19 @@
             </a>
           </div>
         </div>
+
+        <div style="margin-top:14px;">
+          <div class="sidebar-group-label">Aplikasi Pendamping</div>
+          <div class="sidebar-group-items">
+            <a href="{{ route('admin.menus') }}" class="sidebar-link {{ ($activeNav ?? '') === 'admin.menus' ? 'active' : '' }}">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
+              <span>Menu Builder JSON</span>
+              @if (($activeNav ?? '') === 'admin.menus')
+                <span class="sidebar-link-arrow">&rarr;</span>
+              @endif
+            </a>
+          </div>
+        </div>
       </nav>
 
       <div class="sidebar-user-wrap">
