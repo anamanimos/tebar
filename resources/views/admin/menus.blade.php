@@ -16,7 +16,7 @@
       <h1 style="margin:0;font-size:20px;font-weight:700;letter-spacing:-0.5px;color:var(--foreground);">Menu Builder JSON</h1>
       <p style="margin:2px 0 0;font-size:11.5px;color:var(--muted-text);">Drag &amp; Drop Menu Aplikasi Pendamping</p>
     </div>
-    <button type="button" class="btn-primary js-menu-save-btn" style="height:32px;padding:0 12px;font-size:12px;">Simpan</button>
+    <span class="badge-status connected" id="mb-autosave-mobile"><span class="dot"></span><span class="js-autosave-text">Auto-Save Aktif</span></span>
   </header>
 @endsection
 
@@ -295,7 +295,7 @@
         </select>
         <button type="button" class="btn-secondary" id="mb-open-import-btn" style="height:32px;padding:0 11px;font-size:12.5px;">Impor JSON</button>
         <button type="button" class="btn-secondary" id="mb-new-menu-btn" style="height:32px;padding:0 11px;font-size:12.5px;">+ Menu Baru</button>
-        <button type="button" class="btn-primary js-menu-save-btn" id="mb-save-btn" style="height:32px;padding:0 14px;font-size:12.5px;">Simpan Menu</button>
+        <span class="badge-status connected" id="mb-autosave-badge" style="height:32px;padding:0 11px;"><span class="dot"></span><span class="js-autosave-text">Auto-Save Aktif</span></span>
       </div>
     </div>
 
@@ -609,6 +609,90 @@
         }).join('');
       }
 
+      let saveTimer = null;
+      let isSaving = false;
+      let saveQueued = false;
+
+      function setAutoSaveStatus(mode, text) {
+        document.querySelectorAll('#mb-autosave-badge, #mb-autosave-mobile').forEach((badge) => {
+          badge.classList.remove('connected', 'warning', 'danger', 'offline');
+          badge.classList.add(mode);
+          const span = badge.querySelector('.js-autosave-text');
+          if (span) span.textContent = text;
+        });
+      }
+
+      async function performAutoSave() {
+        const name = (nameInput?.value || '').trim();
+        const slug = slugify(slugInput?.value || '');
+        if (!name || !slug) {
+          setAutoSaveStatus('warning', 'Nama & slug wajib diisi');
+          return;
+        }
+
+        if (isSaving) {
+          saveQueued = true;
+          return;
+        }
+
+        isSaving = true;
+        saveQueued = false;
+        setAutoSaveStatus('warning', 'Menyimpan...');
+
+        try {
+          const res = await fetch(saveUrl, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Accept: 'application/json',
+              'X-CSRF-TOKEN': csrf,
+            },
+            body: JSON.stringify({
+              original_slug: activeOriginalSlug || null,
+              slug,
+              name,
+              is_public: publicCheckbox ? publicCheckbox.checked : true,
+              items: cleanTreeForExport(tree),
+            }),
+          });
+          const data = await res.json();
+          if (!res.ok || !data?.ok) {
+            setAutoSaveStatus('danger', 'Gagal menyimpan');
+            toast('error', data?.message || 'Gagal menyimpan menu.');
+            return;
+          }
+
+          const saved = data.menu;
+          const idx = allMenus.findIndex((m) => m.slug === activeOriginalSlug || m.slug === saved.slug);
+          if (idx >= 0) allMenus[idx] = saved;
+          else allMenus.push(saved);
+
+          activeOriginalSlug = saved.slug;
+          if (deleteMenuBtn) deleteMenuBtn.hidden = false;
+          if (updatedNoteEl) updatedNoteEl.textContent = saved.updated_wib || 'Tersimpan';
+          refreshSwitcherOptions(saved.slug);
+          syncPublicUrlBox();
+          setAutoSaveStatus('connected', 'Tersimpan otomatis');
+        } catch {
+          setAutoSaveStatus('danger', 'Koneksi terputus');
+        } finally {
+          isSaving = false;
+          if (saveQueued) {
+            saveQueued = false;
+            performAutoSave();
+          }
+        }
+      }
+
+      function scheduleAutoSave(delayMs = 450) {
+        if (saveTimer) clearTimeout(saveTimer);
+        setAutoSaveStatus('warning', 'Menyimpan...');
+        saveTimer = setTimeout(() => {
+          saveTimer = null;
+          performAutoSave();
+        }, delayMs);
+      }
+
       function renderTree() {
         if (!treeRootEl || !emptyTreeEl) return;
         if (tree.length === 0) {
@@ -717,6 +801,7 @@
         currentDropZone = null;
         clearDropHighlights();
         renderTree();
+        scheduleAutoSave(120);
       });
 
       treeRootEl?.addEventListener('dragend', () => {
@@ -744,6 +829,7 @@
             loc.list.splice(loc.index, 1);
             expandedIds.delete(removeBtn.dataset.id);
             renderTree();
+            scheduleAutoSave(120);
           }
           return;
         }
@@ -755,6 +841,7 @@
             const [item] = loc.list.splice(loc.index, 1);
             loc.list.splice(loc.index - 1, 0, item);
             renderTree();
+            scheduleAutoSave(120);
           }
           return;
         }
@@ -766,6 +853,7 @@
             const [item] = loc.list.splice(loc.index, 1);
             loc.list.splice(loc.index + 1, 0, item);
             renderTree();
+            scheduleAutoSave(120);
           }
           return;
         }
@@ -779,6 +867,7 @@
             prevSibling.children = Array.isArray(prevSibling.children) ? prevSibling.children : [];
             prevSibling.children.push(item);
             renderTree();
+            scheduleAutoSave(120);
           }
           return;
         }
@@ -792,6 +881,7 @@
               const [item] = loc.list.splice(loc.index, 1);
               parentLoc.list.splice(parentLoc.index + 1, 0, item);
               renderTree();
+              scheduleAutoSave(120);
             }
           }
         }
@@ -811,6 +901,7 @@
           if (urlEl) urlEl.textContent = inp.value;
         }
         updateJsonPreview();
+        scheduleAutoSave(500);
       });
 
       // Add New Item (Text + URL only)
@@ -829,6 +920,7 @@
 
         e.target.reset();
         renderTree();
+        scheduleAutoSave(80);
       });
 
       // Import JSON Modal
@@ -855,25 +947,31 @@
           tree = cleanTreeForExport(list);
           importModal?.classList.remove('open');
           renderTree();
-          toast('success', 'Struktur menu dimuat dari JSON.');
+          scheduleAutoSave(80);
+          toast('success', 'Struktur menu dimuat dari JSON & disimpan otomatis.');
         } catch {
           toast('error', 'JSON tidak valid. Periksa tanda kutip dan kurungnya.');
         }
       });
 
-      // Slug & Metadata live sync
+      // Slug & Metadata live sync + auto-save
       let slugManuallyEdited = Boolean(slugInput?.value);
       nameInput?.addEventListener('input', () => {
         if (!slugManuallyEdited && slugInput) {
           slugInput.value = slugify(nameInput.value);
           syncPublicUrlBox();
         }
+        scheduleAutoSave(500);
       });
       slugInput?.addEventListener('input', () => {
         slugManuallyEdited = true;
         syncPublicUrlBox();
+        scheduleAutoSave(500);
       });
-      publicCheckbox?.addEventListener('change', syncPublicUrlBox);
+      publicCheckbox?.addEventListener('change', () => {
+        syncPublicUrlBox();
+        scheduleAutoSave(80);
+      });
 
       // Switcher & New Menu
       switcherEl?.addEventListener('change', () => {
@@ -881,18 +979,22 @@
         if (found) {
           slugManuallyEdited = true;
           loadMenuIntoForm(found);
+          setAutoSaveStatus('connected', 'Auto-Save Aktif');
         }
       });
 
       document.getElementById('mb-new-menu-btn')?.addEventListener('click', () => {
         slugManuallyEdited = false;
+        const suffix = allMenus.length > 0 ? '-' + (allMenus.length + 1) : '';
         loadMenuIntoForm({
-          slug: '',
-          name: 'Menu Baru',
+          slug: 'menu-baru' + suffix,
+          name: 'Menu Baru' + (suffix ? ' ' + (allMenus.length + 1) : ''),
           is_public: true,
           items: [],
-          updated_wib: 'Belum disimpan',
+          updated_wib: 'Menunggu perubahan...',
         });
+        setAutoSaveStatus('connected', 'Auto-Save Aktif');
+        nameInput?.focus();
       });
 
       // Copy Endpoint & Copy JSON
@@ -904,57 +1006,6 @@
       document.getElementById('mb-copy-json-btn')?.addEventListener('click', async () => {
         await navigator.clipboard.writeText(JSON.stringify(cleanTreeForExport(tree), null, 2));
         toast('success', 'Susunan JSON disalin.');
-      });
-
-      // Save Menu
-      document.querySelectorAll('.js-menu-save-btn').forEach((btn) => {
-        btn.addEventListener('click', async () => {
-          const name = (nameInput?.value || '').trim();
-          const slug = slugify(slugInput?.value || '');
-          if (!name || !slug) {
-            toast('error', 'Nama menu dan slug wajib diisi.');
-            return;
-          }
-
-          btn.disabled = true;
-          try {
-            const res = await fetch(saveUrl, {
-              method: 'POST',
-              headers: {
-                'Content-Type': 'application/json',
-                Accept: 'application/json',
-                'X-CSRF-TOKEN': csrf,
-              },
-              body: JSON.stringify({
-                original_slug: activeOriginalSlug || null,
-                slug,
-                name,
-                is_public: publicCheckbox ? publicCheckbox.checked : true,
-                items: cleanTreeForExport(tree),
-              }),
-            });
-            const data = await res.json();
-            if (!res.ok || !data?.ok) {
-              toast('error', data?.message || 'Gagal menyimpan menu.');
-              return;
-            }
-
-            const saved = data.menu;
-            const idx = allMenus.findIndex((m) => m.slug === activeOriginalSlug || m.slug === saved.slug);
-            if (idx >= 0) allMenus[idx] = saved;
-            else allMenus.push(saved);
-
-            activeOriginalSlug = saved.slug;
-            slugManuallyEdited = true;
-            refreshSwitcherOptions(saved.slug);
-            loadMenuIntoForm(saved);
-            toast('success', data.message || 'Menu tersimpan.');
-          } catch {
-            toast('error', 'Terjadi kesalahan saat menyimpan menu.');
-          } finally {
-            btn.disabled = false;
-          }
-        });
       });
 
       // Delete Menu (SweetAlert2 confirm)
