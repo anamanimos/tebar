@@ -26,19 +26,34 @@
             </select>
           </div>
           <div class="field-group">
-            <label for="tgt-search-source">Sumber Pencarian</label>
+            <label for="tgt-search-source">Sumber Pencarian (Aiograpi)</label>
             <select id="tgt-search-source" class="field-control">
-              <option value="search_users">Cari User (Nama / Username)</option>
-              <option value="hashtag_recent">Hashtag Terbaru (#tag)</option>
-              <option value="hashtag_top">Hashtag Teratas (#tag)</option>
+              <optgroup label="Pencarian Keyword &amp; Konten">
+                <option value="search_users">Cari User (Nama / Username)</option>
+                <option value="hashtag_recent">Hashtag Terbaru (#tag)</option>
+                <option value="hashtag_top">Hashtag Teratas (#tag)</option>
+                <option value="media_search">Cari Post / Reels (Keyword)</option>
+              </optgroup>
+              <optgroup label="Lokasi / Wilayah">
+                <option value="location_top">Lokasi / Tempat Teratas (Kota/Area)</option>
+                <option value="location_recent">Lokasi / Tempat Terbaru (Kota/Area)</option>
+              </optgroup>
+              <optgroup label="Interaksi Postingan (URL / ID Media)">
+                <option value="post_likers">User yang Like Postingan (Likers)</option>
+                <option value="post_comments">Komentator Postingan (Comments)</option>
+              </optgroup>
+              <optgroup label="Jaringan Akun (@username / URL)">
+                <option value="user_followers">Followers dari Akun Target</option>
+                <option value="user_following">Following dari Akun Target</option>
+              </optgroup>
             </select>
           </div>
         </div>
 
         <div style="display:flex;gap:8px;align-items:end;flex-wrap:wrap;">
           <div class="field-group" style="flex:1 1 240px;">
-            <label for="tgt-search-keyword">Keyword Pencarian</label>
-            <input type="text" id="tgt-search-keyword" class="field-control" placeholder="cth: konveksi malang atau #seragamsekolah" />
+            <label for="tgt-search-keyword" id="tgt-keyword-label">Keyword Pencarian</label>
+            <input type="text" id="tgt-search-keyword" class="field-control" placeholder="cth: konveksi malang atau sma negeri" />
           </div>
           <div class="field-group" style="width:112px;flex-shrink:0;">
             <label for="tgt-search-limit">Jumlah</label>
@@ -46,6 +61,7 @@
               <option value="20">20 akun</option>
               <option value="30" selected>30 akun</option>
               <option value="50">50 akun</option>
+              <option value="60">60 akun</option>
             </select>
           </div>
           <button type="button" class="btn-primary" id="btn-tgt-search" style="height:38px;padding:0 16px;white-space:nowrap;flex-shrink:0;" {{ $senders->isEmpty() ? 'disabled' : '' }}>
@@ -53,6 +69,8 @@
             <span>Cari Target</span>
           </button>
         </div>
+        <div id="tgt-search-hint" style="font-size:11.5px;color:var(--muted-text);line-height:1.4;">Masukkan nama brand, instansi, sekolah, atau niche yang ingin dicari di Instagram.</div>
+        <div id="tgt-resolved-note" style="display:none;padding:6px 10px;border-radius:7px;background:var(--surface-blue-tint);border:1px solid var(--border-blue-tint);color:var(--primary);font-size:11.5px;font-weight:600;"></div>
       </div>
 
       <!-- Toolbar Kurasi & Filter Kandidat -->
@@ -257,20 +275,50 @@
       updateCount();
     }
 
+    const sourceSel = document.getElementById('tgt-search-source');
+    const keywordEl = document.getElementById('tgt-search-keyword');
+    const keywordLabelEl = document.getElementById('tgt-keyword-label');
+    const searchHintEl = document.getElementById('tgt-search-hint');
+    const resolvedNoteEl = document.getElementById('tgt-resolved-note');
+
+    const SOURCE_META = {
+      search_users: { label: 'Keyword Pencarian', placeholder: 'cth: konveksi malang atau sma negeri', hint: 'Mencari profil akun Instagram lewat nama atau username (search_users).' },
+      hashtag_recent: { label: 'Hashtag Target', placeholder: 'cth: seragamsekolah atau #eventmalang', hint: 'Mengambil pemilik postingan terbaru pada hashtag tersebut (hashtag_medias_recent).' },
+      hashtag_top: { label: 'Hashtag Target', placeholder: 'cth: seragamsekolah atau #eventmalang', hint: 'Mengambil pemilik postingan teratas pada hashtag tersebut (hashtag_medias_top).' },
+      media_search: { label: 'Kata Kunci Konten / Reels', placeholder: 'cth: grosir seragam atau futsal sekolah', hint: 'Mencari postingan/Reels sesuai kata kunci lalu mengambil akun pembuatnya (media_search).' },
+      location_top: { label: 'Nama Lokasi / Kota / Tempat', placeholder: 'cth: Malang atau Universitas Brawijaya (atau ID lokasi)', hint: 'Mencari lokasi via location_search_name lalu mengambil akun dari postingan teratas lokasi tersebut.' },
+      location_recent: { label: 'Nama Lokasi / Kota / Tempat', placeholder: 'cth: Surabaya atau Gedung Balai Kota', hint: 'Mencari lokasi via location_search_name lalu mengambil akun dari postingan terbaru lokasi tersebut.' },
+      post_likers: { label: 'URL Postingan / Reels Instagram', placeholder: 'cth: https://www.instagram.com/p/DheXg-LDA6t/ atau media_pk', hint: 'Mengambil daftar akun yang menyukai (like) postingan/Reels tertentu via media_pk_from_url + media_likers_gql.' },
+      post_comments: { label: 'URL Postingan / Reels Instagram', placeholder: 'cth: https://www.instagram.com/p/DheXg-LDA6t/ atau media_id', hint: 'Mengambil daftar akun yang berkomentar di postingan tersebut beserta cuplikan komentarnya (media_comments).' },
+      user_followers: { label: 'Username Akun Sumber', placeholder: 'cth: @kompetitor_seragam atau https://www.instagram.com/akun/', hint: 'Mengambil daftar followers dari akun target/kompetitor tertentu (user_info_by_username + user_followers).' },
+      user_following: { label: 'Username Akun Sumber', placeholder: 'cth: @asosiasi_bisnis atau https://www.instagram.com/akun/', hint: 'Mengambil daftar akun yang di-follow oleh akun tertentu (user_info_by_username + user_following).' },
+    };
+
+    function syncSourceMeta() {
+      const m = SOURCE_META[sourceSel?.value || 'search_users'] || SOURCE_META.search_users;
+      if (keywordLabelEl) keywordLabelEl.textContent = m.label;
+      if (keywordEl) keywordEl.placeholder = m.placeholder;
+      if (searchHintEl) searchHintEl.textContent = m.hint;
+    }
+
+    sourceSel?.addEventListener('change', syncSourceMeta);
+    syncSourceMeta();
+
     async function doSearch() {
       const searchConnId = document.getElementById('tgt-search-conn')?.value;
-      const source = document.getElementById('tgt-search-source')?.value || 'search_users';
-      const keyword = document.getElementById('tgt-search-keyword')?.value.trim() || '';
+      const source = sourceSel?.value || 'search_users';
+      const keyword = keywordEl?.value.trim() || '';
       const limit = Number(document.getElementById('tgt-search-limit')?.value || 30);
 
       if (!searchConnId || keyword.length < 2) {
-        return Swal.fire({ icon: 'warning', title: 'Lengkapi Pencarian', text: 'Pilih akun Aiograpi dan isi keyword minimal 2 karakter.', buttonsStyling: false, customClass: swalClass });
+        return Swal.fire({ icon: 'warning', title: 'Lengkapi Pencarian', text: 'Pilih akun Aiograpi dan isi input pencarian minimal 2 karakter.', buttonsStyling: false, customClass: swalClass });
       }
 
       const btn = document.getElementById('btn-tgt-search');
       const btnText = btn?.querySelector('span');
       if (btn) btn.disabled = true;
       if (btnText) btnText.textContent = 'Mencari...';
+      if (resolvedNoteEl) resolvedNoteEl.style.display = 'none';
       listEl.innerHTML = emptyBox('Mencari akun Instagram...', 'Mohon tunggu sebentar, sedang mengambil hasil dari Aiograpi.');
 
       try {
@@ -282,11 +330,31 @@
         const d = await r.json().catch(() => ({}));
         if (!r.ok || !d.ok) throw new Error(d.message || 'Pencarian gagal.');
         candidates = (d.candidates || []).map((c) => ({ ...c, is_selected: Boolean(c.default_selected) }));
+        if (resolvedNoteEl) {
+          if (d.resolved_note) {
+            resolvedNoteEl.textContent = d.resolved_note;
+            resolvedNoteEl.style.display = 'block';
+          } else {
+            resolvedNoteEl.style.display = 'none';
+          }
+        }
         const nameEl = document.getElementById('tgt-group-name');
-        if (nameEl && !nameEl.value.trim()) nameEl.value = `Grup: ${keyword}`;
+        if (nameEl && !nameEl.value.trim()) {
+          const prefixMap = {
+            location_top: 'Lokasi: ',
+            location_recent: 'Lokasi: ',
+            post_likers: 'Likers: ',
+            post_comments: 'Komentator: ',
+            user_followers: 'Followers: ',
+            user_following: 'Following: ',
+            media_search: 'Konten: ',
+          };
+          const shortKw = keyword.replace(/^https?:\/\/(?:www\.)?instagram\.com\//i, '').replace(/\/+$/, '').slice(0, 45);
+          nameEl.value = (prefixMap[source] || 'Grup: ') + shortKw;
+        }
         renderCandidates();
         if (candidates.length === 0) {
-          Swal.fire({ icon: 'info', title: 'Tidak Ditemukan', text: 'Tidak ada akun Instagram yang cocok dengan keyword tersebut.', buttonsStyling: false, customClass: swalClass });
+          Swal.fire({ icon: 'info', title: 'Tidak Ditemukan', text: 'Tidak ada akun Instagram yang cocok dengan pencarian tersebut.', buttonsStyling: false, customClass: swalClass });
         }
       } catch (err) {
         renderCandidates();

@@ -17,6 +17,25 @@ use RuntimeException;
 
 class IgDmAutomationService
 {
+    /**
+     * Supported Aiograpi target discovery sources and human-friendly labels.
+     * Keys must stay <= 40 chars to fit `ig_dm_target_groups.search_source`.
+     *
+     * @var array<string, string>
+     */
+    public const TARGET_SEARCH_SOURCES = [
+        'search_users' => 'Cari User (Nama / Username)',
+        'hashtag_recent' => 'Hashtag Terbaru (#tag)',
+        'hashtag_top' => 'Hashtag Teratas (#tag)',
+        'media_search' => 'Cari Post / Reels (Keyword)',
+        'location_top' => 'Lokasi / Tempat Teratas',
+        'location_recent' => 'Lokasi / Tempat Terbaru',
+        'post_likers' => 'User yang Like Postingan (URL / ID)',
+        'post_comments' => 'Komentator Postingan (URL / ID)',
+        'user_followers' => 'Followers Akun (@username / URL)',
+        'user_following' => 'Following Akun (@username / URL)',
+    ];
+
     public const FATAL_ERROR_MARKERS = [
         'AccountSuspended',
         'suspended',
@@ -111,11 +130,26 @@ class IgDmAutomationService
     }
 
     /**
-     * Search Instagram candidate accounts by keyword via Aiograpi (`search_users`, `hashtag_recent`, `hashtag_top`).
+     * Search Instagram candidate accounts across Aiograpi endpoints (users, hashtags, media search, locations, likers, comments, followers/following).
      *
      * @return array<int, array<string, mixed>>
      */
     public function searchCandidates(
+        InstagramConnection $conn,
+        string $keyword,
+        string $source = 'search_users',
+        int $limit = 30,
+        ?string $workspaceId = null
+    ): array {
+        return $this->searchCandidatesWithMeta($conn, $keyword, $source, $limit, $workspaceId)['candidates'];
+    }
+
+    /**
+     * Search Instagram candidate accounts and return both curated candidates and optional resolution metadata.
+     *
+     * @return array{candidates: array<int, array<string, mixed>>, resolved_note: string|null}
+     */
+    public function searchCandidatesWithMeta(
         InstagramConnection $conn,
         string $keyword,
         string $source = 'search_users',
@@ -128,47 +162,129 @@ class IgDmAutomationService
 
         $cleanKeyword = trim($keyword);
         if ($cleanKeyword === '') {
-            throw new RuntimeException('Kata kunci pencarian wajib diisi.');
+            throw new RuntimeException('Input pencarian wajib diisi.');
         }
 
         $limit = max(5, min(60, $limit));
         $cleanTag = ltrim($cleanKeyword, '#@');
         $cleanTag = preg_replace('/\s+/', '', $cleanTag) ?? $cleanTag;
 
-        $method = match ($source) {
-            'hashtag_recent' => 'hashtag_medias_recent',
-            'hashtag_top' => 'hashtag_medias_top',
-            default => 'search_users',
-        };
+        $resolvedNote = null;
+        $rawItems = [];
+        $itemKind = 'user'; // 'user' | 'media_user' | 'comment_user'
+        $sourceLabel = 'search:'.$cleanKeyword;
 
-        $kwargs = $method === 'search_users'
-            ? ['query' => $cleanKeyword]
-            : ['name' => $cleanTag !== '' ? $cleanTag : $cleanKeyword, 'amount' => min(40, max(12, $limit))];
+        switch ($source) {
+            case 'hashtag_recent':
+            case 'hashtag_top':
+                $method = $source === 'hashtag_recent' ? 'hashtag_medias_recent' : 'hashtag_medias_top';
+                $tag = $cleanTag !== '' ? $cleanTag : $cleanKeyword;
+                $raw = $this->callAiograpiOrFail($conn, $method, [], [
+                    'name' => $tag,
+                    'amount' => min(40, max(12, $limit)),
+                ], 'Pencarian hashtag via Aiograpi gagal.');
+                $rawItems = is_array($raw) ? $raw : [];
+                $itemKind = 'media_user';
+                $sourceLabel = 'hashtag:#'.$tag;
+                $resolvedNote = "Hashtag: #{$tag}";
+                break;
 
-        $res = $this->aiograpi->callMethod($method, $conn->session_name, [], $kwargs, true, $conn->proxy);
-        if (! ($res['ok'] ?? false)) {
-            $errMsg = (string) ($res['message'] ?? 'Pencarian Instagram via Aiograpi gagal.');
-            if ($this->isFatalCircuitBreakerError($errMsg)) {
-                $errMsg = $this->quarantineSenderOnFatalError($conn, $errMsg);
-            }
+            case 'media_search':
+                $raw = $this->callAiograpiOrFail($conn, 'media_search', [], [
+                    'query' => $cleanKeyword,
+                    'amount' => min(40, max(12, $limit)),
+                ], 'Pencarian postingan via Aiograpi gagal.');
+                $rawItems = is_array($raw) ? $raw : [];
+                $itemKind = 'media_user';
+                $sourceLabel = 'media:'.$cleanKeyword;
+                $resolvedNote = "Pencarian Konten: {$cleanKeyword}";
+                break;
 
-            throw new RuntimeException($errMsg);
+            case 'location_top':
+            case 'location_recent':
+                [$locPk, $locName] = $this->resolveLocationPk($conn, $cleanKeyword);
+                $method = $source === 'location_recent' ? 'location_medias_recent' : 'location_medias_top';
+                $raw = $this->callAiograpiOrFail($conn, $method, [], [
+                    'location_pk' => (string) $locPk,
+                    'amount' => min(40, max(12, $limit)),
+                ], 'Gagal mengambil postingan dari lokasi tersebut.');
+                $rawItems = is_array($raw) ? $raw : [];
+                $itemKind = 'media_user';
+                $sourceLabel = 'location:'.$locName;
+                $resolvedNote = "Lokasi: {$locName} (ID: {$locPk})";
+                break;
+
+            case 'post_likers':
+                $mediaPk = $this->resolveMediaPk($conn, $cleanKeyword);
+                $purePk = explode('_', $mediaPk)[0];
+                $res = $this->aiograpi->callMethod('media_likers_gql', $conn->session_name, [], [
+                    'media_pk' => $purePk,
+                    'amount' => min(60, max(20, $limit)),
+                ], true, $conn->proxy);
+
+                $raw = ($res['ok'] ?? false) ? ($res['result'] ?? []) : null;
+                if (! is_array($raw) || $raw === []) {
+                    $raw = $this->callAiograpiOrFail($conn, 'media_likers', [], [
+                        'media_id' => $mediaPk,
+                    ], 'Gagal mengambil daftar likers postingan.');
+                }
+                $rawItems = is_array($raw) ? $raw : [];
+                $itemKind = 'user';
+                $sourceLabel = 'likers:'.$purePk;
+                $resolvedNote = "Likers Postingan (Media PK: {$purePk})";
+                break;
+
+            case 'post_comments':
+                $mediaPk = $this->resolveMediaPk($conn, $cleanKeyword);
+                $raw = $this->callAiograpiOrFail($conn, 'media_comments', [], [
+                    'media_id' => $mediaPk,
+                    'amount' => min(60, max(20, $limit)),
+                ], 'Gagal mengambil komentar postingan.');
+                $rawItems = is_array($raw) ? $raw : [];
+                $itemKind = 'comment_user';
+                $sourceLabel = 'comments:'.explode('_', $mediaPk)[0];
+                $resolvedNote = "Komentator Postingan (Media ID: {$mediaPk})";
+                break;
+
+            case 'user_followers':
+            case 'user_following':
+                [$targetUid, $targetHandle] = $this->resolveTargetAccountId($conn, $cleanKeyword);
+                $method = $source === 'user_following' ? 'user_following' : 'user_followers';
+                $raw = $this->callAiograpiOrFail($conn, $method, [], [
+                    'user_id' => (string) $targetUid,
+                    'amount' => min(60, max(20, $limit)),
+                ], 'Gagal mengambil daftar '.($source === 'user_following' ? 'following' : 'followers').' akun.');
+                $rawItems = is_array($raw) ? $raw : [];
+                $itemKind = 'user';
+                $sourceLabel = ($source === 'user_following' ? 'following:@' : 'followers:@').$targetHandle;
+                $resolvedNote = ($source === 'user_following' ? 'Following' : 'Followers')." @{$targetHandle} (ID: {$targetUid})";
+                break;
+
+            case 'search_users':
+            default:
+                $raw = $this->callAiograpiOrFail($conn, 'search_users', [], [
+                    'query' => $cleanKeyword,
+                ], 'Pencarian Instagram via Aiograpi gagal.');
+                $rawItems = is_array($raw) ? $raw : [];
+                $itemKind = 'user';
+                $sourceLabel = 'search:'.$cleanKeyword;
+                break;
         }
 
-        $rawItems = is_array($res['result'] ?? null) ? $res['result'] : [];
         $candidates = [];
         $seenIds = [];
 
-        foreach ($rawItems as $item) {
+        foreach ($rawItems as $itemKey => $item) {
             if (! is_array($item)) {
                 continue;
             }
 
-            $userObj = $method === 'search_users'
-                ? $item
-                : (is_array($item['user'] ?? null) ? $item['user'] : []);
+            $userObj = match ($itemKind) {
+                'media_user', 'comment_user' => is_array($item['user'] ?? null) ? $item['user'] : [],
+                default => $item,
+            };
 
-            $igId = trim((string) ($userObj['pk'] ?? $userObj['id'] ?? ''));
+            $igId = trim((string) ($userObj['pk'] ?? $userObj['id'] ?? (is_numeric((string) $itemKey) && $itemKind === 'user' ? (string) $itemKey : '')));
             $username = ltrim(trim((string) ($userObj['username'] ?? '')), '@');
             if ($igId === '' || $username === '' || isset($seenIds[$igId])) {
                 continue;
@@ -179,17 +295,24 @@ class IgDmAutomationService
                 continue;
             }
 
+            $bio = trim((string) ($userObj['biography'] ?? ''));
+            if ($bio === '' && $itemKind === 'comment_user' && ! empty($item['text'])) {
+                $bio = 'Komentar: '.trim((string) $item['text']);
+            } elseif ($bio === '' && $itemKind === 'media_user' && ! empty($item['caption_text'])) {
+                $bio = 'Post: '.mb_substr(trim((string) $item['caption_text']), 0, 140);
+            }
+
             $seenIds[$igId] = true;
             $candidates[] = [
                 'ig_user_id' => $igId,
                 'username' => $username,
                 'full_name' => trim((string) ($userObj['full_name'] ?? '')) ?: $username,
                 'avatar_url' => trim((string) ($userObj['profile_pic_url'] ?? $userObj['profile_pic_url_hd'] ?? '')) ?: null,
-                'biography' => trim((string) ($userObj['biography'] ?? '')) ?: null,
+                'biography' => $bio !== '' ? $bio : null,
                 'follower_count' => isset($userObj['follower_count']) ? (int) $userObj['follower_count'] : null,
                 'is_private' => (bool) ($userObj['is_private'] ?? false),
                 'is_verified' => (bool) ($userObj['is_verified'] ?? false),
-                'source_label' => $method === 'search_users' ? 'search:'.$cleanKeyword : 'hashtag:#'.$cleanTag,
+                'source_label' => $sourceLabel,
             ];
 
             if (count($candidates) >= $limit) {
@@ -223,7 +346,7 @@ class IgDmAutomationService
                 ->all();
         }
 
-        return array_map(function (array $c) use ($sentHistory, $optouts): array {
+        $annotated = array_map(function (array $c) use ($sentHistory, $optouts): array {
             $id = $c['ig_user_id'];
             $alreadySent = isset($sentHistory[$id]);
             $isOptedOut = array_key_exists($id, $optouts);
@@ -235,6 +358,121 @@ class IgDmAutomationService
 
             return $c;
         }, $candidates);
+
+        return [
+            'candidates' => $annotated,
+            'resolved_note' => $resolvedNote,
+        ];
+    }
+
+    /**
+     * Call Aiograpi universal dispatcher method or throw RuntimeException (triggering quarantine on fatal errors).
+     *
+     * @param  array<int, mixed>  $args
+     * @param  array<string, mixed>  $kwargs
+     */
+    private function callAiograpiOrFail(
+        InstagramConnection $conn,
+        string $method,
+        array $args = [],
+        array $kwargs = [],
+        string $fallbackError = 'Permintaan Aiograpi gagal.'
+    ): mixed {
+        $res = $this->aiograpi->callMethod($method, $conn->session_name, $args, $kwargs, true, $conn->proxy);
+        if (! ($res['ok'] ?? false)) {
+            $errMsg = (string) ($res['message'] ?? $fallbackError);
+            if ($this->isFatalCircuitBreakerError($errMsg)) {
+                $errMsg = $this->quarantineSenderOnFatalError($conn, $errMsg);
+            }
+
+            throw new RuntimeException($errMsg);
+        }
+
+        return $res['result'] ?? null;
+    }
+
+    /**
+     * @return array{0: string, 1: string}
+     */
+    private function resolveLocationPk(InstagramConnection $conn, string $input): array
+    {
+        $clean = trim($input);
+        if (ctype_digit($clean)) {
+            return [$clean, 'Lokasi #'.$clean];
+        }
+
+        $raw = $this->callAiograpiOrFail($conn, 'location_search_name', [], [
+            'name' => $clean,
+        ], 'Pencarian lokasi Instagram gagal.');
+
+        $locs = is_array($raw) ? array_values($raw) : [];
+        if ($locs === [] || ! is_array($locs[0] ?? null)) {
+            throw new RuntimeException("Lokasi \"{$clean}\" tidak ditemukan di Instagram.");
+        }
+
+        $first = $locs[0];
+        $pk = trim((string) ($first['pk'] ?? $first['external_id'] ?? $first['id'] ?? ''));
+        $name = trim((string) ($first['name'] ?? $clean)) ?: $clean;
+        if ($pk === '') {
+            throw new RuntimeException("ID lokasi untuk \"{$clean}\" tidak tersedia.");
+        }
+
+        return [$pk, $name];
+    }
+
+    private function resolveMediaPk(InstagramConnection $conn, string $input): string
+    {
+        $clean = trim($input);
+        if (preg_match('/^\d+(?:_\d+)?$/', $clean) === 1) {
+            return $clean;
+        }
+
+        if (str_contains($clean, 'instagram.com')) {
+            $raw = $this->callAiograpiOrFail($conn, 'media_pk_from_url', [$clean], [], 'Gagal membaca URL postingan Instagram.');
+            $pk = is_array($raw) ? trim((string) ($raw['pk'] ?? $raw['media_pk'] ?? '')) : trim((string) $raw);
+            if ($pk !== '') {
+                return $pk;
+            }
+        }
+
+        throw new RuntimeException('Masukkan URL postingan/Reels Instagram yang valid (cth: https://www.instagram.com/p/.../) atau Media ID.');
+    }
+
+    /**
+     * @return array{0: string, 1: string}
+     */
+    private function resolveTargetAccountId(InstagramConnection $conn, string $input): array
+    {
+        $clean = trim($input);
+        if (ctype_digit($clean)) {
+            return [$clean, $clean];
+        }
+
+        $username = $clean;
+        if (preg_match('#(?:https?://)?(?:www\.)?instagram\.com/([^/?\#]+)#i', $clean, $m)) {
+            $username = $m[1];
+        }
+        $username = ltrim(trim($username), '@/');
+        $username = explode('?', $username)[0];
+        $username = explode('/', $username)[0];
+
+        if ($username === '' || preg_match('/^[a-zA-Z0-9._]{1,30}$/', $username) !== 1) {
+            throw new RuntimeException('Masukkan @username atau URL profil Instagram yang valid.');
+        }
+
+        $raw = $this->callAiograpiOrFail($conn, 'user_info_by_username', [], [
+            'username' => $username,
+            'use_cache' => true,
+        ], 'Akun @'.$username.' tidak ditemukan.');
+
+        $info = is_array($raw) ? $raw : [];
+        $uid = trim((string) ($info['pk'] ?? $info['id'] ?? ''));
+        $handle = ltrim(trim((string) ($info['username'] ?? $username)), '@') ?: $username;
+        if ($uid === '') {
+            throw new RuntimeException("ID akun Instagram @{$username} tidak ditemukan.");
+        }
+
+        return [$uid, $handle];
     }
 
     /**

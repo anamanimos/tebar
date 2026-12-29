@@ -860,4 +860,149 @@ class TebarIgDmAutomationTest extends TestCase
             ->getJson('/api/ext/dm/context')
             ->assertStatus(401);
     }
+
+    public function test_target_discovery_supports_location_likers_comments_followers_and_media_search(): void
+    {
+        $user = User::factory()->admin()->create();
+        $this->actingAs($user);
+
+        $ws = Workspace::query()->create(['id' => 'ws-dm-sources', 'name' => 'Multi Source WS', 'is_default' => true]);
+        $this->session(['tebar_profile_id' => $ws->id]);
+
+        config([
+            'services.tebar.api_key' => null,
+            'services.aiograpi.base_url' => 'https://aiograpi.nams.my.id',
+            'services.aiograpi.api_key' => 'aio_multi_key',
+        ]);
+
+        $sender = InstagramConnection::query()->create([
+            'user_id' => $user->id,
+            'workspace_id' => $ws->id,
+            'session_name' => 'ig_multi_finder',
+            'ig_user_id' => '5500',
+            'username' => 'finder_akun',
+            'display_name' => 'Finder Akun',
+            'status' => 'active',
+        ]);
+
+        // Modal renders all newly supported Aiograpi sources
+        $this->get('/dm-automation/targets')
+            ->assertOk()
+            ->assertSee('value="location_top"', false)
+            ->assertSee('value="post_likers"', false)
+            ->assertSee('value="post_comments"', false)
+            ->assertSee('value="user_followers"', false)
+            ->assertSee('value="media_search"', false);
+
+        Http::fake([
+            'https://aiograpi.nams.my.id/api/call/location_search_name' => Http::response([
+                'ok' => true,
+                'result' => [
+                    ['pk' => '213987654', 'name' => 'Kota Malang'],
+                ],
+            ], 200),
+            'https://aiograpi.nams.my.id/api/call/location_medias_top' => Http::response([
+                'ok' => true,
+                'result' => [
+                    ['pk' => 'm1', 'user' => ['pk' => '7101', 'username' => 'cafe_malang', 'full_name' => 'Cafe Malang', 'is_private' => false]],
+                ],
+            ], 200),
+            'https://aiograpi.nams.my.id/api/call/media_pk_from_url' => Http::response([
+                'ok' => true,
+                'result' => '4061787334785109677',
+            ], 200),
+            'https://aiograpi.nams.my.id/api/call/media_likers_gql' => Http::response([
+                'ok' => true,
+                'result' => [
+                    ['pk' => '7201', 'username' => 'pembeli_seragam', 'full_name' => 'Pembeli Seragam', 'is_private' => false],
+                ],
+            ], 200),
+            'https://aiograpi.nams.my.id/api/call/media_comments' => Http::response([
+                'ok' => true,
+                'result' => [
+                    ['pk' => 'c1', 'text' => 'Kak bisa pesan 100 pcs?', 'user' => ['pk' => '7301', 'username' => 'panitia_sekolah', 'full_name' => 'Panitia Sekolah']],
+                ],
+            ], 200),
+            'https://aiograpi.nams.my.id/api/call/user_info_by_username' => Http::response([
+                'ok' => true,
+                'result' => ['pk' => '888999', 'username' => 'kompetitor_id'],
+            ], 200),
+            'https://aiograpi.nams.my.id/api/call/user_followers' => Http::response([
+                'ok' => true,
+                'result' => [
+                    '7401' => ['pk' => '7401', 'username' => 'follower_potensial', 'full_name' => 'Follower Potensial', 'is_private' => false],
+                ],
+            ], 200),
+            'https://aiograpi.nams.my.id/api/call/media_search' => Http::response([
+                'ok' => true,
+                'result' => [
+                    ['pk' => 'm2', 'caption_text' => 'Lomba futsal antar sekolah Malang', 'user' => ['pk' => '7501', 'username' => 'osis_malang', 'full_name' => 'OSIS Malang']],
+                ],
+            ], 200),
+        ]);
+
+        // 1. Location top
+        $this->postJson('/api/dm-automation/search', [
+            'search_connection_id' => $sender->id,
+            'source' => 'location_top',
+            'keyword' => 'Malang',
+            'limit' => 20,
+        ])->assertOk()
+            ->assertJsonPath('count', 1)
+            ->assertJsonPath('candidates.0.username', 'cafe_malang')
+            ->assertJsonPath('resolved_note', 'Lokasi: Kota Malang (ID: 213987654)');
+
+        // 2. Post Likers via IG post URL
+        $likersRes = $this->postJson('/api/dm-automation/search', [
+            'search_connection_id' => $sender->id,
+            'source' => 'post_likers',
+            'keyword' => 'https://www.instagram.com/p/DheXg-LDA6t/',
+            'limit' => 30,
+        ])->assertOk()
+            ->assertJsonPath('count', 1)
+            ->assertJsonPath('candidates.0.username', 'pembeli_seragam');
+
+        // 3. Post Commenters via IG post URL (captures comment text in biography)
+        $this->postJson('/api/dm-automation/search', [
+            'search_connection_id' => $sender->id,
+            'source' => 'post_comments',
+            'keyword' => 'https://www.instagram.com/p/DheXg-LDA6t/',
+            'limit' => 30,
+        ])->assertOk()
+            ->assertJsonPath('count', 1)
+            ->assertJsonPath('candidates.0.username', 'panitia_sekolah')
+            ->assertJsonPath('candidates.0.biography', 'Komentar: Kak bisa pesan 100 pcs?');
+
+        // 4. User Followers via @username
+        $this->postJson('/api/dm-automation/search', [
+            'search_connection_id' => $sender->id,
+            'source' => 'user_followers',
+            'keyword' => '@kompetitor_id',
+            'limit' => 30,
+        ])->assertOk()
+            ->assertJsonPath('count', 1)
+            ->assertJsonPath('candidates.0.username', 'follower_potensial')
+            ->assertJsonPath('resolved_note', 'Followers @kompetitor_id (ID: 888999)');
+
+        // 5. Media Search
+        $this->postJson('/api/dm-automation/search', [
+            'search_connection_id' => $sender->id,
+            'source' => 'media_search',
+            'keyword' => 'futsal malang',
+            'limit' => 20,
+        ])->assertOk()
+            ->assertJsonPath('count', 1)
+            ->assertJsonPath('candidates.0.username', 'osis_malang');
+
+        // 6. Save results from post_likers into a Target Group cleanly
+        $this->postJson('/api/dm-automation/targets/groups', [
+            'name' => 'Likers Kompetitor',
+            'keyword' => 'https://www.instagram.com/p/DheXg-LDA6t/',
+            'search_source' => 'post_likers',
+            'search_connection_id' => $sender->id,
+            'targets' => $likersRes->json('candidates'),
+        ])->assertStatus(201)
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('saved_count', 1);
+    }
 }

@@ -319,10 +319,11 @@ class IgDmAutomationController extends Controller
      */
     public function search(Request $request): JsonResponse
     {
+        $validSources = implode(',', array_keys(IgDmAutomationService::TARGET_SEARCH_SOURCES));
         $validated = $request->validate([
             'search_connection_id' => ['required', 'integer', 'min:1'],
-            'keyword' => ['required', 'string', 'min:2', 'max:120'],
-            'source' => ['required', 'string', 'in:search_users,hashtag_recent,hashtag_top'],
+            'keyword' => ['required', 'string', 'min:2', 'max:350'],
+            'source' => ['required', 'string', 'in:'.$validSources],
             'limit' => ['nullable', 'integer', 'min:5', 'max:60'],
         ]);
 
@@ -335,7 +336,7 @@ class IgDmAutomationController extends Controller
                 $workspaceId
             );
 
-            $candidates = $this->dmService->searchCandidates(
+            $result = $this->dmService->searchCandidatesWithMeta(
                 $conn,
                 $validated['keyword'],
                 $validated['source'],
@@ -345,8 +346,9 @@ class IgDmAutomationController extends Controller
 
             return response()->json([
                 'ok' => true,
-                'count' => count($candidates),
-                'candidates' => $candidates,
+                'count' => count($result['candidates']),
+                'candidates' => $result['candidates'],
+                'resolved_note' => $result['resolved_note'],
             ]);
         } catch (Throwable $e) {
             return response()->json([
@@ -361,11 +363,12 @@ class IgDmAutomationController extends Controller
      */
     public function storeTargetGroup(Request $request): JsonResponse
     {
+        $validSources = implode(',', array_merge(array_keys(IgDmAutomationService::TARGET_SEARCH_SOURCES), ['manual']));
         $validated = $request->validate([
             'group_id' => ['nullable', 'integer', 'min:1'],
             'name' => ['required_without:group_id', 'nullable', 'string', 'max:180'],
             'keyword' => ['nullable', 'string', 'max:180'],
-            'search_source' => ['nullable', 'string', 'in:search_users,hashtag_recent,hashtag_top,manual'],
+            'search_source' => ['nullable', 'string', 'in:'.$validSources],
             'search_connection_id' => ['nullable', 'integer', 'min:1'],
             'targets' => ['required', 'array', 'min:1'],
             'targets.*.ig_user_id' => ['required', 'string', 'max:64'],
@@ -505,11 +508,12 @@ class IgDmAutomationController extends Controller
      */
     public function storeCampaign(Request $request): JsonResponse
     {
+        $validSources = implode(',', array_merge(array_keys(IgDmAutomationService::TARGET_SEARCH_SOURCES), ['manual']));
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:180'],
             'target_group_id' => ['required_without:targets', 'nullable', 'integer', 'min:1'],
             'keyword' => ['nullable', 'string', 'max:180'],
-            'search_source' => ['nullable', 'string', 'in:search_users,hashtag_recent,hashtag_top,manual'],
+            'search_source' => ['nullable', 'string', 'in:'.$validSources],
             'search_connection_id' => ['nullable', 'integer', 'min:1'],
             'sender_connection_id' => ['required', 'integer', 'min:1'],
             'wa_template_id' => ['nullable', 'integer', 'min:1'],
