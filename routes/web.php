@@ -15,6 +15,7 @@ use App\Http\Controllers\IgDmAutomationController;
 use App\Http\Controllers\IgDmExtensionController;
 use App\Http\Controllers\InboxController;
 use App\Http\Controllers\InstagramController;
+use App\Http\Controllers\McpPhotoController;
 use App\Http\Controllers\PostController;
 use App\Http\Controllers\SettingsController;
 use App\Http\Controllers\SsoController;
@@ -30,6 +31,7 @@ Route::get('/connect/{token}/status', [WhatsappController::class, 'checkInviteSt
 Route::post('/connect/{token}/pair', [WhatsappController::class, 'requestInvitePairingCode'])->name('connect.invite.pair');
 Route::post('/webhooks/gowa', [InboxController::class, 'gowaWebhook'])->name('webhooks.gowa');
 Route::post('/webhooks/aiograpi', [AutomationController::class, 'webhook'])->name('webhooks.aiograpi');
+Route::post('/api/mcp/{key}', [McpPhotoController::class, 'handleMcp'])->name('api.mcp.handle');
 
 // External Bearer APIs for Chrome Extension & Gemini Canvas (multi-profile safe, CORS enabled)
 Route::middleware(\App\Http\Middleware\ExternalApiCors::class)->group(function () {
@@ -131,6 +133,11 @@ Route::middleware(['auth', 'active.user'])->group(function () {
     Route::patch('/api/ideas/{idea}', [IdeaController::class, 'update'])->name('api.ideas.update');
     Route::post('/api/ideas/{idea}/move', [IdeaController::class, 'move'])->name('api.ideas.move');
     Route::delete('/api/ideas/{idea}', [IdeaController::class, 'destroy'])->name('api.ideas.destroy');
+
+    // Terima Gambar Claude / ChatGPT (MCP Connector)
+    Route::get('/claude-media', [McpPhotoController::class, 'index'])->name('claude.media.index');
+    Route::get('/api/claude-media', [McpPhotoController::class, 'listJson'])->name('api.claude.media.list');
+    Route::post('/api/claude-media/regenerate-key', [McpPhotoController::class, 'regenerateKey'])->name('api.claude.media.regenerate');
 
     // WhatsApp & Inbox Routes
     Route::post('/api/whatsapp/connect', [WhatsappController::class, 'startConnect'])->name('api.whatsapp.connect');

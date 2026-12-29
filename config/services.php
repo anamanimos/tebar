@@ -65,4 +65,8 @@ return [
         ],
     ],
 
+    'mcp' => [
+        'key' => env('MCP_KEY'),
+    ],
+
 ];

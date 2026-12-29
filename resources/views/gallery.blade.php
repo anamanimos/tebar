@@ -26,6 +26,8 @@
         'manual_single' => 'Upload Satuan',
         'reference' => 'Gambar Acuan',
         'composer_upload' => 'Upload Post',
+        'gemini_canvas' => 'Gemini Canvas',
+        'claude_mcp' => 'Claude MCP',
     ];
     $loadedCount = $assets->count();
     $filteredTotal = (int) ($pagination['filtered_total'] ?? $loadedCount);

@@ -118,6 +118,29 @@ class PostController extends Controller
                     ],
                 ];
             }
+        } elseif (($mediaAssetId = (int) $request->query('media_asset_id', 0)) > 0 && Schema::hasTable('media_assets')) {
+            $asset = MediaAsset::query()->find($mediaAssetId);
+            if ($asset) {
+                $isVideo = GalleryController::isVideoAsset($asset);
+                $initialDraft = [
+                    'id' => null,
+                    'kind' => 'single',
+                    'payload' => [
+                        'selected_ids' => [],
+                        'master_content' => '',
+                        'active_tab' => 'all',
+                        'uploaded_media' => [[
+                            'id' => $asset->tebar_media_id ?: 'local:'.$asset->id,
+                            'media_asset_id' => (int) $asset->id,
+                            'name' => (string) ($asset->renamed_name ?: ($asset->original_name ?: $asset->stored_file)),
+                            'kind' => $isVideo ? 'video' : 'image',
+                            'previewUrl' => route('gallery.preview', $asset),
+                        ]],
+                        'media_urls_text' => '',
+                        'publish_mode' => 'now',
+                    ],
+                ];
+            }
         }
 
         return view('posts-create', [
