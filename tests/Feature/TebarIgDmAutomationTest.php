@@ -281,10 +281,12 @@ class TebarIgDmAutomationTest extends TestCase
         $group = IgDmTargetGroup::query()->findOrFail($groupId);
         $this->assertNotEmpty($groupRes->json('detail_url'));
 
-        // Separate Target Groups & Detail pages render 200 with standard filter/search & static research modal
+        // Separate Target Groups & Detail pages render 200 with Edit controls, standard filter/search & static research modal
         $this->get('/dm-automation/targets')
             ->assertOk()
             ->assertSee('Sekolah Malang Batch 1')
+            ->assertSee('id="dm-group-edit-modal"', false)
+            ->assertSee('js-grp-edit', false)
             ->assertSee('id="dm-research-modal"', false)
             ->assertSee('data-backdrop="static"', false)
             ->assertSee('Cek Profil IG')
@@ -292,8 +294,25 @@ class TebarIgDmAutomationTest extends TestCase
             ->assertSee('id="search-dm-groups"', false)
             ->assertSee('id="btn-open-filter"', false);
 
+        // Edit group name & keyword via PATCH /api/dm-automation/targets/groups/{group}
+        $this->patchJson("/api/dm-automation/targets/groups/{$group->id}", [
+            'name' => 'Sekolah Malang Raya Updated',
+            'keyword' => 'sma malang raya',
+        ])->assertOk()
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('group.name', 'Sekolah Malang Raya Updated')
+            ->assertJsonPath('group.keyword', 'sma malang raya');
+
+        $this->assertDatabaseHas('ig_dm_target_groups', [
+            'id' => $group->id,
+            'name' => 'Sekolah Malang Raya Updated',
+            'keyword' => 'sma malang raya',
+        ]);
+
         $this->get('/dm-automation/targets/' . $group->id)
             ->assertOk()
+            ->assertSee('Sekolah Malang Raya Updated')
+            ->assertSee('btn-group-edit-meta', false)
             ->assertSee('sma_satu')
             ->assertSee('smp_dua')
             ->assertSee('id="dm-research-modal"', false)
@@ -341,14 +360,14 @@ class TebarIgDmAutomationTest extends TestCase
         $this->get('/dm-automation/campaigns/create?group_id=' . $group->id)
             ->assertOk()
             ->assertSee('Buat Campaign DM Instagram')
-            ->assertSee('Sekolah Malang Batch 1')
+            ->assertSee('Sekolah Malang Raya Updated')
             ->assertSee('id="dm-camp-name"', false)
             ->assertSee('id="dm-camp-group"', false);
 
         $this->get('/dm-automation')
             ->assertOk()
             ->assertSee('Promo Seragam SMA')
-            ->assertSee('Sekolah Malang Batch 1')
+            ->assertSee('Sekolah Malang Raya Updated')
             ->assertSee('/dm-automation/campaigns/create', false)
             ->assertSee('id="search-dm-campaigns"', false)
             ->assertSee('id="btn-open-filter"', false);
@@ -362,7 +381,7 @@ class TebarIgDmAutomationTest extends TestCase
         $this->getJson('/api/dm-automation/campaigns/' . $campaign->id)
             ->assertOk()
             ->assertJsonPath('campaign.id', $campaign->id)
-            ->assertJsonPath('campaign.target_group_name', 'Sekolah Malang Batch 1')
+            ->assertJsonPath('campaign.target_group_name', 'Sekolah Malang Raya Updated')
             ->assertJsonCount(1, 'targets');
 
         $this->get('/dm-automation/results')

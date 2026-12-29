@@ -76,6 +76,15 @@
               <td style="font-size:12px;color:var(--muted-text);">{{ $g['created_wib'] }}</td>
               <td style="text-align:right;white-space:nowrap;">
                 <div style="display:inline-flex;gap:6px;">
+                  <button
+                    type="button"
+                    class="btn-secondary js-grp-edit"
+                    data-id="{{ $g['id'] }}"
+                    data-name="{{ $g['name'] }}"
+                    data-keyword="{{ $g['keyword'] ?? '' }}"
+                    data-detail-url="{{ $g['detail_url'] }}"
+                    style="height:28px;padding:0 10px;font-size:11.5px;"
+                  >Edit</button>
                   <a href="{{ $g['detail_url'] }}" class="btn-secondary" style="height:28px;padding:0 10px;font-size:11.5px;text-decoration:none;display:inline-flex;align-items:center;">Detail / Kurasi</a>
                   <a href="{{ route('dm.campaigns.create', ['group_id' => $g['id']]) }}" class="btn-primary" style="height:28px;padding:0 10px;font-size:11.5px;text-decoration:none;display:inline-flex;align-items:center;">Buat Campaign</a>
                   <button type="button" class="btn-secondary js-grp-del" data-id="{{ $g['id'] }}" data-name="{{ $g['name'] }}" style="height:28px;padding:0 9px;font-size:11.5px;color:#b91c1c;">Hapus</button>
@@ -99,6 +108,44 @@
   </section>
 
   @include('dm._research-modal')
+
+  <!-- Modal Static: Edit Grup Target -->
+  <div class="modal-backdrop" id="dm-group-edit-modal" role="dialog" aria-modal="true" aria-labelledby="dm-group-edit-title" data-backdrop="static">
+    <div class="modal-card" style="max-width:460px;width:100%;">
+      <div class="modal-head">
+        <div>
+          <h3 id="dm-group-edit-title" style="margin:0;">Edit Grup Target</h3>
+          <p style="margin:3px 0 0;font-size:12px;color:var(--muted-text);">Perbarui nama grup dan keyword catatan untuk memudahkan pencarian.</p>
+        </div>
+        <button type="button" class="btn-icon" style="width:30px;height:30px;flex-shrink:0;" id="btn-close-group-edit-modal" aria-label="Tutup">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+
+      <form id="dm-group-edit-form">
+        <div class="modal-body" style="gap:12px;">
+          <input type="hidden" id="edit-group-id" value="" />
+          <div class="field-group">
+            <label for="edit-group-name">Nama Grup Target</label>
+            <input type="text" id="edit-group-name" class="field-control" required maxlength="180" placeholder="cth: Prospek Seragam SMA Malang" />
+          </div>
+          <div class="field-group">
+            <label for="edit-group-keyword">Keyword / Catatan Sumber <span style="font-weight:400;color:var(--muted-text);">(opsional)</span></label>
+            <input type="text" id="edit-group-keyword" class="field-control" maxlength="180" placeholder="cth: sma malang" />
+          </div>
+          <div id="edit-group-error" style="display:none;padding:8px 10px;border-radius:8px;background:#fef2f2;border:1px solid #fecaca;color:#b91c1c;font-size:12px;"></div>
+        </div>
+
+        <div class="modal-foot" style="justify-content:space-between;">
+          <a href="#" id="link-edit-group-detail" class="filter-clear-link" style="font-size:12px;text-decoration:none;">Kelola Daftar Target &rarr;</a>
+          <div style="display:flex;gap:8px;">
+            <button type="button" class="btn-secondary" id="btn-cancel-group-edit-modal">Batal</button>
+            <button type="submit" class="btn-primary" id="btn-save-group-edit">Simpan Perubahan</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
 
   <script>
     (() => {
@@ -161,6 +208,102 @@
           },
         ],
         onChange: applyGroupFilter,
+      });
+
+      const editModal = document.getElementById('dm-group-edit-modal');
+      const editModalCard = editModal?.querySelector('.modal-card');
+      const editForm = document.getElementById('dm-group-edit-form');
+      const editIdEl = document.getElementById('edit-group-id');
+      const editNameEl = document.getElementById('edit-group-name');
+      const editKwEl = document.getElementById('edit-group-keyword');
+      const editErrEl = document.getElementById('edit-group-error');
+      const editSaveBtn = document.getElementById('btn-save-group-edit');
+      const editDetailLink = document.getElementById('link-edit-group-detail');
+
+      function closeEditModal() {
+        editModal?.classList.remove('open');
+      }
+
+      document.getElementById('btn-close-group-edit-modal')?.addEventListener('click', closeEditModal);
+      document.getElementById('btn-cancel-group-edit-modal')?.addEventListener('click', closeEditModal);
+      editModal?.addEventListener('click', (e) => {
+        if (e.target === editModal && editModalCard) {
+          editModalCard.classList.remove('dm-static-nudge');
+          void editModalCard.offsetWidth;
+          editModalCard.classList.add('dm-static-nudge');
+        }
+      });
+
+      document.querySelectorAll('.js-grp-edit').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          if (editIdEl) editIdEl.value = btn.dataset.id || '';
+          if (editNameEl) editNameEl.value = btn.dataset.name || '';
+          if (editKwEl) editKwEl.value = btn.dataset.keyword || '';
+          if (editDetailLink) editDetailLink.href = btn.dataset.detailUrl || '#';
+          if (editErrEl) {
+            editErrEl.style.display = 'none';
+            editErrEl.textContent = '';
+          }
+          editModal?.classList.add('open');
+          setTimeout(() => editNameEl?.focus(), 40);
+        });
+      });
+
+      editForm?.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const id = editIdEl?.value || '';
+        const name = (editNameEl?.value || '').trim();
+        const keyword = (editKwEl?.value || '').trim();
+        if (!id || !name) return;
+
+        if (editErrEl) {
+          editErrEl.style.display = 'none';
+          editErrEl.textContent = '';
+        }
+        if (editSaveBtn) {
+          editSaveBtn.disabled = true;
+          editSaveBtn.textContent = 'Menyimpan...';
+        }
+
+        try {
+          const r = await fetch(`${groupBase}/${id}`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-CSRF-TOKEN': csrf },
+            body: JSON.stringify({ name, keyword: keyword || null }),
+          });
+          const d = await r.json().catch(() => ({}));
+          if (!r.ok || !d.ok) {
+            throw new Error(d.message || 'Gagal memperbarui grup target.');
+          }
+          closeEditModal();
+          await Swal.fire({
+            toast: true,
+            position: 'top-end',
+            backdrop: false,
+            icon: 'success',
+            title: d.message || 'Grup target diperbarui',
+            showConfirmButton: false,
+            timer: 1800,
+            timerProgressBar: true,
+            buttonsStyling: false,
+            customClass: {
+              container: 'tebar-swal-toast-container',
+              popup: 'tebar-swal-popup tebar-swal-toast',
+              title: 'tebar-swal-title',
+            },
+          });
+          window.location.reload();
+        } catch (err) {
+          if (editErrEl) {
+            editErrEl.style.display = 'block';
+            editErrEl.textContent = err.message || 'Gagal memperbarui grup target.';
+          }
+        } finally {
+          if (editSaveBtn) {
+            editSaveBtn.disabled = false;
+            editSaveBtn.textContent = 'Simpan Perubahan';
+          }
+        }
       });
 
       document.querySelectorAll('.js-grp-del').forEach((btn) => {

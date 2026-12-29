@@ -36,6 +36,7 @@
     </div>
 
     <div style="display:flex;gap:8px;flex-wrap:wrap;">
+      <button type="button" class="btn-secondary" id="btn-group-edit-meta" style="height:34px;padding:0 12px;font-size:12.5px;">Edit Grup</button>
       <button type="button" class="btn-secondary" id="btn-group-add-research" style="height:34px;padding:0 12px;font-size:12.5px;" {{ $senders->isEmpty() ? 'disabled' : '' }}>+ Tambah Target dari Keyword</button>
       <a href="{{ route('dm.campaigns.create', ['group_id' => $group->id]) }}" class="btn-primary" style="height:34px;padding:0 14px;font-size:12.5px;text-decoration:none;display:inline-flex;align-items:center;">Buat Campaign dari Grup Ini</a>
     </div>
@@ -131,8 +132,55 @@
     (() => {
       const csrf = document.querySelector('meta[name="csrf-token"]')?.content || '';
       const baseUrl = @json(url('/api/dm-automation/targets/groups/'.$group->id.'/items'));
+      const updateGroupUrl = @json(route('api.dm.groups.update', $group));
       const groupId = @json($group->id);
+      const currentGroupName = @json($group->name);
+      const currentGroupKeyword = @json($group->keyword ?? '');
       const swalClass = { popup: 'tebar-swal-popup', title: 'tebar-swal-title', htmlContainer: 'tebar-swal-html', actions: 'tebar-swal-actions', confirmButton: 'btn-primary', cancelButton: 'btn-secondary' };
+
+      document.getElementById('btn-group-edit-meta')?.addEventListener('click', async () => {
+        const res = await Swal.fire({
+          title: 'Edit Grup Target',
+          html: `
+            <div style="text-align:left;display:flex;flex-direction:column;gap:10px;margin-top:4px;">
+              <div>
+                <label style="display:block;font-size:12px;font-weight:600;color:#0f172a;margin-bottom:4px;">Nama Grup Target</label>
+                <input id="swal-edit-grp-name" type="text" class="field-control" value="${String(currentGroupName || '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;')}" style="width:100%;height:36px;padding:0 10px;border:1px solid #cbd5e1;border-radius:8px;font-size:13px;" />
+              </div>
+              <div>
+                <label style="display:block;font-size:12px;font-weight:600;color:#0f172a;margin-bottom:4px;">Keyword / Catatan (opsional)</label>
+                <input id="swal-edit-grp-kw" type="text" class="field-control" value="${String(currentGroupKeyword || '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;')}" style="width:100%;height:36px;padding:0 10px;border:1px solid #cbd5e1;border-radius:8px;font-size:13px;" />
+              </div>
+            </div>
+          `,
+          showCancelButton: true,
+          confirmButtonText: 'Simpan',
+          cancelButtonText: 'Batal',
+          buttonsStyling: false,
+          customClass: swalClass,
+          preConfirm: () => {
+            const name = document.getElementById('swal-edit-grp-name')?.value.trim() || '';
+            const keyword = document.getElementById('swal-edit-grp-kw')?.value.trim() || '';
+            if (!name) {
+              Swal.showValidationMessage('Nama grup wajib diisi.');
+              return false;
+            }
+            return { name, keyword: keyword || null };
+          },
+        });
+        if (!res.isConfirmed || !res.value) return;
+        const r = await fetch(updateGroupUrl, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-CSRF-TOKEN': csrf },
+          body: JSON.stringify(res.value),
+        });
+        const d = await r.json().catch(() => ({}));
+        if (r.ok && d.ok) {
+          window.location.reload();
+        } else {
+          Swal.fire({ icon: 'error', title: 'Gagal Memperbarui', text: d.message || 'Terjadi kesalahan.', buttonsStyling: false, customClass: swalClass });
+        }
+      });
 
       document.getElementById('btn-group-add-research')?.addEventListener('click', () => window.openDmResearchModal?.(groupId));
 

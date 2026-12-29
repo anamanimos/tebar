@@ -466,6 +466,35 @@ class IgDmAutomationController extends Controller
         ], 201);
     }
 
+    public function updateTargetGroup(Request $request, IgDmTargetGroup $group): JsonResponse
+    {
+        if (! $this->canAccessGroup($request, $group)) {
+            return response()->json(['ok' => false, 'message' => 'Tidak diizinkan.'], 403);
+        }
+
+        $validated = $request->validate([
+            'name' => ['required', 'string', 'max:180'],
+            'keyword' => ['nullable', 'string', 'max:180'],
+        ]);
+
+        $group->update([
+            'name' => trim((string) $validated['name']),
+            'keyword' => isset($validated['keyword']) && trim((string) $validated['keyword']) !== ''
+                ? trim((string) $validated['keyword'])
+                : null,
+        ]);
+
+        return response()->json([
+            'ok' => true,
+            'group' => [
+                'id' => $group->id,
+                'name' => $group->name,
+                'keyword' => $group->keyword,
+            ],
+            'message' => "Grup \"{$group->name}\" berhasil diperbarui.",
+        ]);
+    }
+
     public function toggleTargetGroupItem(Request $request, IgDmTargetGroup $group, IgDmTargetGroupItem $item): JsonResponse
     {
         if (! $this->canAccessGroup($request, $group) || (int) $item->group_id !== (int) $group->id) {

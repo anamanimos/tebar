@@ -199,6 +199,7 @@ Route::middleware(['auth', 'active.user'])->group(function () {
     Route::post('/api/dm-automation/search', [IgDmAutomationController::class, 'search'])->name('api.dm.search');
     Route::post('/api/dm-automation/ai-variants', [IgDmAutomationController::class, 'generateAiVariants'])->name('api.dm.ai_variants');
     Route::post('/api/dm-automation/targets/groups', [IgDmAutomationController::class, 'storeTargetGroup'])->name('api.dm.groups.store');
+    Route::patch('/api/dm-automation/targets/groups/{group}', [IgDmAutomationController::class, 'updateTargetGroup'])->name('api.dm.groups.update');
     Route::patch('/api/dm-automation/targets/groups/{group}/items/{item}', [IgDmAutomationController::class, 'toggleTargetGroupItem'])->name('api.dm.groups.items.toggle');
     Route::delete('/api/dm-automation/targets/groups/{group}/items/{item}', [IgDmAutomationController::class, 'destroyTargetGroupItem'])->name('api.dm.groups.items.destroy');
     Route::delete('/api/dm-automation/targets/groups/{group}', [IgDmAutomationController::class, 'destroyTargetGroup'])->name('api.dm.groups.destroy');
