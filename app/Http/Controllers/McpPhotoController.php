@@ -10,6 +10,8 @@ use App\Services\WorkspaceContextResolver;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response as HttpResponse;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
@@ -132,37 +134,73 @@ class McpPhotoController extends Controller
             case 'tools/list':
                 $string = ['type' => 'string'];
 
-                return $ok(['tools' => [[
-                    'name' => 'simpan_foto',
-                    'description' => 'Simpan satu gambar dari sesi chat Claude/AI ke halaman Terima Foto & Galeri TEBAR.',
-                    'inputSchema' => [
-                        'type' => 'object',
-                        'properties' => [
-                            'image' => [
-                                'type' => 'object',
-                                'properties' => [
-                                    'download_url' => $string,
-                                    'file_id' => $string,
-                                    'mime_type' => $string,
-                                    'file_name' => $string,
+                return $ok(['tools' => [
+                    [
+                        'name' => 'simpan_foto',
+                        'description' => 'Simpan satu gambar lewat download_url HTTPS dari sesi chat AI ke halaman Claude MCP & Galeri TEBAR.',
+                        'inputSchema' => [
+                            'type' => 'object',
+                            'properties' => [
+                                'image' => [
+                                    'type' => 'object',
+                                    'properties' => [
+                                        'download_url' => $string,
+                                        'file_id' => $string,
+                                        'mime_type' => $string,
+                                        'file_name' => $string,
+                                    ],
+                                    'required' => ['download_url', 'file_id'],
+                                    'additionalProperties' => false,
                                 ],
-                                'required' => ['download_url', 'file_id'],
-                                'additionalProperties' => false,
+                                'caption' => $string,
                             ],
-                            'caption' => $string,
+                            'required' => ['image'],
                         ],
-                        'required' => ['image'],
+                        '_meta' => ['openai/fileParams' => ['image']],
                     ],
-                    '_meta' => ['openai/fileParams' => ['image']],
-                ]]]);
+                    [
+                        'name' => 'buat_link_upload',
+                        'description' => 'Buat URL HTTPS upload sekali pakai (berlaku 10 menit) agar Claude bisa mengunggah file gambar langsung via curl (multipart form field "file" atau raw PUT/POST binary) ke TEBAR.',
+                        'inputSchema' => [
+                            'type' => 'object',
+                            'properties' => [
+                                'file_name' => ['type' => 'string', 'description' => 'Nama file gambar (opsional).'],
+                                'caption' => ['type' => 'string', 'description' => 'Caption atau judul gambar (opsional).'],
+                            ],
+                            'additionalProperties' => false,
+                        ],
+                    ],
+                ]]);
 
             case 'tools/call':
+                $toolName = (string) $request->input('params.name', 'simpan_foto');
                 $args = (array) $request->input('params.arguments', []);
-                Log::info('mcp simpan_foto', ['args' => $args]);
+                Log::info('mcp tool call', ['tool' => $toolName, 'args' => $args]);
+
+                if ($toolName === 'buat_link_upload') {
+                    $token = Str::random(40);
+                    Cache::put('mcp_upload_ticket:'.$token, [
+                        'file_name' => trim((string) data_get($args, 'file_name', '')),
+                        'caption' => trim((string) data_get($args, 'caption', '')),
+                        'created_at' => now()->toIso8601String(),
+                    ], now()->addMinutes(10));
+
+                    $uploadUrl = route('api.mcp.upload', ['token' => $token]);
+
+                    return $text(
+                        "Link upload sekali pakai siap (berlaku 10 menit):\n"
+                        ."URL: {$uploadUrl}\n"
+                        ."Contoh curl: curl -fsS -F \"file=@gambar.png\" \"{$uploadUrl}\""
+                    );
+                }
+
+                if ($toolName !== 'simpan_foto') {
+                    return $text('Tool tidak dikenal: '.$toolName, true);
+                }
 
                 $url = data_get($args, 'image.download_url');
                 if (! is_string($url) || ! str_starts_with($url, 'https://')) {
-                    return $text('Tidak ada download_url HTTPS yang valid. Diterima: '.json_encode($args), true);
+                    return $text('Tidak ada download_url HTTPS yang valid. Untuk Claude, panggil tool buat_link_upload lalu unggah file via curl. Diterima: '.json_encode($args), true);
                 }
 
                 // SSRF guard: block private / reserved IP ranges
@@ -185,43 +223,24 @@ class McpPhotoController extends Controller
                 }
 
                 $body = $res->body();
-                $info = $res->successful() && strlen($body) <= 20 * 1024 * 1024 && function_exists('getimagesizefromstring')
-                    ? @getimagesizefromstring($body)
-                    : false;
-                $mime = is_array($info) ? ($info['mime'] ?? '') : '';
-                $ext = ['image/png' => 'png', 'image/jpeg' => 'jpg', 'image/webp' => 'webp'][$mime] ?? null;
-                if (! $ext) {
+                if (! $res->successful()) {
                     return $text('Gagal unduh atau bukan gambar PNG/JPG/WEBP (HTTP '.$res->status().').', true);
                 }
 
-                $uuid = (string) Str::uuid();
-                $path = 'mcp-test/'.$uuid.'.'.$ext;
-                Storage::disk('local')->put($path, $body);
+                $saved = $this->storeMcpImageBytes(
+                    $body,
+                    trim((string) (data_get($args, 'image.file_name') ?? '')),
+                    trim((string) data_get($args, 'caption', '')),
+                    trim((string) (data_get($args, 'image.file_id') ?? ''))
+                );
 
-                $rawFileName = trim((string) (data_get($args, 'image.file_name') ?? ''));
-                $captionText = trim((string) data_get($args, 'caption', ''));
-                $displayName = $captionText !== ''
-                    ? Str::limit($captionText, 90, '').'.'.$ext
-                    : ($rawFileName !== '' ? basename($rawFileName) : 'claude-'.$uuid.'.'.$ext);
+                if (! $saved['ok']) {
+                    return $text($saved['error'], true);
+                }
 
-                $fileId = trim((string) (data_get($args, 'image.file_id') ?? '')) ?: $uuid;
+                $assetNote = $saved['asset'] ? ' | ID Galeri #'.$saved['asset']->id : '';
 
-                $asset = MediaAsset::recordAsset([
-                    'asset_id' => $fileId,
-                    'stored_file' => basename($path),
-                    'disk_path' => $path,
-                    'original_name' => $rawFileName !== '' ? basename($rawFileName) : basename($path),
-                    'renamed_name' => $displayName,
-                    'mime_type' => $mime,
-                    'file_size' => strlen($body),
-                    'width' => $info[0] ?? null,
-                    'height' => $info[1] ?? null,
-                    'source_type' => 'claude_mcp',
-                ], $body);
-
-                $assetNote = $asset ? ' | ID Galeri #'.$asset->id : '';
-
-                return $text("Tersimpan: {$path} ({$info[0]}x{$info[1]}{$assetNote})");
+                return $text("Tersimpan: {$saved['path']} ({$saved['width']}x{$saved['height']}{$assetNote})");
         }
 
         return response()->json([
@@ -229,6 +248,118 @@ class McpPhotoController extends Controller
             'id' => $id,
             'error' => ['code' => -32601, 'message' => 'Method not found'],
         ]);
+    }
+
+    /**
+     * One-time signed ticket upload endpoint created by MCP tool buat_link_upload.
+     */
+    public function handleOneTimeUpload(Request $request, string $token): JsonResponse
+    {
+        if (! preg_match('/^[A-Za-z0-9]{20,80}$/', $token)) {
+            return response()->json(['ok' => false, 'message' => 'Token upload tidak valid.'], 404);
+        }
+
+        $ticket = Cache::pull('mcp_upload_ticket:'.$token);
+        if (! is_array($ticket)) {
+            return response()->json([
+                'ok' => false,
+                'message' => 'Link upload tidak ditemukan, sudah kedaluwarsa, atau sudah terpakai.',
+            ], 410);
+        }
+
+        $uploaded = $request->file('file') ?? $request->file('image');
+        $body = '';
+        $uploadedName = '';
+
+        if ($uploaded instanceof UploadedFile) {
+            if (! $uploaded->isValid()) {
+                return response()->json(['ok' => false, 'message' => 'File upload rusak atau tidak lengkap.'], 422);
+            }
+            $body = (string) @file_get_contents($uploaded->getRealPath());
+            $uploadedName = (string) $uploaded->getClientOriginalName();
+        } else {
+            $body = (string) $request->getContent();
+        }
+
+        if ($body === '') {
+            return response()->json([
+                'ok' => false,
+                'message' => 'Body gambar kosong. Kirim via multipart field "file" atau raw body.',
+            ], 422);
+        }
+
+        $rawFileName = trim((string) ($uploadedName !== '' ? $uploadedName : ($ticket['file_name'] ?? '')));
+        $captionText = trim((string) ($request->input('caption') ?: ($ticket['caption'] ?? '')));
+
+        $saved = $this->storeMcpImageBytes($body, $rawFileName, $captionText, '');
+        if (! $saved['ok']) {
+            return response()->json(['ok' => false, 'message' => $saved['error']], 422);
+        }
+
+        $asset = $saved['asset'];
+        $assetNote = $asset ? ' | ID Galeri #'.$asset->id : '';
+
+        return response()->json([
+            'ok' => true,
+            'id' => $asset?->id,
+            'path' => $saved['path'],
+            'width' => $saved['width'],
+            'height' => $saved['height'],
+            'mime_type' => $saved['mime'],
+            'preview_url' => $asset ? route('gallery.preview', $asset) : null,
+            'message' => "Tersimpan: {$saved['path']} ({$saved['width']}x{$saved['height']}{$assetNote})",
+        ], 201);
+    }
+
+    /**
+     * Validate PNG/JPEG/WEBP bytes (<= 20 MB), store onto local disk & record MediaAsset.
+     *
+     * @return array{ok:bool, error?:string, path?:string, mime?:string, width?:int, height?:int, asset?:?MediaAsset}
+     */
+    private function storeMcpImageBytes(string $body, string $rawFileName, string $captionText, string $fileId): array
+    {
+        if (strlen($body) > 20 * 1024 * 1024) {
+            return ['ok' => false, 'error' => 'Ukuran gambar melebihi batas maksimum 20 MB.'];
+        }
+
+        $info = function_exists('getimagesizefromstring') ? @getimagesizefromstring($body) : false;
+        $mime = is_array($info) ? ($info['mime'] ?? '') : '';
+        $ext = ['image/png' => 'png', 'image/jpeg' => 'jpg', 'image/webp' => 'webp'][$mime] ?? null;
+
+        if (! $ext || ! is_array($info)) {
+            return ['ok' => false, 'error' => 'File bukan gambar PNG/JPG/WEBP yang valid.'];
+        }
+
+        $uuid = (string) Str::uuid();
+        $path = 'mcp-test/'.$uuid.'.'.$ext;
+        Storage::disk('local')->put($path, $body);
+
+        $safeOrig = $rawFileName !== '' ? basename($rawFileName) : basename($path);
+        $displayName = $captionText !== ''
+            ? Str::limit($captionText, 90, '').'.'.$ext
+            : ($rawFileName !== '' ? $safeOrig : 'claude-'.$uuid.'.'.$ext);
+
+        $asset = MediaAsset::recordAsset([
+            'asset_id' => $fileId !== '' ? $fileId : $uuid,
+            'stored_file' => basename($path),
+            'disk_path' => $path,
+            'original_name' => $safeOrig,
+            'renamed_name' => $displayName,
+            'mime_type' => $mime,
+            'file_size' => strlen($body),
+            'width' => $info[0] ?? null,
+            'height' => $info[1] ?? null,
+            'source_type' => 'claude_mcp',
+        ], $body);
+
+        return [
+            'ok' => true,
+            'path' => $path,
+            'mime' => $mime,
+            'width' => (int) ($info[0] ?? 0),
+            'height' => (int) ($info[1] ?? 0),
+            'asset' => $asset,
+        ];
     }
 
     /**

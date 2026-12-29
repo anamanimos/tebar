@@ -327,7 +327,7 @@
         <ol class="mcp-steps">
           <li>Buka <strong>Claude.ai &rarr; Settings &rarr; Connectors &rarr; Add custom connector</strong> (atau <strong>ChatGPT Developer Mode &rarr; Apps &amp; Connectors</strong>).</li>
           <li>Tempel <strong>URL Custom Connector</strong> di sebelah kiri dan kosongkan autentikasi (key sudah tertanam di URL).</li>
-          <li>Di sesi chat, unggah gambar lalu minta: <em>&ldquo;Kirim gambar ini ke TEBAR pakai tool <code>simpan_foto</code>&rdquo;</em>.</li>
+          <li>Di sesi chat, gunakan tool <code>simpan_foto</code> (ChatGPT / link HTTPS) atau <code>buat_link_upload</code> (untuk Claude + <code>curl</code>).</li>
           <li>Gambar akan langsung tampil di bawah dan tersimpan juga di <a href="{{ route('gallery.index', ['source' => 'claude_mcp']) }}" style="color:#15803d;font-weight:600;">Galeri (Claude MCP)</a>.</li>
         </ol>
       </div>

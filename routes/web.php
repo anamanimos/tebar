@@ -32,6 +32,7 @@ Route::post('/connect/{token}/pair', [WhatsappController::class, 'requestInviteP
 Route::post('/webhooks/gowa', [InboxController::class, 'gowaWebhook'])->name('webhooks.gowa');
 Route::post('/webhooks/aiograpi', [AutomationController::class, 'webhook'])->name('webhooks.aiograpi');
 Route::post('/api/mcp/{key}', [McpPhotoController::class, 'handleMcp'])->name('api.mcp.handle');
+Route::match(['post', 'put'], '/api/mcp/upload/{token}', [McpPhotoController::class, 'handleOneTimeUpload'])->name('api.mcp.upload');
 
 // External Bearer APIs for Chrome Extension & Gemini Canvas (multi-profile safe, CORS enabled)
 Route::middleware(\App\Http\Middleware\ExternalApiCors::class)->group(function () {

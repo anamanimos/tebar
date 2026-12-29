@@ -7,6 +7,7 @@ use App\Models\Setting;
 use App\Models\User;
 use App\Models\Workspace;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Storage;
@@ -66,7 +67,8 @@ class TebarMcpPhotoTest extends TestCase
             'method' => 'tools/list',
         ])->assertOk()
             ->assertJsonPath('result.tools.0.name', 'simpan_foto')
-            ->assertJsonPath('result.tools.0._meta.openai/fileParams.0', 'image');
+            ->assertJsonPath('result.tools.0._meta.openai/fileParams.0', 'image')
+            ->assertJsonPath('result.tools.1.name', 'buat_link_upload');
 
         $this->postJson('/api/mcp/'.self::MCP_SECRET, [
             'jsonrpc' => '2.0',
@@ -214,5 +216,65 @@ class TebarMcpPhotoTest extends TestCase
         $this->get('/posts/create?media_asset_id='.$asset->id)
             ->assertOk()
             ->assertSee('Desain Banner Claude.png');
+    }
+
+    public function test_buat_link_upload_creates_one_time_url_and_accepts_multipart_and_raw_uploads(): void
+    {
+        Storage::fake('local');
+
+        $res = $this->postJson('/api/mcp/'.self::MCP_SECRET, [
+            'jsonrpc' => '2.0',
+            'id' => 201,
+            'method' => 'tools/call',
+            'params' => [
+                'name' => 'buat_link_upload',
+                'arguments' => [
+                    'file_name' => 'kotak-oranye.png',
+                    'caption' => 'Uji Gambar Claude Curl',
+                ],
+            ],
+        ])->assertOk()
+            ->assertJsonPath('result.isError', false);
+
+        $text = (string) $res->json('result.content.0.text');
+        $this->assertMatchesRegularExpression('#/api/mcp/upload/([A-Za-z0-9]{40})#', $text);
+        preg_match('#(/api/mcp/upload/[A-Za-z0-9]{40})#', $text, $m);
+        $uploadPath = $m[1];
+
+        $pngBytes = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=');
+        $tmpFile = UploadedFile::fake()->createWithContent('kotak-oranye.png', $pngBytes);
+
+        // 1. Multipart upload succeeds with 201
+        $up = $this->post($uploadPath, ['file' => $tmpFile])
+            ->assertStatus(201)
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('width', 1)
+            ->assertJsonPath('height', 1);
+
+        $assetId = (int) $up->json('id');
+        $asset = MediaAsset::query()->findOrFail($assetId);
+        $this->assertSame('claude_mcp', $asset->source_type);
+        $this->assertSame('Uji Gambar Claude Curl.png', $asset->renamed_name);
+        Storage::disk('local')->assertExists($asset->disk_path);
+
+        // 2. Reusing the same one-time URL returns 410 Gone
+        $this->post($uploadPath, ['file' => UploadedFile::fake()->createWithContent('retry.png', $pngBytes)])
+            ->assertStatus(410);
+
+        // 3. Generate second ticket and verify raw PUT body upload
+        $res2 = $this->postJson('/api/mcp/'.self::MCP_SECRET, [
+            'jsonrpc' => '2.0',
+            'id' => 202,
+            'method' => 'tools/call',
+            'params' => [
+                'name' => 'buat_link_upload',
+                'arguments' => ['file_name' => 'raw-upload.png'],
+            ],
+        ])->assertOk();
+        preg_match('#(/api/mcp/upload/[A-Za-z0-9]{40})#', (string) $res2->json('result.content.0.text'), $m2);
+
+        $this->call('PUT', $m2[1], [], [], [], ['CONTENT_TYPE' => 'application/octet-stream'], $pngBytes)
+            ->assertStatus(201)
+            ->assertJsonPath('ok', true);
     }
 }
