@@ -53,7 +53,7 @@
       </div>
       <div style="display:flex;align-items:center;gap:8px;">
         <button type="button" class="btn-secondary" id="btn-composer-recurring" style="height:30px;padding:0 11px;font-size:12px;">
-          <span>Jadwal Berulang (<span id="composer-recurring-count">{{ $recurringSchedulesCount ?? 0 }}</span>)</span>
+          <span>Jadwal Server (<span id="composer-recurring-count">{{ $recurringSchedulesCount ?? 0 }}</span>)</span>
         </button>
         <button type="button" class="btn-secondary" id="btn-composer-drafts" style="height:30px;padding:0 11px;font-size:12px;">
           <span>Draft Tersimpan (<span id="composer-drafts-count">{{ $singleDraftsCount ?? 0 }}</span>)</span>
@@ -287,11 +287,11 @@
     </div>
   </div>
 
-  <!-- Modal Daftar Jadwal Berulang -->
+  <!-- Modal Daftar Jadwal Server (Terjadwal 1x & Berulang) -->
   <div class="modal-backdrop" id="composer-recurring-modal" role="dialog" aria-modal="true" aria-labelledby="composer-recurring-modal-title">
     <div class="modal-card" style="max-width:680px;">
       <div class="modal-head">
-        <h3 id="composer-recurring-modal-title">Jadwal Berulang (Status WA / Story IG / Post)</h3>
+        <h3 id="composer-recurring-modal-title">Jadwal Terbit &amp; Berulang (Aiograpi IG / Status WA)</h3>
         <button type="button" class="btn-icon" style="width:30px;height:30px;" id="btn-close-composer-recurring" aria-label="Tutup">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
         </button>

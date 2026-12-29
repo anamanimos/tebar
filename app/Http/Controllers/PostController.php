@@ -248,23 +248,101 @@ class PostController extends Controller
             : array_map(fn ($aid) => ['account_id' => (string) $aid], (array) ($validated['account_ids'] ?? []));
 
         if (! empty($validated['scheduled_at'])) {
+            $tebarTargets = [];
+            $directTargets = [];
+            $directAiograpiTargets = [];
+
             foreach ($normalizedTargets as $t) {
                 $aid = trim((string) ($t['account_id'] ?? ''));
+                if ($aid === '') {
+                    continue;
+                }
                 $accInfo = $accountMap[$aid] ?? null;
                 $provider = (string) ($accInfo['provider'] ?? '');
                 $via = strtolower(trim((string) ($t['publish_via'] ?? ($t['options']['publish_via'] ?? ''))));
-                $isDirectOnly = str_starts_with($aid, 'ig_priv:')
-                    || str_starts_with($aid, 'wa:')
+
+                $isGowa = str_starts_with($aid, 'wa:')
                     || str_starts_with($aid, 'wa_nl:')
-                    || in_array($provider, ['aiograpi_instagram', 'gowa_whatsapp', 'gowa_whatsapp_newsletter'], true)
+                    || in_array($provider, ['gowa_whatsapp', 'gowa_whatsapp_newsletter'], true);
+                $isAiograpi = str_starts_with($aid, 'ig_priv:')
+                    || $provider === 'aiograpi_instagram'
                     || $via === 'aiograpi';
 
-                if ($isDirectOnly) {
+                if ($isGowa || $isAiograpi) {
+                    $directTargets[] = $t;
+                    if ($isAiograpi) {
+                        $directAiograpiTargets[] = $t;
+                    }
+                } else {
+                    $tebarTargets[] = $t;
+                }
+            }
+
+            if ($directTargets !== []) {
+                if ($directErr = $this->recurringPostService->validateAiograpiTargets($validated, $directAiograpiTargets)) {
                     return response()->json([
                         'ok' => false,
-                        'error' => ['message' => 'Jalur langsung (Aiograpi IG / Status WA) mendukung mode Sekarang atau Berulang (otomatis terjadwal oleh server TEBAR).'],
+                        'error' => ['message' => $directErr],
                     ], 422);
                 }
+
+                $tebarDispatched = false;
+                $partialErrors = [];
+                $messages = [];
+
+                if ($tebarTargets !== []) {
+                    $tebarOnly = $validated;
+                    $tebarOnly['targets'] = $tebarTargets;
+                    $tebarRes = $this->recurringPostService->dispatchPayload(
+                        $tebarOnly,
+                        $accountMap,
+                        $sessionKey,
+                        $sessionProfile,
+                        $request->user()
+                    );
+                    if (! $tebarRes['ok']) {
+                        $partialErrors[] = $tebarRes['error_message'];
+                    } else {
+                        $tebarDispatched = true;
+                        $messages = array_merge($messages, $tebarRes['messages']);
+                    }
+                }
+
+                $directOnly = $validated;
+                $directOnly['targets'] = $directTargets;
+                $schedRes = $this->recurringPostService->createOneTimeSchedule(
+                    $directOnly,
+                    (string) $validated['scheduled_at'],
+                    $request->user(),
+                    $sessionKey,
+                    (string) ($sessionProfile ?? '')
+                );
+
+                if (! $schedRes['ok']) {
+                    return response()->json([
+                        'ok' => false,
+                        'error' => ['message' => $schedRes['error'] ?? 'Gagal menjadwalkan post.'],
+                    ], 422);
+                }
+
+                /** @var RecurringPostSchedule $schedule */
+                $schedule = $schedRes['schedule'];
+                $runRes = $schedRes['run_result'] ?? null;
+                if (is_array($runRes['partial_errors'] ?? null)) {
+                    $partialErrors = array_merge($partialErrors, $runRes['partial_errors']);
+                }
+                $messages[] = 'Post dijadwalkan untuk '.$schedule->start_at?->setTimezone('Asia/Jakarta')->format('d M Y H:i').' WIB.';
+
+                return response()->json([
+                    'ok' => true,
+                    'tebar_dispatched' => $tebarDispatched,
+                    'is_one_time_scheduled' => true,
+                    'schedule' => $this->recurringPostService->serializeSchedule($schedule),
+                    'run_result' => $runRes,
+                    'partial_errors' => $partialErrors,
+                    'message' => implode(' ', $messages),
+                    'redirect' => route('posts.index', ['refresh' => 1]),
+                ], 201);
             }
         }
 

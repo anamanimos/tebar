@@ -569,9 +569,9 @@ class TebarPostsTest extends TestCase
             ], 200),
         ]);
 
-        // Scheduling is blocked for Aiograpi route
+        // Scheduling (mode Jadwalkan) is queued via server scheduler for Aiograpi route
         $this->postJson('/api/posts', [
-            'content' => 'Jadwal tidak boleh untuk Aiograpi',
+            'content' => 'Post terjadwal untuk Aiograpi',
             'media_ids' => ['local:'.$assetId],
             'media_asset_ids' => [$assetId],
             'targets' => [[
@@ -579,7 +579,9 @@ class TebarPostsTest extends TestCase
                 'publish_via' => 'aiograpi',
             ]],
             'scheduled_at' => '2026-12-30T10:00',
-        ])->assertStatus(422);
+        ])->assertCreated()
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('is_one_time_scheduled', true);
 
         // Immediate publish routes to /api/upload/photo + first_comment via /api/call/media_comment
         $this->postJson('/api/posts', [

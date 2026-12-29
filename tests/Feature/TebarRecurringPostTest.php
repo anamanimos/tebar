@@ -235,4 +235,88 @@ class TebarRecurringPostTest extends TestCase
 
         $this->assertDatabaseMissing('recurring_post_schedules', ['id' => $id]);
     }
+
+    public function test_one_time_jadwalkan_mode_works_with_aiograpi_and_executes_at_scheduled_time(): void
+    {
+        Storage::fake('local');
+
+        $user = User::factory()->create(['role' => User::ROLE_USER]);
+        $ws = Workspace::query()->create(['id' => 'ws-rec-3', 'name' => 'Jadwal 1x IG', 'owner_id' => $user->id]);
+
+        Setting::setMany([
+            'aiograpi.base_url' => 'https://aiograpi.test',
+            'aiograpi.api_key' => 'aio-test-key',
+        ], 0);
+
+        $ig = InstagramConnection::query()->create([
+            'user_id' => $user->id,
+            'workspace_id' => $ws->id,
+            'session_name' => 'ig_sched_1x',
+            'username' => 'sevencolssport',
+            'status' => 'active',
+        ]);
+
+        $pngBytes = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=');
+        Storage::disk('local')->put('media-test/feed-1x.png', $pngBytes);
+        $asset = MediaAsset::recordAsset([
+            'asset_id' => 'feed-1x-1',
+            'stored_file' => 'feed-1x.png',
+            'disk_path' => 'media-test/feed-1x.png',
+            'original_name' => 'feed-1x.png',
+            'renamed_name' => 'feed-1x.png',
+            'mime_type' => 'image/png',
+            'file_size' => strlen($pngBytes),
+            'width' => 1,
+            'height' => 1,
+            'source_type' => 'manual_single',
+        ], $pngBytes);
+
+        $this->actingAs($user);
+        $this->session(['tebar_profile_id' => $ws->id]);
+
+        $scheduledWib = now()->setTimezone('Asia/Jakarta')->addMinutes(20)->format('Y-m-d\TH:i');
+
+        $res = $this->postJson('/api/posts', [
+            'content' => 'Post Terjadwal 1x Aiograpi',
+            'media_asset_ids' => [$asset->id],
+            'targets' => [
+                ['account_id' => 'ig_priv:'.$ig->id, 'publish_via' => 'aiograpi', 'options' => ['format' => 'feed']],
+            ],
+            'publish_mode' => 'schedule',
+            'scheduled_at' => $scheduledWib,
+        ])->assertStatus(201)
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('is_one_time_scheduled', true)
+            ->assertJsonPath('schedule.interval_minutes', 0)
+            ->assertJsonPath('schedule.max_runs', 1)
+            ->assertJsonPath('schedule.interval_label', 'Jadwal 1x (Sekali Terbit)')
+            ->assertJsonPath('schedule.status', 'active');
+
+        $scheduleId = (int) $res->json('schedule.id');
+
+        Http::fake([
+            'https://aiograpi.test/api/upload/photo' => Http::response([
+                'ok' => true,
+                'result' => ['id' => 'ig-photo-1x', 'code' => 'C_1X_ABC'],
+            ], 200),
+        ]);
+
+        /** @var RecurringPostService $svc */
+        $svc = app(RecurringPostService::class);
+        $sum = $svc->processDueSchedules(now()->addMinutes(21));
+
+        $this->assertSame(1, $sum['processed']);
+        $this->assertSame(1, $sum['succeeded']);
+        $this->assertSame(1, $sum['completed']);
+
+        $after = RecurringPostSchedule::query()->findOrFail($scheduleId);
+        $this->assertSame(1, $after->runs_count);
+        $this->assertSame('completed', $after->status);
+        $this->assertNull($after->next_run_at);
+
+        $this->get('/logs?category=recurring_post')
+            ->assertOk()
+            ->assertSee('Post Terjadwal 1x Aiograpi')
+            ->assertSee('Jadwal 1x (Sekali Terbit)');
+    }
 }

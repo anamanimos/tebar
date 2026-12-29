@@ -2037,9 +2037,6 @@
           } else if (acc.aiograpi_status && acc.aiograpi_status !== "active") {
             issues.push("Sesi Aiograpi nonaktif / terkarantina. Periksa di halaman Akun.");
           }
-          if (publishMode === "schedule") {
-            issues.push("Jalur Aiograpi hanya mendukung terbit Sekarang (ubah waktu ke Sekarang atau pilih jalur Tebar API).");
-          }
           if (stats.urls.length > 0 && uploadedMedia.length === 0) {
             issues.push("Jalur Aiograpi wajib upload file langsung atau pilih dari Galeri (bukan URL eksternal).");
           }
@@ -3941,20 +3938,32 @@
           return;
         }
 
-        if (data.is_recurring && data.schedule) {
+        if ((data.is_recurring || data.is_one_time_scheduled) && data.schedule) {
           const s = data.schedule;
+          const isOneTime = Boolean(data.is_one_time_scheduled);
           const runRes = data.run_result || null;
+          const partials = Array.isArray(data.partial_errors) ? data.partial_errors : [];
           const limitLine = [s.max_runs ? `Maks. ${s.max_runs}x` : "", s.end_wib ? `s.d. ${s.end_wib}` : ""].filter(Boolean).join(" / ") || "-";
-          const infoLines = [
-            `<div style="margin-bottom:4px;"><strong>Interval:</strong> ${escapeHtml(s.interval_label)}</div>`,
-            `<div style="margin-bottom:4px;"><strong>Mulai:</strong> ${escapeHtml(s.start_wib)}</div>`,
-            `<div style="margin-bottom:4px;"><strong>Batas:</strong> ${escapeHtml(limitLine)}</div>`,
-            `<div style="margin-bottom:4px;"><strong>Terbit Berikutnya:</strong> ${escapeHtml(s.next_run_wib || "Selesai")}</div>`,
-            runRes ? `<div style="margin-top:6px;font-size:12px;color:var(--success-text);">Eksekusi pertama langsung diproses (${escapeHtml(String(s.runs_count || 1))}/${escapeHtml(String(s.max_runs || "∞"))}).</div>` : ""
-          ];
+          const infoLines = isOneTime
+            ? [
+                `<div style="margin-bottom:4px;"><strong>Jadwal Server TEBAR:</strong> ${escapeHtml(s.interval_label)}</div>`,
+                `<div style="margin-bottom:4px;"><strong>Waktu Terbit:</strong> ${escapeHtml(s.start_wib)}</div>`,
+                data.tebar_dispatched ? '<div style="margin-bottom:4px;"><strong>Tebar API:</strong> Ikut masuk antrean terjadwal Tebar.</div>' : "",
+                runRes ? '<div style="margin-top:6px;font-size:12px;color:var(--success-text);">Waktu jadwal sudah tiba & langsung dieksekusi.</div>' : '<div style="margin-top:6px;font-size:12px;color:var(--muted-text);">Otomatis diupload via scheduler server pada waktu di atas.</div>'
+              ]
+            : [
+                `<div style="margin-bottom:4px;"><strong>Interval:</strong> ${escapeHtml(s.interval_label)}</div>`,
+                `<div style="margin-bottom:4px;"><strong>Mulai:</strong> ${escapeHtml(s.start_wib)}</div>`,
+                `<div style="margin-bottom:4px;"><strong>Batas:</strong> ${escapeHtml(limitLine)}</div>`,
+                `<div style="margin-bottom:4px;"><strong>Terbit Berikutnya:</strong> ${escapeHtml(s.next_run_wib || "Selesai")}</div>`,
+                runRes ? `<div style="margin-top:6px;font-size:12px;color:var(--success-text);">Eksekusi pertama langsung diproses (${escapeHtml(String(s.runs_count || 1))}/${escapeHtml(String(s.max_runs || "∞"))}).</div>` : ""
+              ];
+          if (partials.length > 0) {
+            infoLines.push(`<div style="margin-top:8px;padding:8px 10px;border-radius:8px;background:#fef2f2;color:#b91c1c;font-size:12px;"><strong>Catatan:</strong><br/>${partials.map((p) => escapeHtml(p)).join("<br/>")}</div>`);
+          }
           await Swal.fire({
-            icon: "success",
-            title: "Jadwal Berulang Diaktifkan",
+            icon: partials.length > 0 ? "warning" : "success",
+            title: isOneTime ? "Post Terjadwal via Aiograpi / Server" : "Jadwal Berulang Diaktifkan",
             html: `<div style="text-align:left;font-size:13px;line-height:1.5;">${infoLines.join("")}</div>`,
             showCancelButton: true,
             confirmButtonText: "Lihat Log Eksekusi",

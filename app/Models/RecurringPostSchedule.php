@@ -97,7 +97,12 @@ class RecurringPostSchedule extends Model
 
     public function intervalHumanLabel(): string
     {
-        $mins = max(1, (int) $this->interval_minutes);
+        $mins = (int) $this->interval_minutes;
+        if ($mins <= 0 && (int) ($this->max_runs ?? 0) === 1) {
+            return 'Jadwal 1x (Sekali Terbit)';
+        }
+
+        $mins = max(1, $mins);
         if ($mins % (7 * 1440) === 0) {
             return 'Setiap '.($mins / (7 * 1440)).' Minggu';
         }

@@ -127,22 +127,8 @@ class RecurringPostService
         );
 
         if ($aiograpiTargets !== []) {
-            if ($localAssets->isEmpty() || ! empty($payload['media_urls'])) {
-                return $this->errorResult('Instagram melalui Aiograpi membutuhkan 1–10 file foto/video yang diunggah langsung atau dipilih dari Galeri (bukan URL eksternal).');
-            }
-            if ($localAssets->count() > 10) {
-                return $this->errorResult('Instagram Carousel via Aiograpi maksimal 10 media per post.');
-            }
-            $hasStoryTarget = collect($aiograpiTargets)->contains(
-                fn ($t) => strtolower((string) ($t['options']['format'] ?? 'feed')) === 'story'
-            );
-            if ($hasStoryTarget && $localAssets->count() !== 1) {
-                return $this->errorResult('Instagram Story via Aiograpi wajib tepat 1 foto atau video.');
-            }
-            foreach ($localAssets as $aioAsset) {
-                if (! is_string($aioAsset->disk_path) || $aioAsset->disk_path === '' || ! Storage::disk('local')->exists($aioAsset->disk_path)) {
-                    return $this->errorResult('Salah satu file media lokal tidak ditemukan di penyimpanan server untuk dikirim ke Aiograpi.');
-                }
+            if ($err = $this->validateAiograpiTargets($payload, $aiograpiTargets)) {
+                return $this->errorResult($err);
             }
         }
 
@@ -441,6 +427,108 @@ class RecurringPostService
             'gowa_results' => $gowaResults,
             'partial_errors' => $partialErrors,
             'messages' => $messages,
+        ];
+    }
+
+    /**
+     * Validate media & format constraints for Aiograpi targets before immediate dispatch or scheduling.
+     *
+     * @param  array<string, mixed>  $payload
+     * @param  array<int, array<string, mixed>>  $aiograpiTargets
+     */
+    public function validateAiograpiTargets(array $payload, array $aiograpiTargets): ?string
+    {
+        if ($aiograpiTargets === []) {
+            return null;
+        }
+
+        $localAssets = $this->resolveReferencedMediaAssets(
+            (array) ($payload['media_asset_ids'] ?? []),
+            (array) ($payload['media_ids'] ?? [])
+        );
+
+        if ($localAssets->isEmpty() || ! empty($payload['media_urls'])) {
+            return 'Instagram melalui Aiograpi membutuhkan 1–10 file foto/video yang diunggah langsung atau dipilih dari Galeri (bukan URL eksternal).';
+        }
+        if ($localAssets->count() > 10) {
+            return 'Instagram Carousel via Aiograpi maksimal 10 media per post.';
+        }
+        $hasStoryTarget = collect($aiograpiTargets)->contains(
+            fn ($t) => strtolower((string) ($t['options']['format'] ?? 'feed')) === 'story'
+        );
+        if ($hasStoryTarget && $localAssets->count() !== 1) {
+            return 'Instagram Story via Aiograpi wajib tepat 1 foto atau video.';
+        }
+        foreach ($localAssets as $aioAsset) {
+            if (! is_string($aioAsset->disk_path) || $aioAsset->disk_path === '' || ! Storage::disk('local')->exists($aioAsset->disk_path)) {
+                return 'Salah satu file media lokal tidak ditemukan di penyimpanan server untuk dikirim ke Aiograpi.';
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Create a one-time scheduled job (`max_runs = 1`) for direct targets (Aiograpi IG / GOWA WA).
+     *
+     * @param  array<string, mixed>  $input
+     * @return array{ok:bool, error?:string, schedule?:RecurringPostSchedule, run_result?:array<string,mixed>|null}
+     */
+    public function createOneTimeSchedule(
+        array $input,
+        string $scheduledAtRaw,
+        ?User $user,
+        ?string $sessionKey,
+        ?string $workspaceId
+    ): array {
+        $raw = trim($scheduledAtRaw);
+        if ($raw === '') {
+            return ['ok' => false, 'error' => 'Tanggal dan jam jadwal terbit wajib diisi.'];
+        }
+
+        try {
+            $startAtUtc = Carbon::parse($raw, 'Asia/Jakarta')->setTimezone(config('app.timezone', 'UTC'));
+        } catch (Throwable) {
+            return ['ok' => false, 'error' => 'Format tanggal dan jam jadwal terbit tidak valid.'];
+        }
+
+        $targets = is_array($input['targets'] ?? null) ? $input['targets'] : [];
+        if ($targets === []) {
+            return ['ok' => false, 'error' => 'Pilih minimal 1 akun tujuan.'];
+        }
+
+        $contentStr = trim((string) ($input['content'] ?? ''));
+        $title = $contentStr !== ''
+            ? Str::limit($contentStr, 90)
+            : 'Jadwal 1x ('.count($targets).' akun)';
+
+        $schedule = RecurringPostSchedule::query()->create([
+            'workspace_id' => $workspaceId !== '' ? $workspaceId : null,
+            'user_id' => $user?->id,
+            'title' => $title,
+            'content' => $contentStr !== '' ? $contentStr : null,
+            'targets' => $targets,
+            'media_ids' => array_values((array) ($input['media_ids'] ?? [])),
+            'media_asset_ids' => array_values(array_map('intval', (array) ($input['media_asset_ids'] ?? []))),
+            'media_urls' => array_values((array) ($input['media_urls'] ?? [])),
+            'interval_minutes' => 0,
+            'start_at' => $startAtUtc,
+            'end_at' => null,
+            'max_runs' => 1,
+            'runs_count' => 0,
+            'status' => RecurringPostSchedule::STATUS_ACTIVE,
+            'next_run_at' => $startAtUtc,
+        ]);
+
+        $runResult = null;
+        if ($startAtUtc->lessThanOrEqualTo(now())) {
+            $runResult = $this->executeSchedule($schedule, $sessionKey, $user);
+        }
+
+        return [
+            'ok' => true,
+            'schedule' => $schedule->fresh(),
+            'run_result' => $runResult,
         ];
     }
 
