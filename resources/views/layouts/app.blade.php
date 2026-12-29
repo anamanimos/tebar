@@ -75,6 +75,13 @@
                 <span class="sidebar-link-arrow">&rarr;</span>
               @endif
             </a>
+            <a href="{{ route('ideas.index') }}" class="sidebar-link {{ $activeNav === 'ideas' ? 'active' : '' }}">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5"/><path d="M9 18h6"/><path d="M10 22h4"/></svg>
+              <span>Ide</span>
+              @if ($activeNav === 'ideas')
+                <span class="sidebar-link-arrow">&rarr;</span>
+              @endif
+            </a>
             <a href="{{ route('gallery.index') }}" class="sidebar-link {{ $activeNav === 'gallery' ? 'active' : '' }}">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
               <span>Galeri</span>

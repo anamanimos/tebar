@@ -1,0 +1,154 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\Idea;
+use App\Models\IdeaColumn;
+use App\Models\MediaAsset;
+use App\Models\User;
+use App\Models\Workspace;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Storage;
+use Tests\TestCase;
+
+class TebarIdeasTest extends TestCase
+{
+    use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        Cache::flush();
+        config(['services.tebar.api_key' => null]);
+    }
+
+    public function test_ideas_kanban_board_creates_default_columns_and_manages_columns_and_cards(): void
+    {
+        Storage::fake('local');
+
+        $user = User::factory()->create(['role' => User::ROLE_USER]);
+        $ws = Workspace::query()->create([
+            'id' => 'ws-ideas-1',
+            'name' => 'Seragam Malang',
+            'owner_id' => $user->id,
+        ]);
+        $this->actingAs($user);
+        $this->session(['tebar_profile_id' => $ws->id]);
+
+        // 1. Visiting /ideas seeds 3 default columns: Ide, Dikerjakan, Siap
+        $this->get('/ideas')
+            ->assertOk()
+            ->assertSee('Ide')
+            ->assertSee('Dikerjakan')
+            ->assertSee('Siap')
+            ->assertSee('+ Catat ide')
+            ->assertSee('+ Kolom')
+            ->assertSee('idea-editor-modal', false);
+
+        $this->assertDatabaseHas('idea_columns', ['workspace_id' => $ws->id, 'name' => 'Ide']);
+        $this->assertDatabaseHas('idea_columns', ['workspace_id' => $ws->id, 'name' => 'Dikerjakan']);
+        $this->assertDatabaseHas('idea_columns', ['workspace_id' => $ws->id, 'name' => 'Siap', 'is_ready_column' => 1]);
+
+        $colIde = IdeaColumn::query()->where('workspace_id', $ws->id)->where('name', 'Ide')->firstOrFail();
+        $colSiap = IdeaColumn::query()->where('workspace_id', $ws->id)->where('name', 'Siap')->firstOrFail();
+
+        // Create a local media asset to attach
+        Storage::disk('local')->put('gallery_uploads/idea-img.jpg', 'img-bytes');
+        $asset = MediaAsset::query()->create([
+            'workspace_id' => $ws->id,
+            'source' => 'composer_upload',
+            'original_name' => 'idea-img.jpg',
+            'stored_file' => 'idea-img.jpg',
+            'disk_path' => 'gallery_uploads/idea-img.jpg',
+            'mime_type' => 'image/jpeg',
+            'size_bytes' => 9,
+        ]);
+
+        // 2. Create 2 ideas and test reordering (Naik / Turun) + moving across columns (Pindah ke)
+        $res1 = $this->postJson('/api/ideas', [
+            'column_id' => $colIde->id,
+            'content' => 'Ide Konten Pertama',
+            'media_asset_ids' => [$asset->id],
+        ])->assertCreated()
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('idea.content', 'Ide Konten Pertama')
+            ->assertJsonPath('idea.media_asset_ids.0', $asset->id);
+
+        $res2 = $this->postJson('/api/ideas', [
+            'column_id' => $colIde->id,
+            'content' => 'Ide Konten Kedua',
+        ])->assertCreated();
+
+        $id1 = (int) $res1->json('idea.id');
+        $id2 = (int) $res2->json('idea.id');
+
+        // Move Idea 2 up (Naik)
+        $this->postJson("/api/ideas/{$id2}/move", ['direction' => 'up'])->assertOk();
+        $this->assertLessThan(
+            Idea::query()->findOrFail($id1)->sort_order,
+            Idea::query()->findOrFail($id2)->sort_order
+        );
+
+        // Update Idea 1 content and move to Siap column
+        $this->patchJson("/api/ideas/{$id1}", [
+            'content' => 'Draf caption seragam sekolah siap upload',
+            'column_id' => $colSiap->id,
+            'media_asset_ids' => [$asset->id],
+        ])->assertOk()
+            ->assertJsonPath('idea.column_id', $colSiap->id);
+
+        $this->postJson("/api/ideas/{$id2}/move", ['target_column_id' => $colSiap->id])->assertOk();
+        $this->assertSame($colSiap->id, Idea::query()->findOrFail($id2)->column_id);
+
+        // 3. Converting Idea -> /posts/create?idea={id} prefills composer caption & media
+        $this->get('/posts/create?idea='.$id1)
+            ->assertOk()
+            ->assertSee('Draf caption seragam sekolah siap upload', false)
+            ->assertSee('"media_asset_id":'.$asset->id, false);
+
+        $this->assertNotNull(Idea::query()->findOrFail($id1)->converted_post_at);
+
+        // 4. Add, rename, and delete custom column; deleting moves its cards cleanly
+        $colRes = $this->postJson('/api/ideas/columns', ['name' => 'Reels'])->assertCreated();
+        $customColId = (int) $colRes->json('column.id');
+        $this->patchJson("/api/ideas/columns/{$customColId}", ['name' => 'Video Reels'])->assertOk();
+        $this->assertDatabaseHas('idea_columns', ['id' => $customColId, 'name' => 'Video Reels']);
+        $this->deleteJson("/api/ideas/columns/{$customColId}")->assertOk();
+        $this->assertNull(IdeaColumn::query()->find($customColId));
+
+        // 5. Delete an idea
+        $this->deleteJson("/api/ideas/{$id2}")->assertOk();
+        $this->assertNull(Idea::query()->find($id2));
+    }
+
+    public function test_ideas_enforce_workspace_access_control(): void
+    {
+        $owner = User::factory()->create(['role' => User::ROLE_USER]);
+        $other = User::factory()->create(['role' => User::ROLE_USER]);
+        $ws = Workspace::query()->create([
+            'id' => 'ws-ideas-priv',
+            'name' => 'Private WS',
+            'owner_id' => $owner->id,
+        ]);
+
+        $col = IdeaColumn::query()->create([
+            'workspace_id' => $ws->id,
+            'user_id' => $owner->id,
+            'name' => 'Ide',
+            'sort_order' => 1,
+        ]);
+        $idea = Idea::query()->create([
+            'workspace_id' => $ws->id,
+            'user_id' => $owner->id,
+            'column_id' => $col->id,
+            'content' => 'Rahasia',
+            'sort_order' => 1,
+        ]);
+
+        $this->actingAs($other);
+        $this->patchJson("/api/ideas/{$idea->id}", ['content' => 'Hack'])->assertForbidden();
+        $this->deleteJson("/api/ideas/{$idea->id}")->assertForbidden();
+        $this->patchJson("/api/ideas/columns/{$col->id}", ['name' => 'Hack'])->assertForbidden();
+    }
+}

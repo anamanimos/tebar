@@ -3721,7 +3721,7 @@
 
       renderUploadedMedia();
       renderAll();
-      showToast(`Draft #${draft.id} dimuat ke editor.`);
+      showToast(draft?.id ? `Draft #${draft.id} dimuat ke editor.` : "Ide konten dimuat ke editor.");
     }
 
     const singleDraftsModal = initLocalDraftsModal({
@@ -7218,6 +7218,7 @@
 
   document.addEventListener("DOMContentLoaded", () => {
     galleryPickerController = initGalleryPickerModal();
+    window.TebarGalleryPicker = galleryPickerController;
     initSidebarToggle();
     initWorkspaceUI();
     initConfigModal();

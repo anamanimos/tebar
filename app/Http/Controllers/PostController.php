@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Idea;
 use App\Models\InstagramConnection;
 use App\Models\LocalDraft;
 use App\Models\MediaAsset;
@@ -75,6 +76,47 @@ class PostController extends Controller
             $found = LocalDraft::query()->where('kind', 'single')->find($draftId);
             if ($found) {
                 $initialDraft = $found->toSummaryArray(true);
+            }
+        } elseif (($ideaId = (int) $request->query('idea', 0)) > 0 && Idea::tableReady()) {
+            $idea = Idea::query()
+                ->accessibleBy($request->user(), (string) ($accountsPayload['profile_id'] ?? ''))
+                ->find($ideaId);
+
+            if ($idea) {
+                $idea->update(['converted_post_at' => now()]);
+                $uploadedMedia = [];
+                $mediaIds = array_values(array_filter(array_map('intval', (array) ($idea->media_asset_ids ?? []))));
+                if ($mediaIds !== [] && Schema::hasTable('media_assets')) {
+                    $assetsById = MediaAsset::query()->whereIn('id', $mediaIds)->get()->keyBy('id');
+                    foreach ($mediaIds as $mid) {
+                        $asset = $assetsById->get($mid);
+                        if (! $asset) {
+                            continue;
+                        }
+                        $isVideo = GalleryController::isVideoAsset($asset);
+                        $uploadedMedia[] = [
+                            'id' => $asset->tebar_media_id ?: 'local:'.$asset->id,
+                            'media_asset_id' => (int) $asset->id,
+                            'name' => (string) ($asset->renamed_name ?: ($asset->original_name ?: $asset->stored_file)),
+                            'kind' => $isVideo ? 'video' : 'image',
+                            'previewUrl' => route('gallery.preview', $asset),
+                        ];
+                    }
+                }
+
+                $initialDraft = [
+                    'id' => null,
+                    'kind' => 'single',
+                    'from_idea_id' => (int) $idea->id,
+                    'payload' => [
+                        'selected_ids' => [],
+                        'master_content' => (string) $idea->content,
+                        'active_tab' => 'all',
+                        'uploaded_media' => $uploadedMedia,
+                        'media_urls_text' => '',
+                        'publish_mode' => 'now',
+                    ],
+                ];
             }
         }
 

@@ -9,6 +9,7 @@ use App\Http\Controllers\BulkPostController;
 use App\Http\Controllers\ContactController;
 use App\Http\Controllers\DraftController;
 use App\Http\Controllers\GalleryController;
+use App\Http\Controllers\IdeaController;
 use App\Http\Controllers\IgDmAutomationController;
 use App\Http\Controllers\IgDmExtensionController;
 use App\Http\Controllers\InboxController;
@@ -115,6 +116,16 @@ Route::middleware(['auth', 'active.user'])->group(function () {
     Route::get('/api/gallery/{mediaAsset}/preview', [GalleryController::class, 'preview'])->name('gallery.preview');
     Route::delete('/gallery/bulk', [GalleryController::class, 'bulkDestroy'])->name('gallery.bulk-destroy');
     Route::delete('/gallery/{mediaAsset}', [GalleryController::class, 'destroy'])->name('gallery.destroy');
+
+    // Ide Konten (Kanban Board)
+    Route::get('/ideas', [IdeaController::class, 'index'])->name('ideas.index');
+    Route::post('/api/ideas/columns', [IdeaController::class, 'storeColumn'])->name('api.ideas.columns.store');
+    Route::patch('/api/ideas/columns/{column}', [IdeaController::class, 'updateColumn'])->name('api.ideas.columns.update');
+    Route::delete('/api/ideas/columns/{column}', [IdeaController::class, 'destroyColumn'])->name('api.ideas.columns.destroy');
+    Route::post('/api/ideas', [IdeaController::class, 'store'])->name('api.ideas.store');
+    Route::patch('/api/ideas/{idea}', [IdeaController::class, 'update'])->name('api.ideas.update');
+    Route::post('/api/ideas/{idea}/move', [IdeaController::class, 'move'])->name('api.ideas.move');
+    Route::delete('/api/ideas/{idea}', [IdeaController::class, 'destroy'])->name('api.ideas.destroy');
 
     // WhatsApp & Inbox Routes
     Route::post('/api/whatsapp/connect', [WhatsappController::class, 'startConnect'])->name('api.whatsapp.connect');
