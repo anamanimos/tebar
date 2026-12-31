@@ -5709,10 +5709,14 @@
     const progressCount = document.getElementById("bulk-progress-count");
     const progressFill = document.getElementById("bulk-progress-fill");
     const errorBox = document.getElementById("bulk-error-box");
+    const deletedMediaBanner = document.getElementById("bulk-deleted-media-banner");
+    const deletedMediaTextEl = document.getElementById("bulk-deleted-media-text");
     const previewTbody = document.getElementById("bulk-preview-tbody");
     const previewSub = document.getElementById("bulk-preview-sub");
     const rowActionMenu = document.getElementById("bulk-row-action-menu");
     let openActionMenuUid = null;
+    let lastMediaVerifyAt = 0;
+    let mediaVerifyInFlight = false;
 
     const selectedPlatforms = new Set();
     const selectedAccountIds = new Set();
@@ -5814,6 +5818,9 @@
       }
       if (currentStep === 4 && !skipSync) {
         syncPreviewQueueOnEnter(prevStep);
+      }
+      if (currentStep === 4 && batchItems.length > 0) {
+        verifyBatchMediaAvailability({ silent: true, force: true });
       }
       document.getElementById("bulk-wizard-main")?.scrollIntoView({ behavior: "smooth", block: "start" });
     }
@@ -7160,7 +7167,17 @@
         if (retryErrorsCountEl) retryErrorsCountEl.textContent = String(retryableErrorsCount);
       }
 
-      if (previewSub) {
+          const deletedMediaCount = batchItems.filter((it) => it.status !== "published" && !hasAssignedImage(it) && Boolean(it.media_deleted)).length;
+          if (deletedMediaBanner && deletedMediaTextEl) {
+            const showDel = deletedMediaCount > 0;
+            deletedMediaBanner.hidden = !showDel;
+            deletedMediaBanner.style.display = showDel ? "flex" : "none";
+            if (showDel) {
+              deletedMediaTextEl.innerHTML = `<strong>Deteksi Galeri:</strong> <strong>${deletedMediaCount}</strong> gambar pada draf ini telah dihapus dari <strong>Galeri</strong> dan otomatis dikembalikan ke status <strong>Menunggu Gambar</strong>. Silakan isi ulang lewat <em>Pilih dari Galeri</em>, <em>Upload Gambar Bulk</em>, atau <em>Google Canvas</em>.`;
+            }
+          }
+
+          if (previewSub) {
         const extra = errorCount > 0 ? `, ${errorCount} error/sebagian` : "";
         previewSub.textContent = `${batchItems.length} item (${pendingCount} menunggu gambar, ${readyCount} siap jadwal, ${publishedCount} terjadwal${extra}).`;
       }
@@ -7237,10 +7254,16 @@
           else if (it.status === "published") statusHtml = `<span class="badge-status connected"><span class="dot"></span><span>Terjadwal &check;</span></span>`;
           else if (it.status === "partial") statusHtml = `<span class="badge-status warning${bulkErrAttrs}><span class="dot"></span><span>Sebagian</span>${bulkErrIcon}</span>`;
           else if (it.status === "error") statusHtml = `<span class="badge-status danger${bulkErrAttrs}><span class="dot"></span><span>Error</span>${bulkErrIcon}</span>`;
+          else if (it.media_deleted && !hasAssignedImage(it)) {
+            const delMsg = "Gambar sebelumnya dihapus dari Galeri. Isi ulang gambar lewat Upload Bulk, Pilih dari Galeri, atau Google Canvas.";
+            statusHtml = `<span class="badge-status danger has-detail" data-status-detail="${escapeHtml(delMsg)}" data-status-title="Gambar Dihapus dari Galeri" role="button" tabindex="0"><span class="dot"></span><span>Gambar Dihapus</span><svg class="status-info-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg></span>`;
+          }
 
           const thumbHtml = it.preview_url
-            ? `<img src="${escapeHtml(it.preview_url)}" alt="${escapeHtml(it.filename)}" class="bulk-preview-thumb" />`
-            : `<div class="bulk-preview-thumb" style="display:flex;align-items:center;justify-content:center;font-size:10px;color:var(--muted-text);background:var(--surface-subtle);">...</div>`;
+            ? `<img src="${escapeHtml(it.preview_url)}" alt="${escapeHtml(it.filename)}" class="bulk-preview-thumb" data-bulk-img-uid="${escapeHtml(it.uid)}" />`
+            : (it.media_deleted
+                ? `<div class="bulk-preview-thumb" title="Gambar dihapus dari Galeri" style="display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;color:#b91c1c;background:#fef2f2;border-color:#fecaca;">!</div>`
+                : `<div class="bulk-preview-thumb" style="display:flex;align-items:center;justify-content:center;font-size:10px;color:var(--muted-text);background:var(--surface-subtle);">...</div>`);
 
           const summaryRow = `
             <tr class="bulk-summary-row ${isOpen ? "is-expanded" : ""}" data-row-toggle="${escapeHtml(it.uid)}">
@@ -7281,7 +7304,7 @@
               <td colspan="7" style="padding:0;border-bottom:1px solid var(--border);">
                 <div class="bulk-detail-card">
                   <div>
-                    ${it.preview_url ? `<img src="${escapeHtml(it.preview_url)}" alt="Detail Gambar" class="bulk-detail-full-img" />` : `<div style="padding:24px;border:1px dashed var(--border);border-radius:10px;text-align:center;font-size:12px;color:var(--muted-text);">Gambar belum dipilih</div>`}
+                    ${it.preview_url ? `<img src="${escapeHtml(it.preview_url)}" alt="Detail Gambar" class="bulk-detail-full-img" data-bulk-img-uid="${escapeHtml(it.uid)}" />` : `<div style="padding:24px;border:1px dashed ${it.media_deleted ? "#fca5a5" : "var(--border)"};border-radius:10px;text-align:center;font-size:12px;color:${it.media_deleted ? "#b91c1c" : "var(--muted-text)"};background:${it.media_deleted ? "#fef2f2" : "transparent"};">${it.media_deleted ? "Gambar sebelumnya dihapus dari Galeri. Silakan pilih/upload gambar baru." : "Gambar belum dipilih"}</div>`}
                     ${lockBannerHtml}
                     ${it.error ? `<div style="margin-top:8px;font-size:11.5px;color:#b91c1c;">${escapeHtml(it.error)}</div>` : ""}
                   </div>
@@ -7596,6 +7619,7 @@
           item.error = data?.error?.message || data?.message || `HTTP ${res.status}`;
         } else {
           item.status = "ready";
+          item.media_deleted = false;
           item.media_asset_id = data.media_asset_id || item.media_asset_id || null;
           item.generated_file = data.generated_file;
           item.preview_url = data.preview_url;
@@ -8025,7 +8049,17 @@
           return false;
         }
 
-        item.status = "error";
+        item.status = res.status === 404 ? (doneSet.size > 0 ? "partial" : "pending") : "error";
+        if (res.status === 404 && String(data?.error?.message || "").toLowerCase().includes("tidak ditemukan")) {
+          item.asset_id = "";
+          item.manual_file = "";
+          item.generated_file = "";
+          item.media_asset_id = null;
+          item.preview_url = "";
+          item.media_deleted = true;
+          item.error = doneSet.size > 0 ? "Gambar sebelumnya dihapus dari Galeri." : "";
+          return false;
+        }
         item.error = data?.error?.message || partialMsgs.join(" | ") || data?.message || `HTTP ${res.status}`;
         return false;
       } catch (err) {
@@ -8053,6 +8087,89 @@
       }
       manualAssetId = data.asset_id;
       return data;
+    }
+
+    function applyMissingMediaUids(missingUids) {
+      if (!Array.isArray(missingUids) || missingUids.length === 0) return 0;
+      const missingSet = new Set(missingUids.map((u) => String(u)));
+      let changed = 0;
+
+      batchItems.forEach((it) => {
+        if (!missingSet.has(String(it.uid || ""))) return;
+        if (it.status === "published") return;
+        const doneAccs = Array.isArray(it.published_account_ids) ? it.published_account_ids : [];
+        it.asset_id = "";
+        it.manual_file = "";
+        it.generated_file = "";
+        it.media_asset_id = null;
+        it.preview_url = "";
+        it.media_deleted = true;
+        if (it.status === "partial" && doneAccs.length > 0) {
+          it.status = "partial";
+          it.error = "Gambar sebelumnya dihapus dari Galeri. Isi ulang gambar untuk akun tersisa.";
+        } else {
+          it.status = "pending";
+          it.error = "";
+        }
+        changed++;
+      });
+
+      if (changed > 0) {
+        renderBatchPreviewTable();
+        updateCanvasModalCountsUI();
+      }
+      return changed;
+    }
+
+    async function verifyBatchMediaAvailability({ silent = true, force = false } = {}) {
+      if (mediaVerifyInFlight) return 0;
+      const now = Date.now();
+      if (!force && now - lastMediaVerifyAt < 2500) return 0;
+
+      const toCheck = batchItems.filter((it) => (
+        it.status !== "published"
+        && (Number(it.media_asset_id || 0) > 0 || (it.asset_id && (it.generated_file || it.manual_file)))
+      ));
+      if (toCheck.length === 0) return 0;
+
+      mediaVerifyInFlight = true;
+      lastMediaVerifyAt = now;
+      try {
+        const res = await fetch(window.__TEBAR_BULK_VERIFY_MEDIA_URL__ || "/api/bulk-posts/verify-media", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Accept: "application/json",
+            "X-CSRF-TOKEN": csrfToken()
+          },
+          body: JSON.stringify({
+            draft_id: currentBulkDraftId || null,
+            items: toCheck.map((it) => ({
+              uid: String(it.uid || ""),
+              media_asset_id: Number(it.media_asset_id || 0) || null,
+              asset_id: String(it.asset_id || ""),
+              file: String(it.generated_file || it.manual_file || "")
+            }))
+          })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.ok) return 0;
+        const missingUids = Array.isArray(data.missing_uids) ? data.missing_uids : [];
+        const changed = applyMissingMediaUids(missingUids);
+        if (changed > 0) {
+          if (currentBulkDraftId) {
+            await saveBulkDraft({ silent: true });
+          }
+          if (!silent) {
+            showToast(`${changed} gambar yang dihapus dari Galeri terdeteksi dan dikembalikan ke Menunggu Gambar.`);
+          }
+        }
+        return changed;
+      } catch {
+        return 0;
+      } finally {
+        mediaVerifyInFlight = false;
+      }
     }
 
     function hasAssignedImage(it) {
@@ -8099,6 +8216,7 @@
         item.manual_file = picked.stored_file;
         item.media_asset_id = picked.media_asset_id || null;
         item.generated_file = null;
+        item.media_deleted = false;
         setProgress(true, `Menyiapkan gambar & rename untuk item #${item.index}...`, 0, 1);
         await generateSingleItem(item, { useAiText: false, preserveExistingCopy: true });
         if (item.status === "error" && item.error) {
@@ -8132,6 +8250,7 @@
         emptyQueue[i].manual_file = picked.stored_file;
         emptyQueue[i].media_asset_id = picked.media_asset_id || null;
         emptyQueue[i].generated_file = null;
+        emptyQueue[i].media_deleted = false;
         setProgress(true, `Menerapkan gambar & rename ${i + 1} dari ${assignCount}...`, i, assignCount);
         await generateSingleItem(emptyQueue[i], { useAiText: false, preserveExistingCopy: true });
         renderBatchPreviewTable();
@@ -8440,6 +8559,7 @@
     retryErrorsBtn?.addEventListener("click", async () => {
       if (isBusy) return;
       showBulkError("");
+      await verifyBatchMediaAvailability({ silent: false, force: true });
       const retryQueue = batchItems.filter((it) => (it.status === "error" || it.status === "partial") && hasPublishablePayload(it));
       if (retryQueue.length === 0) {
         showBulkError("Tidak ada item Error / Sebagian yang memiliki gambar dan caption siap kirim.");
@@ -8451,6 +8571,7 @@
     publishAllBtn?.addEventListener("click", async () => {
       if (isBusy) return;
       showBulkError("");
+      await verifyBatchMediaAvailability({ silent: false, force: true });
       const readyItems = batchItems.filter((it) => it.status === "ready");
       if (readyItems.length === 0) {
         showBulkError("Belum ada item berstatus Siap untuk dijadwalkan.");
@@ -8615,6 +8736,9 @@
         showToast(`Setup draft #${draft.id} dimuat sebagai batch baru.`);
       } else {
         goToBulkStep(Math.min(totalSteps, Number(p.current_step) || (batchItems.length > 0 ? 4 : 1)), batchItems.length > 0);
+        if (batchItems.length > 0) {
+          verifyBatchMediaAvailability({ silent: true, force: true });
+        }
         showToast(`Draft bulk #${draft.id} dimuat.`);
       }
     }
@@ -8914,6 +9038,7 @@
             localIt.generated_file = remote.generated_file || remoteFile;
             localIt.media_asset_id = remote.media_asset_id || localIt.media_asset_id;
             localIt.preview_url = remote.preview_url || localIt.preview_url;
+            localIt.media_deleted = false;
             if (remote.filename && !localIt._editedFilename) localIt.filename = remote.filename;
             localIt.status = remote.status === "published" ? "published" : "ready";
             localIt.error = "";
@@ -9052,6 +9177,35 @@
       await navigator.clipboard?.writeText(val);
       showToast("Prompt integrasi Google Canvas disalin.");
     });
+    previewTbody?.addEventListener("error", (e) => {
+      const img = e.target;
+      if (!(img instanceof HTMLImageElement) || !img.hasAttribute("data-bulk-img-uid")) return;
+      const uid = img.getAttribute("data-bulk-img-uid");
+      if (uid) {
+        applyMissingMediaUids([uid]);
+        verifyBatchMediaAvailability({ silent: false, force: false });
+      }
+    }, true);
+
+    document.getElementById("btn-dismiss-deleted-media-banner")?.addEventListener("click", () => {
+      if (deletedMediaBanner) {
+        deletedMediaBanner.hidden = true;
+        deletedMediaBanner.style.display = "none";
+      }
+    });
+
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible" && currentStep === 4 && batchItems.length > 0) {
+        verifyBatchMediaAvailability({ silent: false, force: false });
+      }
+    });
+
+    window.addEventListener("focus", () => {
+      if (currentStep === 4 && batchItems.length > 0) {
+        verifyBatchMediaAvailability({ silent: false, force: false });
+      }
+    });
+
     document.getElementById("btn-bulk-canvas-sync")?.addEventListener("click", () => syncBatchImagesFromDraft(true));
 
     saveBulkDraftBtn?.addEventListener("click", () => saveBulkDraft({ silent: false }));

@@ -453,6 +453,14 @@
 
       <div class="form-error-box" id="bulk-error-box" hidden style="margin:12px 18px 0;"></div>
 
+      <div id="bulk-deleted-media-banner" hidden style="margin:12px 18px 0;padding:10px 14px;border-radius:10px;background:#fef2f2;border:1px solid #fecaca;color:#991b1b;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+        <div style="display:flex;align-items:center;gap:8px;min-width:0;flex:1;">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="flex-shrink:0;"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+          <span id="bulk-deleted-media-text" style="font-size:12.5px;line-height:1.45;"></span>
+        </div>
+        <button type="button" class="btn-secondary" id="btn-dismiss-deleted-media-banner" style="height:28px;padding:0 10px;font-size:11.5px;flex-shrink:0;">Tutup</button>
+      </div>
+
       <div id="bulk-canvas-live-strip" hidden style="margin:12px 18px 0;padding:10px 14px;border-radius:10px;background:#ecfdf5;border:1px solid #a7f3d0;display:flex;flex-direction:column;gap:7px;">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
           <div style="display:flex;align-items:center;gap:8px;min-width:0;">
@@ -678,6 +686,7 @@
     window.__TEBAR_BULK_UPLOAD_ASSETS_URL__ = @json(route('api.bulk.upload-assets'));
     window.__TEBAR_BULK_UPLOAD_MANUAL_URL__ = @json(route('api.bulk.upload-manual-images'));
     window.__TEBAR_BULK_USE_GALLERY_URL__ = @json(route('api.bulk.use-gallery-images'));
+    window.__TEBAR_BULK_VERIFY_MEDIA_URL__ = @json(route('api.bulk.verify-media'));
     window.__TEBAR_BULK_CANVAS_LINK_URL__ = @json(route('api.bulk.canvas-link'));
     window.__TEBAR_BULK_GENERATE_ITEM_URL__ = @json(route('api.bulk.generate-item'));
     window.__TEBAR_BULK_PUBLISH_ITEM_URL__ = @json(route('api.bulk.publish-item'));

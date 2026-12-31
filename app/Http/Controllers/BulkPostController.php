@@ -52,6 +52,7 @@ class BulkPostController extends Controller
         if ($draftId > 0 && LocalDraft::tableReady()) {
             $found = LocalDraft::query()->where('kind', 'bulk')->find($draftId);
             if ($found) {
+                $found->reconcileDeletedGalleryMedia(null, true);
                 $initialDraft = $found->toSummaryArray(true);
             }
         }
@@ -1160,6 +1161,79 @@ class BulkPostController extends Controller
         }
 
         return $bytes;
+    }
+
+    /**
+     * Verify whether assigned Gallery media / local bulk files still exist (detects images deleted from Galeri).
+     */
+    public function verifyMedia(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'draft_id' => ['nullable', 'integer', 'exists:local_drafts,id'],
+            'items' => ['nullable', 'array', 'max:1000'],
+            'items.*.uid' => ['required', 'string', 'max:100'],
+            'items.*.media_asset_id' => ['nullable', 'integer', 'min:1'],
+            'items.*.asset_id' => ['nullable', 'string', 'max:100'],
+            'items.*.file' => ['nullable', 'string', 'max:120'],
+        ]);
+
+        if (! empty($validated['draft_id']) && LocalDraft::tableReady()) {
+            $draft = LocalDraft::query()->where('kind', 'bulk')->find((int) $validated['draft_id']);
+            if ($draft) {
+                $draft->reconcileDeletedGalleryMedia(null, true);
+            }
+        }
+
+        $items = (array) ($validated['items'] ?? []);
+        $mediaIds = [];
+        foreach ($items as $it) {
+            $mid = (int) ($it['media_asset_id'] ?? 0);
+            if ($mid > 0) {
+                $mediaIds[] = $mid;
+            }
+        }
+        $mediaIds = array_values(array_unique($mediaIds));
+
+        $canCheckTable = \Illuminate\Support\Facades\Schema::hasTable('media_assets');
+        $existingAssets = ($canCheckTable && $mediaIds !== [])
+            ? MediaAsset::query()->whereIn('id', $mediaIds)->get(['id', 'disk_path'])->keyBy('id')->all()
+            : [];
+        $disk = Storage::disk('local');
+
+        $missingUids = [];
+        foreach ($items as $it) {
+            $uid = trim((string) ($it['uid'] ?? ''));
+            if ($uid === '') {
+                continue;
+            }
+            $mid = (int) ($it['media_asset_id'] ?? 0);
+            $aUuid = trim((string) ($it['asset_id'] ?? ''));
+            $file = basename(trim((string) ($it['file'] ?? '')));
+
+            $isMissing = false;
+            if ($mid > 0 && $canCheckTable) {
+                /** @var MediaAsset|null $row */
+                $row = $existingAssets[$mid] ?? null;
+                if (! $row || (is_string($row->disk_path) && $row->disk_path !== '' && ! $disk->exists($row->disk_path))) {
+                    $isMissing = true;
+                }
+            }
+            if (! $isMissing && $aUuid !== '' && Str::isUuid($aUuid) && $file !== '') {
+                if (! $disk->exists('bulk_assets/'.$aUuid.'/'.$file)) {
+                    $isMissing = true;
+                }
+            }
+
+            if ($isMissing) {
+                $missingUids[] = $uid;
+            }
+        }
+
+        return response()->json([
+            'ok' => true,
+            'missing_uids' => array_values(array_unique($missingUids)),
+            'missing_count' => count($missingUids),
+        ]);
     }
 
     /**

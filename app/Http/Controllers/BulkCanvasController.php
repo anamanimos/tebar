@@ -105,6 +105,8 @@ class BulkCanvasController extends Controller
 
         /** @var LocalDraft $draft */
         $draft = $resolved['draft'];
+        $draft->reconcileDeletedGalleryMedia(null, true);
+        $draft = $draft->fresh() ?? $draft;
         $token = $resolved['token'];
         $payload = is_array($draft->payload) ? $draft->payload : [];
         $stats = $this->summarizeDraft($draft);
@@ -308,6 +310,7 @@ class BulkCanvasController extends Controller
                     $batchItems[$targetIdx]['filename'] = $renamedName;
                     $batchItems[$targetIdx]['status'] = 'ready';
                     $batchItems[$targetIdx]['error'] = '';
+                    unset($batchItems[$targetIdx]['media_deleted']);
 
                     $matchedUid = (string) ($batchItems[$targetIdx]['uid'] ?? '');
                     $matchedIndex = (int) ($batchItems[$targetIdx]['index'] ?? ($targetIdx + 1));

@@ -35,7 +35,11 @@ class DraftController extends Controller
         }
 
         $drafts = $query->get()
-            ->map(fn (LocalDraft $d) => $d->toSummaryArray(false))
+            ->map(function (LocalDraft $d) {
+                $d->reconcileDeletedGalleryMedia(null, true);
+
+                return $d->toSummaryArray(false);
+            })
             ->all();
 
         return response()->json([
@@ -102,6 +106,8 @@ class DraftController extends Controller
      */
     public function show(LocalDraft $draft): JsonResponse
     {
+        $draft->reconcileDeletedGalleryMedia(null, true);
+
         return response()->json([
             'ok' => true,
             'draft' => $draft->toSummaryArray(true),

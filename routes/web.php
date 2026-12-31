@@ -93,6 +93,7 @@ Route::middleware(['auth', 'active.user'])->group(function () {
     Route::post('/api/bulk-posts/upload-assets', [BulkPostController::class, 'uploadAssets'])->name('api.bulk.upload-assets');
     Route::post('/api/bulk-posts/upload-manual-images', [BulkPostController::class, 'uploadManualImages'])->name('api.bulk.upload-manual-images');
     Route::post('/api/bulk-posts/use-gallery-images', [BulkPostController::class, 'useGalleryImages'])->name('api.bulk.use-gallery-images');
+    Route::post('/api/bulk-posts/verify-media', [BulkPostController::class, 'verifyMedia'])->name('api.bulk.verify-media');
     Route::post('/api/bulk-posts/canvas-link', [BulkCanvasController::class, 'createLink'])->name('api.bulk.canvas-link');
     Route::post('/api/bulk-posts/generate-item', [BulkPostController::class, 'generateItem'])->name('api.bulk.generate-item');
     Route::get('/api/bulk-posts/preview/{assetId}/{file}', [BulkPostController::class, 'previewImage'])->name('api.bulk.preview');

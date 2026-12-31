@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\LocalDraft;
 use App\Models\MediaAsset;
 use App\Services\TebarAccountService;
 use Illuminate\Http\JsonResponse;
@@ -431,6 +432,7 @@ class GalleryController extends Controller
     {
         $deletedId = $mediaAsset->id;
         $this->deleteAssetFileAndRecord($mediaAsset);
+        LocalDraft::reconcileBulkDraftsForDeletedAssets([$deletedId]);
 
         if ($request->expectsJson()) {
             $fresh = $this->queryFilteredAssets('', 'all', 'all', [], false);
@@ -465,6 +467,9 @@ class GalleryController extends Controller
         foreach ($assets as $asset) {
             $deletedIds[] = $asset->id;
             $this->deleteAssetFileAndRecord($asset);
+        }
+        if ($deletedIds !== []) {
+            LocalDraft::reconcileBulkDraftsForDeletedAssets($deletedIds);
         }
 
         $deletedCount = count($deletedIds);

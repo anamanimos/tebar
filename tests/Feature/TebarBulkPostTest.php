@@ -1078,4 +1078,106 @@ class TebarBulkPostTest extends TestCase
         $this->get('/api/ext/bulk-canvas/'.$token)->assertStatus(404);
         $this->get('/api/ext/bulk-canvas/'.$newToken)->assertOk();
     }
+
+    public function test_bulk_draft_detects_gallery_deleted_images_on_load_verify_and_gallery_destroy(): void
+    {
+        $fileA = UploadedFile::fake()->image('galeri-a.png', 100, 100);
+        $fileB = UploadedFile::fake()->image('galeri-b.png', 100, 100);
+        $upRes = $this->post('/api/bulk-posts/upload-manual-images', [
+            'source_type' => 'manual_bulk',
+            'images' => [$fileA, $fileB],
+        ], ['Accept' => 'application/json'])->assertOk();
+
+        $assetUuid = (string) $upRes->json('asset_id');
+        $itemA = $upRes->json('items.0');
+        $itemB = $upRes->json('items.1');
+
+        $draftRes = $this->postJson('/api/drafts', [
+            'kind' => 'bulk',
+            'items_count' => 3,
+            'payload' => [
+                'current_step' => 4,
+                'batch_items' => [
+                    [
+                        'uid' => 'uid-del-1',
+                        'index' => 1,
+                        'asset_id' => $assetUuid,
+                        'manual_file' => $itemA['stored_file'],
+                        'generated_file' => $itemA['stored_file'],
+                        'media_asset_id' => $itemA['media_asset_id'],
+                        'preview_url' => $itemA['preview_url'],
+                        'filename' => 'konten-1.png',
+                        'caption' => 'Caption 1',
+                        'status' => 'ready',
+                    ],
+                    [
+                        'uid' => 'uid-keep-2',
+                        'index' => 2,
+                        'asset_id' => $assetUuid,
+                        'manual_file' => $itemB['stored_file'],
+                        'generated_file' => $itemB['stored_file'],
+                        'media_asset_id' => $itemB['media_asset_id'],
+                        'preview_url' => $itemB['preview_url'],
+                        'filename' => 'konten-2.png',
+                        'caption' => 'Caption 2',
+                        'status' => 'ready',
+                    ],
+                    [
+                        'uid' => 'uid-pub-3',
+                        'index' => 3,
+                        'asset_id' => $assetUuid,
+                        'manual_file' => $itemA['stored_file'],
+                        'generated_file' => $itemA['stored_file'],
+                        'media_asset_id' => $itemA['media_asset_id'],
+                        'preview_url' => $itemA['preview_url'],
+                        'filename' => 'konten-3.png',
+                        'caption' => 'Caption 3',
+                        'status' => 'published',
+                    ],
+                ],
+            ],
+        ])->assertCreated();
+
+        $draftId = (int) $draftRes->json('draft.id');
+
+        // 1. Both ready items currently pass /api/bulk-posts/verify-media
+        $this->postJson('/api/bulk-posts/verify-media', [
+            'draft_id' => $draftId,
+            'items' => [
+                ['uid' => 'uid-del-1', 'media_asset_id' => $itemA['media_asset_id'], 'asset_id' => $assetUuid, 'file' => $itemA['stored_file']],
+                ['uid' => 'uid-keep-2', 'media_asset_id' => $itemB['media_asset_id'], 'asset_id' => $assetUuid, 'file' => $itemB['stored_file']],
+            ],
+        ])->assertOk()
+            ->assertJsonPath('missing_count', 0)
+            ->assertJsonPath('missing_uids', []);
+
+        // 2. Delete asset A from Galeri -> immediately reconciles draft & detects deletion on /posts/bulk?draft={id} and verify-media
+        $this->deleteJson('/gallery/'.$itemA['media_asset_id'])
+            ->assertOk()
+            ->assertJsonPath('ok', true);
+
+        $this->postJson('/api/bulk-posts/verify-media', [
+            'draft_id' => $draftId,
+            'items' => [
+                ['uid' => 'uid-del-1', 'media_asset_id' => $itemA['media_asset_id'], 'asset_id' => $assetUuid, 'file' => $itemA['stored_file']],
+                ['uid' => 'uid-keep-2', 'media_asset_id' => $itemB['media_asset_id'], 'asset_id' => $assetUuid, 'file' => $itemB['stored_file']],
+            ],
+        ])->assertOk()
+            ->assertJsonPath('missing_count', 1)
+            ->assertJsonPath('missing_uids', ['uid-del-1']);
+
+        // Reloading /api/drafts/{id} & /posts/bulk?draft={id} reflects uid-del-1 reverted to pending (media_deleted=true) while uid-keep-2 & published uid-pub-3 stay intact
+        $this->getJson('/api/drafts/'.$draftId)
+            ->assertOk()
+            ->assertJsonPath('draft.payload.batch_items.0.status', 'pending')
+            ->assertJsonPath('draft.payload.batch_items.0.media_deleted', true)
+            ->assertJsonPath('draft.payload.batch_items.0.preview_url', '')
+            ->assertJsonPath('draft.payload.batch_items.1.status', 'ready')
+            ->assertJsonPath('draft.payload.batch_items.2.status', 'published');
+
+        $this->get('/posts/bulk?draft='.$draftId)
+            ->assertOk()
+            ->assertSee('id="bulk-deleted-media-banner"', false)
+            ->assertSee('verify-media', false);
+    }
 }
