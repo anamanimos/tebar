@@ -727,4 +727,51 @@ class TebarAutomationsTest extends TestCase
 
         Carbon::setTestNow();
     }
+
+    public function test_cloudflare_ai_advisor_sends_high_max_tokens_and_recovers_truncated_json(): void
+    {
+        $user = User::factory()->admin()->create();
+        $this->actingAs($user);
+
+        $ws = Workspace::query()->create(['id' => 'ws-cf-trunc', 'owner_id' => $user->id, 'name' => 'CF Test', 'is_default' => true]);
+        $this->session(['tebar_profile_id' => $ws->id]);
+
+        AiProvider::query()->create([
+            'user_id' => $user->id,
+            'name' => 'Cloudflare Workers AI',
+            'preset_key' => 'cloudflare',
+            'driver' => 'cloudflare',
+            'account_id' => 'cf-acc-123',
+            'api_key' => 'cf-token-xyz',
+            'text_model' => '@cf/meta/llama-3.3-70b-instruct-fp8-fast',
+            'supports_text' => true,
+            'is_active' => true,
+            'is_default' => true,
+            'priority' => 1,
+            'max_tokens' => null,
+        ]);
+
+        Http::fake([
+            'https://api.cloudflare.com/client/v4/accounts/cf-acc-123/ai/run/@cf/meta/llama-3.3-70b-instruct-fp8-fast' => Http::response([
+                'success' => true,
+                'result' => [
+                    'response' => '{"summary":"Sasar sekolah dan event","ai_filter_prompt":"Akun sekolah","blacklist_keywords":["konveksi"],"suggestions":[{"keyword":"seragamsekolah","source":"search_users","recommended_action":"follow","rationale":"Akun sekolah"},{"keyword":"eventmalang","source":"hashtag_recent","recommended_action":"like","rationale":"Panitia event"},{"keyword":"cut_off","source',
+                ],
+            ], 200),
+        ]);
+
+        $this->postJson('/api/automations/workspace-profile', [
+            'business_name' => 'Seragam Malang',
+            'industry' => 'Konveksi',
+            'business_description' => 'Produksi seragam sekolah dan kantor.',
+            'ideal_audience' => 'Sekolah dan panitia event',
+            'generate_ai' => true,
+        ])->assertOk()
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('ai_suggestion.summary', 'Sasar sekolah dan event')
+            ->assertJsonCount(2, 'ai_suggestion.suggestions');
+
+        Http::assertSent(fn ($req) => str_contains($req->url(), 'api.cloudflare.com')
+            && (int) ($req['max_tokens'] ?? 0) >= 1800);
+    }
 }

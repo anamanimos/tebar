@@ -60,16 +60,15 @@ class WorkspaceGrowthAdvisorService
 
         $systemPrompt = implode("\n", [
             'Kamu adalah konsultan growth Instagram B2B/B2C yang fokus pada keamanan akun dan akurasi prospek.',
-            'Output WAJIB berupa JSON valid tanpa teks pembuka/penutup markdown, sesuai skema persis:',
-            '{"summary":"string singkat strategi","ai_filter_prompt":"string kriteria filter akun relevan vs ditolak","blacklist_keywords":["kata1","kata2"],"suggestions":[{"keyword":"tanpa simbol # jika source bukan hashtag","source":"salah satu dari: '.implode(', ', $allowedSources).'","recommended_action":"follow|like|follow_and_like","rationale":"alasan singkat"}]}',
-            'Gunakan hashtag_recent, hashtag_top, media_search, atau search_users dengan keyword konkret Indonesia/lokal yang relevan dengan target audiens (Bukan kata kunci kompetitor agar tidak menjaring sesama penjual!).',
-            'Hasilkan 6 sampai 8 saran keyword bervariasi.',
+            'Output WAJIB berupa JSON valid saja tanpa markdown ``` dan tanpa teks pengantar/penutup.',
+            'Skema JSON persis: {"summary":"string singkat 1 kalimat","ai_filter_prompt":"kriteria singkat akun relevan vs ditolak","blacklist_keywords":["kata1","kata2"],"suggestions":[{"keyword":"tanpa simbol # jika bukan hashtag","source":"salah satu dari: '.implode(', ', $allowedSources).'","recommended_action":"follow|like|follow_and_like","rationale":"alasan singkat max 10 kata"}]}',
+            'Hasilkan 5 sampai 6 saran keyword konkret Indonesia/lokal yang menyasar calon pembeli (bukan kompetitor).',
         ]);
 
         $userPrompt = implode("\n", array_filter([
             'Nama Bisnis: '.($profile->business_name ?: '-'),
             'Industri: '.($profile->industry ?: '-'),
-            'Deskripsi Produk/Jasa: '.($profile->business_description ?: '-'),
+            'Deskripsi Produk/Jasa: '.Str::limit((string) ($profile->business_description ?: '-'), 700),
             'Target Audiens Ideal: '.($profile->ideal_audience ?: '-'),
             'Yang Harus Dihindari (Kompetitor/Spam): '.($profile->avoid_audience ?: '-'),
             'Lokasi Fokus: '.($profile->target_locations ?: 'Indonesia'),
@@ -80,10 +79,15 @@ class WorkspaceGrowthAdvisorService
             $systemPrompt,
             $userPrompt,
             null,
-            $uid
+            $uid,
+            [],
+            ['max_tokens' => 1800]
         );
 
         $decoded = $this->extractJsonObject((string) ($aiOut['text'] ?? ''));
+        if (! is_array($decoded)) {
+            $decoded = $this->recoverTruncatedSuggestionsJson((string) ($aiOut['text'] ?? ''));
+        }
         if (! is_array($decoded)) {
             throw new RuntimeException('Respons AI tidak berbentuk JSON yang valid. Coba ulangi.');
         }
@@ -276,7 +280,7 @@ class WorkspaceGrowthAdvisorService
         $userPrompt = "KRITERIA TARGET:\n{$criteriaPrompt}\n\nDAFTAR KANDIDAT JSON:\n".json_encode($payload, JSON_UNESCAPED_UNICODE);
 
         try {
-            $res = $this->aiService->executeTextWithFallback($systemPrompt, $userPrompt, null, $userId);
+            $res = $this->aiService->executeTextWithFallback($systemPrompt, $userPrompt, null, $userId, [], ['max_tokens' => 1500]);
             $decoded = $this->extractJsonObject((string) ($res['text'] ?? ''));
             $rows = is_array($decoded['results'] ?? null) ? $decoded['results'] : (is_array($decoded) && array_is_list($decoded) ? $decoded : []);
 
@@ -333,5 +337,51 @@ class WorkspaceGrowthAdvisorService
         }
 
         return null;
+    }
+
+    /**
+     * Fallback parser if a provider truncates trailing JSON mid-array in `suggestions`.
+     *
+     * @return array<string, mixed>|null
+     */
+    private function recoverTruncatedSuggestionsJson(string $raw): ?array
+    {
+        $pos = strpos($raw, '"suggestions"');
+        if ($pos === false) {
+            return null;
+        }
+
+        $tail = substr($raw, $pos);
+        if (! preg_match_all('/\{[^{}]*"keyword"\s*:\s*"[^"]+"[^{}]*\}/u', $tail, $matches) || empty($matches[0])) {
+            return null;
+        }
+
+        $suggestions = [];
+        foreach ($matches[0] as $objStr) {
+            $decodedObj = json_decode($objStr, true);
+            if (is_array($decodedObj) && ! empty($decodedObj['keyword'])) {
+                $suggestions[] = $decodedObj;
+            }
+        }
+
+        if ($suggestions === []) {
+            return null;
+        }
+
+        $summary = null;
+        if (preg_match('/"summary"\s*:\s*"((?:[^"\\\\]|\\\\.)*)"/u', $raw, $mSum)) {
+            $summary = json_decode('"'.$mSum[1].'"');
+        }
+        $filterPrompt = null;
+        if (preg_match('/"ai_filter_prompt"\s*:\s*"((?:[^"\\\\]|\\\\.)*)"/u', $raw, $mFp)) {
+            $filterPrompt = json_decode('"'.$mFp[1].'"');
+        }
+
+        return [
+            'summary' => is_string($summary) ? $summary : null,
+            'ai_filter_prompt' => is_string($filterPrompt) ? $filterPrompt : null,
+            'blacklist_keywords' => [],
+            'suggestions' => $suggestions,
+        ];
     }
 }

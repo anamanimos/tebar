@@ -1057,6 +1057,9 @@ class BulkAiService
             if ($idx === 0 && $modelOverride !== null && trim($modelOverride) !== '') {
                 $candidate['text_model'] = trim($modelOverride);
             }
+            if (! empty($override['max_tokens']) && (int) $override['max_tokens'] > 0) {
+                $candidate['max_tokens'] = max((int) ($candidate['max_tokens'] ?? 0), (int) $override['max_tokens']);
+            }
 
             try {
                 $out = $this->callProviderText($candidate, $systemPrompt, $userPrompt, $history);
@@ -1194,12 +1197,11 @@ class BulkAiService
 
         $payload = [
             'messages' => $this->buildChatMessages($systemPrompt, $userPrompt, $history),
+            // Cloudflare Workers AI defaults to 256 tokens if omitted, which truncates JSON outputs.
+            'max_tokens' => ! empty($spec['max_tokens']) && (int) $spec['max_tokens'] > 0 ? (int) $spec['max_tokens'] : 1800,
         ];
         if (isset($spec['temperature']) && is_numeric($spec['temperature'])) {
             $payload['temperature'] = (float) $spec['temperature'];
-        }
-        if (! empty($spec['max_tokens']) && (int) $spec['max_tokens'] > 0) {
-            $payload['max_tokens'] = (int) $spec['max_tokens'];
         }
 
         $timeout = max(5, (int) ($spec['timeout_seconds'] ?? 45));
