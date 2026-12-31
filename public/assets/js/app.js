@@ -5724,16 +5724,15 @@
     const retryErrorsBtn = document.getElementById("btn-bulk-retry-errors");
     const retryErrorsCountEl = document.getElementById("bulk-retry-errors-count");
     let currentStep = 1;
-    const totalSteps = 5;
+    const totalSteps = 4;
     let scheduleDirty = false;
     let lastScheduleSignature = "";
 
     const STEP_HINTS = {
       1: "Pilih platform & akun tujuan agar pembagian konten dihitung otomatis.",
-      2: "Atur data kata kunci kolom & variasi spintax judul, deskripsi, dan hashtag.",
-      3: "Upload gambar acuan, pilih Opsi A/B, dan tentukan format nama file.",
-      4: "Tentukan jam mulai terbit dan interval waktu antar postingan.",
-      5: "Isi gambar lewat Upload Gambar Bulk atau Pilih dari Galeri, lalu jadwalkan sesuai koneksi akun."
+      2: "Atur data kata kunci kolom, variasi spintax judul, deskripsi, hashtag, dan format nama file.",
+      3: "Tentukan jam mulai terbit dan interval waktu antar postingan.",
+      4: "Muat daftar, tambahkan gambar (Upload/Galeri/Google Canvas), lalu jadwalkan sesuai koneksi akun."
     };
 
     function getScheduleSignature() {
@@ -5752,7 +5751,7 @@
       const planned = buildPlannedAssignments();
       if (planned.length === 0) return;
       const sig = getScheduleSignature();
-      const scheduleChanged = scheduleDirty || prevStep === 4 || (lastScheduleSignature !== "" && sig !== lastScheduleSignature);
+      const scheduleChanged = scheduleDirty || prevStep === 3 || (lastScheduleSignature !== "" && sig !== lastScheduleSignature);
 
       if (batchItems.length === 0 || batchItems.every((it) => it.status === "pending")) {
         const editedByUid = new Map(
@@ -5813,7 +5812,7 @@
         nextBtn.hidden = currentStep >= totalSteps;
         nextBtn.textContent = `Lanjut ke Langkah ${currentStep + 1} →`;
       }
-      if (currentStep === 5 && !skipSync) {
+      if (currentStep === 4 && !skipSync) {
         syncPreviewQueueOnEnter(prevStep);
       }
       document.getElementById("bulk-wizard-main")?.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -6530,17 +6529,15 @@
       const sub2 = document.getElementById("hud-step-sub-2");
       const sub3 = document.getElementById("hud-step-sub-3");
       const sub4 = document.getElementById("hud-step-sub-4");
-      const sub5 = document.getElementById("hud-step-sub-5");
       if (sub1) sub1.textContent = accs.length > 0 ? `${accs.length} akun dipilih` : "Belum dipilih";
       if (sub2) sub2.textContent = rowCount > 0 ? `${rowCount} variasi data` : "Belum ada data";
-      if (sub3) sub3.textContent = refLabel || `Belum dipilih · ${imageModeShort}`;
-      if (sub4) sub4.textContent = intervalRangeFull;
-      if (sub5) sub5.textContent = batchItems.length > 0 ? `${batchItems.length} item preview` : "Siap generate";
+      if (sub3) sub3.textContent = intervalRangeFull;
+      if (sub4) sub4.textContent = batchItems.length > 0 ? `${batchItems.length} item preview` : "Siap eksekusi";
 
       root.querySelector('[data-bulk-step-btn="1"]')?.classList.toggle("is-ready", accs.length > 0);
       root.querySelector('[data-bulk-step-btn="2"]')?.classList.toggle("is-ready", rowCount > 0);
-      root.querySelector('[data-bulk-step-btn="3"]')?.classList.toggle("is-ready", Boolean(refLabel));
-      root.querySelector('[data-bulk-step-btn="4"]')?.classList.toggle("is-ready", Boolean(startAt));
+      root.querySelector('[data-bulk-step-btn="3"]')?.classList.toggle("is-ready", Boolean(startAt));
+      root.querySelector('[data-bulk-step-btn="4"]')?.classList.toggle("is-ready", batchItems.some((it) => hasAssignedImage(it)));
 
       if (estBreakdownNoteEl) {
         if (rowCount === 0) {
@@ -8604,7 +8601,7 @@
         goToBulkStep(1);
         showToast(`Setup draft #${draft.id} dimuat sebagai batch baru.`);
       } else {
-        goToBulkStep(Number(p.current_step) || (batchItems.length > 0 ? 5 : 1), batchItems.length > 0);
+        goToBulkStep(Math.min(totalSteps, Number(p.current_step) || (batchItems.length > 0 ? 4 : 1)), batchItems.length > 0);
         showToast(`Draft bulk #${draft.id} dimuat.`);
       }
     }

@@ -28,7 +28,7 @@
       </div>
       <div>
         <h1 class="section-title" style="font-size:18px;">Bulk Post Generator &amp; Jadwal</h1>
-        <p class="section-sub">Bagi konten merata ke akun terpilih, generate variasi gambar (Opsi A/B) + caption Excel + rename file, lalu jadwalkan bertahap</p>
+        <p class="section-sub">Bagi konten merata ke akun terpilih, siapkan caption spintax + format nama file, tambahkan gambar (Upload/Galeri/Google Canvas), lalu jadwalkan bertahap</p>
       </div>
     </div>
     <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
@@ -79,28 +79,21 @@
             <span class="bulk-step-num">2</span>
             <span class="bulk-step-text">
               <strong>Generator Konten</strong>
-              <small id="hud-step-sub-2">Data &amp; spintax</small>
+              <small id="hud-step-sub-2">Data, spintax &amp; file</small>
             </span>
           </button>
           <button type="button" class="bulk-step-tab" data-bulk-step-btn="3" role="tab" aria-selected="false">
             <span class="bulk-step-num">3</span>
             <span class="bulk-step-text">
-              <strong>Gambar &amp; Nama File</strong>
-              <small id="hud-step-sub-3">Opsi A / B</small>
+              <strong>Jadwal Bertahap</strong>
+              <small id="hud-step-sub-3">Interval waktu</small>
             </span>
           </button>
           <button type="button" class="bulk-step-tab" data-bulk-step-btn="4" role="tab" aria-selected="false">
             <span class="bulk-step-num">4</span>
             <span class="bulk-step-text">
-              <strong>Jadwal Bertahap</strong>
-              <small id="hud-step-sub-4">Interval waktu</small>
-            </span>
-          </button>
-          <button type="button" class="bulk-step-tab" data-bulk-step-btn="5" role="tab" aria-selected="false">
-            <span class="bulk-step-num">5</span>
-            <span class="bulk-step-text">
               <strong>Preview &amp; Eksekusi</strong>
-              <small id="hud-step-sub-5">Tabel &amp; kirim</small>
+              <small id="hud-step-sub-4">Tabel &amp; kirim</small>
             </span>
           </button>
         </div>
@@ -119,10 +112,6 @@
           <div class="bulk-hud-chip">
             <span class="bulk-hud-label">Data &amp; Variasi Spintax</span>
             <strong class="bulk-hud-value" id="hud-data-spintax">0 baris &middot; 1 variasi</strong>
-          </div>
-          <div class="bulk-hud-chip">
-            <span class="bulk-hud-label">Gambar &amp; Metode</span>
-            <strong class="bulk-hud-value" id="hud-image-status">Belum dipilih &middot; Opsi A</strong>
           </div>
           <div class="bulk-hud-chip">
             <span class="bulk-hud-label">Rentang Jadwal</span>
@@ -331,6 +320,15 @@
             </div>
           </div>
 
+          <div class="field-group" style="margin-top:10px;">
+            <div class="bulk-field-head">
+              <label for="bulk-filename-prompt">Format Nama File</label>
+              <span class="badge-type" id="bulk-filename-scope-badge" style="font-size:10.5px;">Template: Default</span>
+            </div>
+            <input type="text" id="bulk-filename-prompt" class="field-control font-mono" style="height:36px;font-size:12px;" value="promo-{kata_kunci}-{kota}-{index}" placeholder="Format / prompt nama file: promo-{kata_kunci}-{kota}-{index}" />
+            <span style="font-size:11px;color:var(--muted-text);">Otomatis disanitasi menjadi slug aman ke parameter <code>?name=</code> Tebar &amp; Galeri (mendukung spintax serta token kolom seperti <code>{kata_kunci}</code>, <code>{kota}</code>, <code>{index}</code>).</span>
+          </div>
+
           <div class="bulk-spin-sample-box" id="bulk-spin-sample-box" hidden></div>
         </div>
 
@@ -353,136 +351,11 @@
       </div>
     </section>
 
-    <!-- 3. Gambar Acuan & Pilihan Mode Opsi A / Opsi B -->
+    <!-- 3. Penjadwalan Bertahap -->
     <section class="card bulk-section bulk-step-panel" data-bulk-step-panel="3" hidden>
       <div class="bulk-step-head">
         <div>
-          <h2 class="section-title" style="font-size:15px;">3. Gambar Acuan &amp; Mode Generate Gambar (Opsi A / Opsi B)</h2>
-          <p class="section-sub">Tarik &amp; lepas 1 gambar acuan di panel kiri, lalu pilih cara menjaga elemen wajib (No. WA, harga, logo) di panel kanan.</p>
-        </div>
-      </div>
-
-      <div class="bulk-img-split">
-        <!-- Left Big Drag-and-Drop Zone + Large Preview -->
-        <div class="bulk-dropzone-panel">
-          <input type="file" id="bulk-ref-input" accept="image/*" hidden />
-          <div class="bulk-dropzone" id="bulk-ref-dropzone" tabindex="0" role="button" aria-label="Tarik dan lepas atau klik untuk pilih gambar acuan">
-            <div class="bulk-dropzone-empty" id="bulk-ref-empty">
-              <div class="bulk-dropzone-icon">
-                <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
-              </div>
-              <strong>Tarik &amp; lepas gambar acuan di sini</strong>
-              <span>atau klik area ini untuk memilih file (JPG, PNG, WebP)</span>
-            </div>
-
-            <div class="bulk-dropzone-preview" id="bulk-ref-preview-wrap" hidden>
-              <img id="bulk-ref-preview" src="" alt="Preview besar gambar acuan" />
-              <div class="bulk-dropzone-bar">
-                <span id="bulk-ref-status" class="font-mono" style="font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">gambar.png</span>
-                <div style="display:flex;gap:6px;flex-shrink:0;">
-                  <button type="button" class="btn-secondary" style="height:26px;padding:0 9px;font-size:11px;" id="btn-bulk-ref-change">Ganti</button>
-                  <button type="button" class="btn-secondary" style="height:26px;padding:0 9px;font-size:11px;color:#b91c1c;" id="btn-bulk-ref-clear">Hapus</button>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <label class="option-check-row" style="margin-top:8px;">
-            <input type="checkbox" id="bulk-use-ai-image" checked />
-            <span>Generate variasi gambar dengan AI (matikan jika hanya memakai gambar ini / overlay saja)</span>
-          </label>
-        </div>
-
-        <!-- Right Column: Opsi A / Opsi B + Rules & Prompts -->
-        <div style="display:flex;flex-direction:column;gap:12px;">
-          <div style="display:flex;flex-direction:column;gap:8px;">
-            <label style="font-size:12.5px;font-weight:700;color:var(--foreground);">Pilih Metode Penjagaan Elemen Tetap (WA &amp; Info):</label>
-            <div class="bulk-mode-cards">
-              <label class="bulk-mode-card active" data-mode-card="option_a">
-                <input type="radio" name="bulk_image_mode" value="option_a" checked />
-                <div>
-                  <strong>Opsi A — AI Murni + Instruksi Pelestarian</strong>
-                  <span>AI memvariasikan gambar acuan secara langsung dengan prompt pelestarian No. WA &amp; info penting.</span>
-                </div>
-              </label>
-              <label class="bulk-mode-card" data-mode-card="option_b">
-                <input type="radio" name="bulk_image_mode" value="option_b" />
-                <div>
-                  <strong>Opsi B — Hybrid (Background AI + Overlay Presisi)</strong>
-                  <span>AI membuat variasi latar/visual, lalu teks No. WA &amp;/atau PNG overlay ditempel oleh sistem agar 100% tanpa typo.</span>
-                </div>
-              </label>
-            </div>
-          </div>
-
-          <div class="field-group">
-            <label for="bulk-fixed-rules">Aturan Elemen Tetap (Tidak Boleh Diubah)</label>
-            <textarea id="bulk-fixed-rules" class="field-control textarea-control" style="min-height:60px;" placeholder="Contoh: Nomor WA 0812-3456-7890, nama brand Kipa Ilakes, dan logo pojok kiri tidak boleh diubah sama sekali."></textarea>
-          </div>
-          <div class="field-group">
-            <label for="bulk-image-prompt">Instruksi Variasi Visual AI</label>
-            <textarea id="bulk-image-prompt" class="field-control textarea-control" style="min-height:60px;" placeholder="Contoh: Buat suasana pencahayaan studio segar sesuai topik {kata_kunci}, tampilan profesional untuk feed Instagram."></textarea>
-          </div>
-          <div class="field-group">
-            <div class="bulk-field-head">
-              <label for="bulk-filename-prompt">Format Nama File</label>
-              <span class="badge-type" id="bulk-filename-scope-badge" style="font-size:10.5px;">Template: Default</span>
-            </div>
-            <input type="text" id="bulk-filename-prompt" class="field-control font-mono" style="height:36px;font-size:12px;" value="promo-{kata_kunci}-{kota}-{index}" placeholder="Format / prompt nama file: promo-{kata_kunci}-{kota}-{index}" />
-            <span style="font-size:11px;color:var(--muted-text);">Otomatis disanitasi menjadi slug aman ke parameter <code>?name=</code> Tebar.</span>
-          </div>
-        </div>
-      </div>
-
-      <div class="api-notice" style="margin-top:12px;">
-        <div class="api-notice-left">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
-          <span><strong>Info:</strong> Gambar akan digenerate sejumlah artikel/konten yang dibuat dan memerlukan waktu pemrosesan AI per item.</span>
-        </div>
-        <span class="badge-type" id="bulk-image-count-hint">Menyesuaikan total konten</span>
-      </div>
-
-      <div class="api-notice" style="margin-top:10px;background:#f8fafc;border-color:#cbd5e1;" id="bulk-gemini-canvas-notice">
-        <div class="api-notice-left">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 4.7L18.6 9.6l-4.7 1.9L12 16.2l-1.9-4.7L5.4 9.6l4.7-1.9L12 3z"/><path d="M5 17l.9 2.1L8 20l-2.1.9L5 23l-.9-2.1L2 20l2.1-.9L5 17z"/></svg>
-          <span><strong>Generate Gambar Gratis via Gemini Canvas:</strong> Anda juga bisa membuat variasi gambar promosi (<strong id="bulk-gemini-needed-count">0</strong> gambar sesuai jumlah konten) di <a href="https://share.gemini.google/tRpSL2MK0UQl" target="_blank" rel="noopener noreferrer" style="font-weight:600;text-decoration:underline;">https://share.gemini.google/tRpSL2MK0UQl</a>, lalu klik <strong>Download Semua (.ZIP)</strong> (bisa upload 1 atau beberapa file <code>.ZIP</code> sekaligus atau bertahap) di Langkah 5 untuk langsung diterapkan merata ke item yang masih kosong.</span>
-        </div>
-        <a href="https://share.gemini.google/tRpSL2MK0UQl" target="_blank" rel="noopener noreferrer" class="btn-secondary" style="height:30px;font-size:12px;white-space:nowrap;">Buka Gemini Canvas &nearr;</a>
-      </div>
-
-      <div id="bulk-option-b-fields" hidden class="bulk-option-b-box">
-        <div style="font-size:12.5px;font-weight:700;color:var(--foreground);margin-bottom:8px;">Pengaturan Overlay Presisi (Khusus Opsi B)</div>
-        <div class="bulk-two-col">
-          <div class="field-group">
-            <label for="bulk-banner-text">Teks Info Tetap / No. WA di Banner (opsional)</label>
-            <input type="text" id="bulk-banner-text" class="field-control" placeholder="Contoh: Info &amp; Order WA: 0812-3456-7890 · {kata_kunci}" />
-          </div>
-          <div class="field-group">
-            <label for="bulk-banner-pos">Posisi Banner Teks</label>
-            <select id="bulk-banner-pos" class="field-control">
-              <option value="bottom" selected>Bawah Gambar</option>
-              <option value="top">Atas Gambar</option>
-            </select>
-          </div>
-        </div>
-        <div class="field-group" style="margin-top:10px;">
-          <label>Upload PNG Overlay Transparan (opsional — logo/frame/nomor WA presisi)</label>
-          <div style="display:flex;align-items:center;gap:10px;">
-            <label class="btn-secondary" style="height:32px;padding:0 12px;font-size:12px;cursor:pointer;">
-              <span>Pilih Overlay PNG</span>
-              <input type="file" id="bulk-overlay-input" accept="image/png,image/*" hidden />
-            </label>
-            <span id="bulk-overlay-status" style="font-size:12px;color:var(--muted-text);">Opsional</span>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- 4. Penjadwalan Bertahap -->
-    <section class="card bulk-section bulk-step-panel" data-bulk-step-panel="4" hidden>
-      <div class="bulk-step-head">
-        <div>
-          <h2 class="section-title" style="font-size:15px;">4. Penjadwalan Bertahap (Interval Jam/Menit)</h2>
+          <h2 class="section-title" style="font-size:15px;">3. Penjadwalan Bertahap (Interval Jam/Menit)</h2>
           <p class="section-sub">Atur jam mulai dan jeda waktu antar postingan (mis. 1 jam 1 konten)</p>
         </div>
         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
@@ -529,16 +402,16 @@
       </div>
     </section>
 
-    <!-- 5. Generate & Collapsible Preview Table -->
-    <section class="card bulk-step-panel" data-bulk-step-panel="5" style="overflow:hidden;" hidden>
+    <!-- 4. Preview Batch & Eksekusi Jadwal -->
+    <section class="card bulk-step-panel" data-bulk-step-panel="4" style="overflow:hidden;" hidden>
       <div class="bulk-step-head" style="padding:16px 20px;margin-bottom:0;border-bottom:1px solid var(--border-subtle);align-items:center;">
         <div class="section-heading-group">
           <div class="section-icon-tile">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
           </div>
           <div>
-            <h2 class="section-title" style="font-size:15px;">5. Preview Batch &amp; Eksekusi Jadwal</h2>
-            <p class="section-sub" id="bulk-preview-sub">Isi gambar lewat <strong>Upload Gambar</strong> / <strong>Pilih dari Galeri</strong> per baris, atau klik <strong>Upload Gambar Bulk (.ZIP / Foto)</strong> untuk disebar merata</p>
+            <h2 class="section-title" style="font-size:15px;">4. Preview Batch &amp; Eksekusi Jadwal</h2>
+            <p class="section-sub" id="bulk-preview-sub">Isi gambar lewat <strong>Upload Gambar</strong> / <strong>Pilih dari Galeri</strong> / <strong>Google Canvas</strong>, atau klik <strong>Upload Gambar Bulk (.ZIP / Foto)</strong> untuk disebar merata</p>
           </div>
         </div>
 
@@ -642,7 +515,7 @@
     <!-- Bottom Step Navigation Bar -->
     <div class="bulk-wizard-footer card" id="bulk-wizard-footer">
       <div class="bulk-wizard-footer-info">
-        <span class="badge-type" id="bulk-wizard-step-badge">Langkah 1 / 5</span>
+        <span class="badge-type" id="bulk-wizard-step-badge">Langkah 1 / 4</span>
         <span id="bulk-wizard-step-hint" style="font-size:12.5px;color:var(--muted-text);">Pilih platform &amp; akun tujuan agar total konten dihitung otomatis.</span>
       </div>
       <div style="display:flex;align-items:center;gap:8px;">
@@ -735,7 +608,7 @@
             <a href="https://share.gemini.google/tRpSL2MK0UQl" target="_blank" rel="noopener noreferrer" class="btn-secondary" style="height:36px;padding:0 12px;font-size:12px;white-space:nowrap;">Buka Google Canvas &nearr;</a>
           </div>
           <div style="font-size:11.5px;color:#1e3a8a;line-height:1.45;">
-            Tempelkan 1 link di atas ke aplikasi Google Canvas Anda. Aplikasi akan membaca daftar post yang <strong>belum memiliki gambar</strong> (<code>GET</code>), lalu mengirim hasil generate secara bertahap ke link yang sama (<code>POST</code>) hingga otomatis masuk ke <strong>Galeri</strong> &amp; tabel Step 5 ini.
+            Tempelkan 1 link di atas ke aplikasi Google Canvas Anda. Aplikasi akan membaca daftar post yang <strong>belum memiliki gambar</strong> (<code>GET</code>), lalu mengirim hasil generate secara bertahap ke link yang sama (<code>POST</code>) hingga otomatis masuk ke <strong>Galeri</strong> &amp; tabel Step 4 ini.
           </div>
         </div>
 
