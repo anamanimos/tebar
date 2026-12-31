@@ -80,16 +80,6 @@ class AutomationController extends Controller
                 ->get()
             : collect();
 
-        $logs = IgAutomationLog::tableReady()
-            ? IgAutomationLog::query()
-                ->accessibleBy($user, $workspaceId)
-                ->with('connection:id,username,session_name')
-                ->orderByDesc('executed_at')
-                ->orderByDesc('id')
-                ->limit(60)
-                ->get()
-            : collect();
-
         $scrollLikeStats = [];
         if (IgAutomationLog::tableReady() && $igConnections->isNotEmpty()) {
             $connIds = $igConnections->pluck('id')->all();
@@ -163,7 +153,6 @@ class AutomationController extends Controller
             'waConnections' => $waConnections,
             'agents' => $agents,
             'templates' => $templates,
-            'logs' => $logs,
             'scrollLikeStats' => $scrollLikeStats,
             'growthStats' => $growthStats,
             'businessProfile' => $businessProfile,

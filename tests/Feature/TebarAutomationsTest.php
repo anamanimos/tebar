@@ -105,6 +105,8 @@ class TebarAutomationsTest extends TestCase
             ->assertSee('Instagram (Aiograpi)')
             ->assertSee('WhatsApp (GOWA)')
             ->assertDontSee('Riwayat Log (', false)
+            ->assertDontSee('Riwayat Eksekusi Instagram', false)
+            ->assertDontSee('id="ig-auto-logs-section"', false)
             ->assertDontSee('Log Warm-Up &amp; Aktivitas', false)
             ->assertDontSee('Campaign Broadcast DM &rarr;', false)
             ->assertDontSee('data-auto-platform="dm_automation"', false)
