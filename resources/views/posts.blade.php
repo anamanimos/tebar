@@ -342,16 +342,8 @@
         </button>
       </div>
       <form id="posts-bulk-schedule-form">
+        <input type="hidden" id="bulk-sched-scope" value="all_scheduled" />
         <div class="modal-body" style="gap:12px;">
-          <div class="field-group">
-            <label for="bulk-sched-scope">Target Post</label>
-            <select id="bulk-sched-scope" class="field-control">
-              <option value="all_scheduled">Semua post yang masih Terjadwal (lintas halaman &amp; sesuai filter aktif)</option>
-              <option value="selected">Hanya post yang sedang dicentang (<span id="bulk-sched-sel-count-opt">0</span> post)</option>
-            </select>
-            <div id="bulk-sched-scope-note" style="font-size:11.5px;color:var(--muted-text);margin-top:4px;"></div>
-          </div>
-
           <div class="field-group">
             <label for="bulk-sched-start-at">Waktu Mulai Baru (WIB)</label>
             <input type="datetime-local" id="bulk-sched-start-at" class="field-control" required />

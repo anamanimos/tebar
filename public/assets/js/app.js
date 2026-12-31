@@ -1452,7 +1452,7 @@
     const bulkSchedModal = document.getElementById("posts-bulk-schedule-modal");
     const bulkSchedForm = document.getElementById("posts-bulk-schedule-form");
     const bulkSchedScopeEl = document.getElementById("bulk-sched-scope");
-    const bulkSchedScopeNoteEl = document.getElementById("bulk-sched-scope-note");
+    const bulkSchedTitleEl = document.getElementById("posts-bulk-sched-title");
     const bulkSchedStartEl = document.getElementById("bulk-sched-start-at");
     const bulkSchedMinEl = document.getElementById("bulk-sched-interval-min");
     const bulkSchedMaxEl = document.getElementById("bulk-sched-interval-max");
@@ -1482,13 +1482,7 @@
     function updateBulkScheduleModalSummary() {
       if (!bulkSchedScopeEl) return;
       const selectedList = posts.filter((p) => p.can_cancel && selectedPostRowIds.has(p.id));
-      const optSelected = bulkSchedScopeEl.querySelector('option[value="selected"]');
-      if (optSelected) {
-        optSelected.textContent = `Hanya post yang sedang dicentang (${selectedList.length} post)`;
-        optSelected.disabled = selectedList.length === 0;
-      }
-
-      const scope = bulkSchedScopeEl.value;
+      const scope = bulkSchedScopeEl.value === "selected" && selectedList.length > 0 ? "selected" : "all_scheduled";
       const scheduledGlobalCount = globalFilterCounts?.statuses?.scheduled ?? null;
       const pageScheduledCount = posts.filter((p) => p.status === "scheduled").length;
       const minVal = Math.max(1, Number(bulkSchedMinEl?.value || 1));
@@ -1497,30 +1491,24 @@
       const rangeText = maxVal > minVal ? `${minVal}–${maxVal} ${unitLabel}` : `${minVal} ${unitLabel}`;
       const startStr = (bulkSchedStartEl?.value || "").replace("T", " ");
 
-      if (bulkSchedScopeNoteEl) {
-        if (scope === "selected") {
-          bulkSchedScopeNoteEl.textContent = `${selectedList.length} post terpilih pada halaman ini akan dijadwalkan ulang.`;
-        } else {
-          const filterNotes = [];
-          if (postsState.accounts.length > 0) filterNotes.push(`${postsState.accounts.length} akun difilter`);
-          if (postsState.platforms.length > 0) filterNotes.push(`${postsState.platforms.length} platform difilter`);
-          if (postsState.search.trim() !== "") filterNotes.push(`pencarian "${postsState.search.trim()}"`);
-          const countInfo = scheduledGlobalCount !== null && filterNotes.length === 0
-            ? `${scheduledGlobalCount} post berstatus Terjadwal`
-            : `minimal ${pageScheduledCount}+ post berstatus Terjadwal`;
-          bulkSchedScopeNoteEl.textContent = filterNotes.length > 0
-            ? `Mengambil semua post Terjadwal sesuai filter (${filterNotes.join(", ")}).`
-            : `Berlaku untuk seluruh ${countInfo} di workspace aktif (termasuk halaman lain & Aiograpi/Tebar API).`;
-        }
+      if (bulkSchedTitleEl) {
+        bulkSchedTitleEl.textContent = scope === "selected"
+          ? `Bulk Schedule (${selectedList.length} Post Terpilih)`
+          : "Bulk Schedule (Semua Post Terjadwal)";
       }
 
       if (bulkSchedPreviewEl) {
         const distDesc = (bulkSchedDistEl?.value || "per_account") === "per_account"
           ? "per akun mulai sejajar"
           : "berurutan global";
+        const targetInfo = scope === "selected"
+          ? `${selectedList.length} post terpilih`
+          : (scheduledGlobalCount !== null
+              ? `${scheduledGlobalCount} post Terjadwal`
+              : `semua post Terjadwal (min. ${pageScheduledCount}+)`);
         bulkSchedPreviewEl.textContent = startStr
-          ? `Mulai ${startStr} WIB · jeda ${rangeText} · pola ${distDesc}.`
-          : `Jeda ${rangeText} · pola ${distDesc}.`;
+          ? `Target: ${targetInfo} · Mulai ${startStr} WIB · jeda ${rangeText} · pola ${distDesc}.`
+          : `Target: ${targetInfo} · jeda ${rangeText} · pola ${distDesc}.`;
       }
     }
 
@@ -1551,7 +1539,7 @@
       if (e.target === bulkSchedModal) closeBulkSchedModal();
     });
 
-    [bulkSchedScopeEl, bulkSchedStartEl, bulkSchedMinEl, bulkSchedMaxEl, bulkSchedUnitEl, bulkSchedDistEl, bulkSchedOrderEl]
+    [bulkSchedStartEl, bulkSchedMinEl, bulkSchedMaxEl, bulkSchedUnitEl, bulkSchedDistEl, bulkSchedOrderEl]
       .filter(Boolean)
       .forEach((el) => el.addEventListener("change", updateBulkScheduleModalSummary));
     bulkSchedStartEl?.addEventListener("input", updateBulkScheduleModalSummary);
