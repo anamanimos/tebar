@@ -61,6 +61,11 @@ class User extends Authenticatable
         return $this->hasMany(Setting::class, 'user_id');
     }
 
+    public function apiKeys(): HasMany
+    {
+        return $this->hasMany(UserApiKey::class);
+    }
+
     public function accessibleWorkspacesQuery(): Builder
     {
         $query = Workspace::query();

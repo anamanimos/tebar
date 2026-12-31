@@ -20,6 +20,7 @@ use App\Http\Controllers\InstagramController;
 use App\Http\Controllers\McpPhotoController;
 use App\Http\Controllers\MenuBuilderController;
 use App\Http\Controllers\PostController;
+use App\Http\Controllers\ProfileApiController;
 use App\Http\Controllers\SettingsController;
 use App\Http\Controllers\SsoController;
 use App\Http\Controllers\StatisticsController;
@@ -75,6 +76,10 @@ Route::get('/auth/sso/callback', [SsoController::class, 'callback'])->name('sso.
 // Authenticated Application Routes
 Route::middleware(['auth', 'active.user'])->group(function () {
     Route::get('/', [AccountController::class, 'home'])->name('home');
+    Route::get('/profile/api', [ProfileApiController::class, 'index'])->name('profile.api');
+    Route::post('/profile/api/keys', [ProfileApiController::class, 'storeKey'])->name('profile.api.keys.store');
+    Route::post('/profile/api/keys/{apiKey}/toggle', [ProfileApiController::class, 'toggleKey'])->name('profile.api.keys.toggle');
+    Route::delete('/profile/api/keys/{apiKey}', [ProfileApiController::class, 'destroyKey'])->name('profile.api.keys.destroy');
     Route::get('/akun', [AccountController::class, 'index'])->name('akun.index');
     Route::get('/akun/export', [AccountController::class, 'exportCsv'])->name('akun.export');
     Route::get('/api/accounts', [AccountController::class, 'apiIndex'])->name('api.accounts');

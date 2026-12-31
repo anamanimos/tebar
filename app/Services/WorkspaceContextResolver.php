@@ -20,6 +20,13 @@ class WorkspaceContextResolver
         $user = $user ?? $this->currentUser();
         $request = $request ?? request();
 
+        $apiWorkspace = $request ? trim((string) $request->attributes->get('api_workspace_id', '')) : '';
+        if ($apiWorkspace !== '') {
+            if (! $user || ! Schema::hasTable('workspaces') || $user->canAccessWorkspaceId($apiWorkspace)) {
+                return $apiWorkspace;
+            }
+        }
+
         $sessionProfile = ($request && $request->hasSession())
             ? trim((string) $request->session()->get('tebar_profile_id', ''))
             : '';
