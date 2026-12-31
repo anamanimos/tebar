@@ -94,6 +94,7 @@ Route::middleware(['auth', 'active.user'])->group(function () {
     Route::post('/api/media/upload', [PostController::class, 'uploadMedia'])->name('api.media.upload');
     Route::post('/api/media/upload-from-gallery', [PostController::class, 'uploadFromGallery'])->name('api.media.upload-from-gallery');
     Route::patch('/api/posts/{id}', [PostController::class, 'update'])->name('api.posts.update');
+    Route::delete('/api/posts/{id}', [PostController::class, 'destroy'])->name('api.posts.destroy');
     Route::post('/api/posts/duplicate', [PostController::class, 'duplicate'])->name('api.posts.duplicate');
 
     Route::get('/api/drafts', [DraftController::class, 'index'])->name('api.drafts.index');

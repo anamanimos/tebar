@@ -164,6 +164,7 @@ class TebarPostsTest extends TestCase
             ->assertJsonPath('posts.0.platform', 'instagram')
             ->assertJsonPath('posts.0.is_published', true)
             ->assertJsonPath('posts.0.can_edit', false)
+            ->assertJsonPath('posts.0.can_cancel', false)
             ->assertJsonPath('posts.0.permalink', 'https://instagram.com/p/abc123')
             ->assertJsonPath('posts.1.id', 'post-multi-1::tgt-th')
             ->assertJsonPath('posts.1.post_id', 'post-multi-1')
@@ -171,6 +172,7 @@ class TebarPostsTest extends TestCase
             ->assertJsonPath('posts.1.content', 'Versi khusus Threads')
             ->assertJsonPath('posts.1.is_published', false)
             ->assertJsonPath('posts.1.can_edit', true)
+            ->assertJsonPath('posts.1.can_cancel', true)
             ->assertJsonPath('posts.1.permalink', null);
 
         // Verify SSR HTML: no Platform column, avatar-platform-badge present, blank action header, dropdown triggers
@@ -208,6 +210,30 @@ class TebarPostsTest extends TestCase
 
         Http::assertSent(fn ($req) => $req->method() === 'PATCH' && str_ends_with($req->url(), '/v1/posts/post-scheduled-2'));
         Http::assertSent(fn ($req) => $req->method() === 'POST' && str_ends_with($req->url(), '/v1/posts') && $req->hasHeader('Idempotency-Key'));
+    }
+
+    public function test_cancel_post_endpoint_proxies_delete_to_tebar_api(): void
+    {
+        config([
+            'services.tebar.base_url' => 'https://api.tebar.app/v1',
+            'services.tebar.api_key' => 'tb_live_test_key',
+        ]);
+
+        Http::fake([
+            'https://api.tebar.app/v1/posts/post-scheduled-2*' => Http::response([
+                'data' => ['id' => 'post-scheduled-2', 'status' => 'canceled'],
+            ], 200),
+            'https://api.tebar.app/v1/posts*' => Http::response(['data' => [], 'next_cursor' => null], 200),
+            'https://api.tebar.app/v1/accounts' => Http::response(['data' => []], 200),
+        ]);
+
+        $this->deleteJson('/api/posts/post-scheduled-2?account_ids=acc-2')
+            ->assertOk()
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('post.status', 'canceled');
+
+        Http::assertSent(fn ($req) => $req->method() === 'DELETE'
+            && str_contains($req->url(), '/v1/posts/post-scheduled-2?account_ids=acc-2'));
     }
 
     public function test_create_post_and_media_upload_endpoints_proxy_to_tebar_api(): void

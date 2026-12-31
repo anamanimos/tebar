@@ -474,6 +474,11 @@
       });
     });
 
+    window.__TEBAR_RELOAD_POSTS_PAGE__ = async (opts = {}) => {
+      if (opts.resetCounts) globalFilterCounts = null;
+      await loadPostsPage(currentPage, { refresh: true, announce: false });
+    };
+
     const reload = async () => {
       const apiUrl = window.__TEBAR_API_PROXY__ || "/api/accounts";
       showToast("Memuat ulang data dari endpoint /v1/accounts...");
@@ -895,6 +900,13 @@
          </button>`
       : "";
 
+    const cancelItem = post.can_cancel
+      ? `<button type="button" class="action-dropdown-item danger" role="menuitem" data-menu-cancel="${escapeHtml(post.id)}">
+           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg>
+           <span>Batalkan</span>
+         </button>`
+      : "";
+
     const duplicateItem = `<button type="button" class="action-dropdown-item" role="menuitem" data-menu-duplicate="${escapeHtml(post.id)}">
          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
          <span>Duplikat</span>
@@ -913,7 +925,7 @@
            </span>`;
     }
 
-    menu.innerHTML = editItem + duplicateItem + linkItem;
+    menu.innerHTML = editItem + duplicateItem + linkItem + cancelItem;
     menu.classList.add("open");
 
     const rect = triggerBtn.getBoundingClientRect();
@@ -930,6 +942,11 @@
       const id = menu.querySelector("[data-menu-edit]").getAttribute("data-menu-edit");
       closeActionDropdown();
       openPostActionModal("edit", id);
+    });
+    menu.querySelector("[data-menu-cancel]")?.addEventListener("click", () => {
+      const id = menu.querySelector("[data-menu-cancel]").getAttribute("data-menu-cancel");
+      closeActionDropdown();
+      confirmAndCancelPost(id);
     });
     menu.querySelector("[data-menu-duplicate]")?.addEventListener("click", () => {
       const id = menu.querySelector("[data-menu-duplicate]").getAttribute("data-menu-duplicate");
@@ -1046,6 +1063,106 @@
     const pillCount = document.getElementById("posts-count-pill");
     if (pillCount) pillCount.textContent = `${totalLabel} post`;
     renderTopbarMode();
+  }
+
+  async function confirmAndCancelPost(rowId) {
+    const post = posts.find((p) => p.id === rowId);
+    if (!post || !post.can_cancel) return;
+
+    const swalClass = {
+      popup: "tebar-swal-popup",
+      title: "tebar-swal-title",
+      htmlContainer: "tebar-swal-html",
+      actions: "tebar-swal-actions",
+      confirmButton: "btn-primary",
+      cancelButton: "btn-secondary",
+    };
+
+    const targetName = [post.display_name, post.username && post.username !== "—" ? post.username : ""]
+      .filter(Boolean)
+      .join(" ");
+    const schedNote = post.scheduled_at_formatted ? ` (${post.scheduled_at_formatted})` : "";
+    const confirmRes = typeof Swal !== "undefined"
+      ? await Swal.fire({
+          icon: "warning",
+          title: "Batalkan Post?",
+          html: `<div style="font-size:13px;line-height:1.55;">Post untuk <strong>${escapeHtml(targetName || post.platform_label || "akun ini")}</strong>${escapeHtml(schedNote)} akan dibatalkan via Tebar API sebelum terbit.</div>`,
+          showCancelButton: true,
+          confirmButtonText: "Ya, Batalkan",
+          cancelButtonText: "Kembali",
+          reverseButtons: true,
+          buttonsStyling: false,
+          customClass: swalClass,
+        })
+      : { isConfirmed: true };
+
+    if (!confirmRes.isConfirmed) return;
+
+    const base = window.__TEBAR_POST_UPDATE_BASE__ || "/api/posts";
+    const targetPostId = post.post_id || rowId;
+    const qs = post.account_id ? `?account_ids=${encodeURIComponent(post.account_id)}` : "";
+    const url = `${base}/${encodeURIComponent(targetPostId)}${qs}`;
+
+    if (typeof Swal !== "undefined") {
+      Swal.fire({
+        title: "Membatalkan Post...",
+        text: "Mengirim permintaan pembatalan ke Tebar API...",
+        allowOutsideClick: false,
+        showConfirmButton: false,
+        customClass: swalClass,
+        didOpen: () => Swal.showLoading(),
+      });
+    }
+
+    try {
+      const res = await fetch(url, {
+        method: "DELETE",
+        headers: {
+          Accept: "application/json",
+          "X-CSRF-TOKEN": csrfToken(),
+        },
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.ok) {
+        const msg = data?.error?.message || data?.message || `HTTP ${res.status}`;
+        if (typeof Swal !== "undefined") {
+          await Swal.fire({
+            icon: "error",
+            title: "Gagal Membatalkan Post",
+            text: msg,
+            buttonsStyling: false,
+            customClass: swalClass,
+          });
+        } else {
+          showToast(`Gagal membatalkan post: ${msg}`);
+        }
+        return;
+      }
+
+      if (typeof Swal !== "undefined") Swal.close();
+
+      if (typeof window.__TEBAR_RELOAD_POSTS_PAGE__ === "function") {
+        await window.__TEBAR_RELOAD_POSTS_PAGE__({ resetCounts: true });
+      } else if (data.payload) {
+        payload = data.payload;
+        posts = Array.isArray(payload.posts) ? payload.posts : [];
+        updatePostsCounts();
+        renderPostsTable();
+      }
+      showToast(data.message || "Post berhasil dibatalkan");
+    } catch (err) {
+      if (typeof Swal !== "undefined") {
+        await Swal.fire({
+          icon: "error",
+          title: "Gagal Membatalkan Post",
+          text: err?.message || "Terjadi kesalahan jaringan.",
+          buttonsStyling: false,
+          customClass: swalClass,
+        });
+      } else {
+        showToast(`Gagal membatalkan post: ${err.message}`);
+      }
+    }
   }
 
   function openPostActionModal(mode, postId) {
@@ -1324,6 +1441,11 @@
     });
 
     renderPostsPagination();
+
+    window.__TEBAR_RELOAD_POSTS_PAGE__ = async (opts = {}) => {
+      if (opts.resetCounts) globalFilterCounts = null;
+      await loadPostsPage(currentPage, { refresh: true, announce: false });
+    };
 
     const reload = async () => {
       showToast("Memuat ulang daftar post dari /v1/posts...");

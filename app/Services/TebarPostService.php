@@ -441,10 +441,60 @@ class TebarPostService
 
         $res = $this->client->request('PATCH', '/posts/'.urlencode($id), $creds['api_key'], $creds['profile_id'], $payload);
         if ($res['ok']) {
-            Cache::forget('tebar_posts_'.sha1($this->client->baseUrl().'/posts|'.$creds['api_key'].'|'.$creds['profile_id'].'|50'));
+            $this->forgetPostsCache($creds['api_key'], $creds['profile_id']);
         }
 
         return $res;
+    }
+
+    /**
+     * Cancel an unpublished (scheduled/draft) post or specific target account(s) via DELETE /v1/posts/{id}.
+     *
+     * @return array{ok: bool, status: int, body: array<string, mixed>, error: array{code: string, message: string}|null}
+     */
+    public function cancelPost(string $id, ?string $accountIds = null, ?string $overrideKey = null, ?string $overrideProfile = null): array
+    {
+        $creds = $this->client->resolveEffectiveCredentials($overrideKey, $overrideProfile);
+        if ($creds['api_key'] === '') {
+            return [
+                'ok' => false,
+                'status' => 401,
+                'body' => [],
+                'error' => ['code' => 'unconfigured', 'message' => 'TEBAR_API_KEY belum dikonfigurasi.'],
+            ];
+        }
+
+        $path = '/posts/'.urlencode($id);
+        $cleanAccountIds = trim((string) ($accountIds ?? ''));
+        if ($cleanAccountIds !== '') {
+            $path .= '?'.http_build_query(['account_ids' => $cleanAccountIds]);
+        }
+
+        $res = $this->client->request('DELETE', $path, $creds['api_key'], $creds['profile_id']);
+        if ($res['ok']) {
+            $this->forgetPostsCache($creds['api_key'], $creds['profile_id']);
+        }
+
+        return $res;
+    }
+
+    private function forgetPostsCache(string $apiKey, string $profileId): void
+    {
+        $endpoint = $this->client->baseUrl().'/posts';
+        Cache::forget('tebar_posts_all_'.sha1($endpoint.'|'.$apiKey.'|'.$profileId));
+
+        foreach ([10, 25, 50, 100] as $limit) {
+            $streamKey = sha1($endpoint.'|'.$apiKey.'|'.$profileId.'|'.$limit);
+            $mapKey = 'tebar_posts_map_'.$streamKey;
+            $state = Cache::get($mapKey);
+            if (is_array($state) && is_array($state['cursors'] ?? null)) {
+                foreach ($state['cursors'] as $cur) {
+                    Cache::forget('tebar_posts_page_'.$streamKey.'_'.md5((string) ($cur ?? '')));
+                }
+            }
+            Cache::forget('tebar_posts_page_'.$streamKey.'_'.md5(''));
+            Cache::forget($mapKey);
+        }
     }
 
     /**
@@ -531,7 +581,7 @@ class TebarPostService
         );
 
         if ($res['ok']) {
-            Cache::forget('tebar_posts_'.sha1($this->client->baseUrl().'/posts|'.$creds['api_key'].'|'.$creds['profile_id'].'|50'));
+            $this->forgetPostsCache($creds['api_key'], $creds['profile_id']);
         }
 
         return $res;
@@ -769,6 +819,7 @@ class TebarPostService
             'status_order' => $statusOrder,
             'is_published' => $isPublished,
             'can_edit' => ! $isPublished && $postStatus !== 'published',
+            'can_cancel' => ! $isPublished && $postStatus !== 'published' && in_array($rowStatus, ['scheduled', 'draft'], true),
             'permalink' => $permalink,
             'error_message' => $target['error_message'] ?? null,
             'scheduled_at' => $scheduleRaw,

@@ -1986,6 +1986,15 @@ a {
   background: var(--surface-blue-tint);
 }
 
+.action-dropdown-item.danger {
+  color: #b91c1c;
+  font-weight: 600;
+}
+
+.action-dropdown-item.danger:hover {
+  background: #fef2f2;
+}
+
 .action-dropdown-item.disabled {
   opacity: 0.5;
   cursor: not-allowed;

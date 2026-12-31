@@ -677,6 +677,36 @@ class PostController extends Controller
     }
 
     /**
+     * Cancel an unpublished (scheduled/draft) post via DELETE https://api.tebar.app/v1/posts/{id}.
+     */
+    public function destroy(Request $request, string $id): JsonResponse
+    {
+        $accountIds = trim((string) $request->input('account_ids', $request->query('account_ids', '')));
+
+        [$sessionKey, $sessionProfile] = $this->sessionCredentials($request);
+        $result = $this->postService->cancelPost(
+            $id,
+            $accountIds !== '' ? $accountIds : null,
+            $sessionKey,
+            $sessionProfile
+        );
+
+        if (! $result['ok']) {
+            return response()->json([
+                'ok' => false,
+                'error' => $result['error'],
+            ], $result['status'] >= 400 ? $result['status'] : 422);
+        }
+
+        return response()->json([
+            'ok' => true,
+            'post' => $result['body']['data'] ?? $result['body'],
+            'message' => 'Post berhasil dibatalkan.',
+            'payload' => $this->fetchPosts($request, true),
+        ]);
+    }
+
+    /**
      * Duplicate an existing post via POST https://api.tebar.app/v1/posts.
      */
     public function duplicate(Request $request): JsonResponse
