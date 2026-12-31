@@ -317,6 +317,18 @@
       justify-content: space-between;
       gap: 10px;
     }
+    .auto-action-row .field-control {
+      width: 100%;
+      box-sizing: border-box;
+      font-family: inherit;
+    }
+    .auto-action-row textarea.field-control {
+      height: auto;
+      min-height: 76px;
+      padding: 9px 11px;
+      line-height: 1.5;
+      resize: vertical;
+    }
     .auto-preview-box {
       border: 1px solid var(--border, #e2e8f0);
       border-radius: 12px;
@@ -1047,14 +1059,14 @@
                     <span class="auto-switch-slider"></span>
                   </label>
                 </div>
-                <div id="modal-sl-ai-wrap" style="display:none;flex-direction:column;gap:8px;">
-                  <div>
-                    <label for="modal-sl-ai-prompt" style="display:block;font-size:11.5px;color:var(--muted-text);margin-bottom:3px;">Kriteria Postingan yang Disukai</label>
-                    <textarea id="modal-sl-ai-prompt" class="field-control" style="min-height:58px;padding:7px 9px;font-size:12px;" placeholder="cth: Sukai postingan sekolah, kantor, atau acara yang butuh seragam. Tolak sesama konveksi."></textarea>
+                <div id="modal-sl-ai-wrap" style="display:none;flex-direction:column;gap:10px;width:100%;padding-top:10px;border-top:1px solid var(--border-subtle);">
+                  <div class="field-group" style="gap:5px;">
+                    <label for="modal-sl-ai-prompt" style="font-size:12px;font-weight:600;color:var(--body);margin:0;">Kriteria Postingan yang Disukai</label>
+                    <textarea id="modal-sl-ai-prompt" rows="3" class="field-control textarea-control" style="width:100%;height:auto;min-height:76px;padding:9px 11px;font-size:12.5px;line-height:1.5;font-family:inherit;" placeholder="cth: Sukai postingan sekolah, kantor, atau acara yang butuh seragam. Tolak sesama konveksi."></textarea>
                   </div>
-                  <div>
-                    <label for="modal-sl-blacklist" style="display:block;font-size:11.5px;color:var(--muted-text);margin-bottom:3px;">Kata Blacklist Cepat (pisah koma)</label>
-                    <input type="text" id="modal-sl-blacklist" class="field-control" style="height:32px;font-size:12px;" placeholder="cth: konveksi, reseller, slot, grosir" />
+                  <div class="field-group" style="gap:5px;">
+                    <label for="modal-sl-blacklist" style="font-size:12px;font-weight:600;color:var(--body);margin:0;">Kata Blacklist Cepat (pisah koma)</label>
+                    <input type="text" id="modal-sl-blacklist" class="field-control" style="width:100%;height:36px;padding:0 11px;font-size:12.5px;" placeholder="cth: konveksi, reseller, slot, grosir" />
                   </div>
                 </div>
               </div>
@@ -1111,18 +1123,18 @@
                     <span class="auto-switch-slider"></span>
                   </label>
                 </div>
-                <div>
-                  <label for="modal-gr-ai-prompt" style="display:block;font-size:11.5px;color:var(--muted-text);margin-bottom:3px;">Kriteria Akun Target Relevan</label>
-                  <textarea id="modal-gr-ai-prompt" class="field-control" style="min-height:62px;padding:7px 9px;font-size:12px;" placeholder="Jelaskan target akun yang relevan & yang harus ditolak AI..."></textarea>
+                <div class="field-group" style="gap:5px;width:100%;">
+                  <label for="modal-gr-ai-prompt" style="font-size:12px;font-weight:600;color:var(--body);margin:0;">Kriteria Akun Target Relevan</label>
+                  <textarea id="modal-gr-ai-prompt" rows="3" class="field-control textarea-control" style="width:100%;height:auto;min-height:76px;padding:9px 11px;font-size:12.5px;line-height:1.5;font-family:inherit;" placeholder="Jelaskan target akun yang relevan & yang harus ditolak AI..."></textarea>
                 </div>
-                <div style="display:grid;grid-template-columns:1fr 120px;gap:8px;">
-                  <div>
-                    <label for="modal-gr-blacklist" style="display:block;font-size:11.5px;color:var(--muted-text);margin-bottom:3px;">Blacklist Kata (pisah koma)</label>
-                    <input type="text" id="modal-gr-blacklist" class="field-control" style="height:32px;font-size:12px;" placeholder="konveksi, reseller, slot" />
+                <div style="display:grid;grid-template-columns:1fr 120px;gap:8px;width:100%;">
+                  <div class="field-group" style="gap:5px;">
+                    <label for="modal-gr-blacklist" style="font-size:12px;font-weight:600;color:var(--body);margin:0;">Blacklist Kata (pisah koma)</label>
+                    <input type="text" id="modal-gr-blacklist" class="field-control" style="width:100%;height:36px;padding:0 11px;font-size:12.5px;" placeholder="konveksi, reseller, slot" />
                   </div>
-                  <div>
-                    <label for="modal-gr-ai-min-score" style="display:block;font-size:11.5px;color:var(--muted-text);margin-bottom:3px;">Min Skor AI</label>
-                    <input type="number" id="modal-gr-ai-min-score" class="field-control" min="30" max="95" value="70" style="height:32px;font-size:12px;" />
+                  <div class="field-group" style="gap:5px;">
+                    <label for="modal-gr-ai-min-score" style="font-size:12px;font-weight:600;color:var(--body);margin:0;">Min Skor AI</label>
+                    <input type="number" id="modal-gr-ai-min-score" class="field-control" min="30" max="95" value="70" style="width:100%;height:36px;padding:0 11px;font-size:12.5px;" />
                   </div>
                 </div>
                 <label style="display:inline-flex;align-items:center;gap:6px;font-size:11.5px;color:var(--body);cursor:pointer;">
