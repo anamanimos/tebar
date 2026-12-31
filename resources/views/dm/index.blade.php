@@ -54,7 +54,7 @@
     <div class="card dm-stat-card">
       <span class="dm-stat-label">Grup Target Siap</span>
       <strong class="dm-stat-val">{{ count($targetGroups) }}</strong>
-      <span class="dm-stat-sub"><a href="{{ route('dm.targets.index') }}" style="color:var(--primary);text-decoration:none;font-weight:600;">Riset / Kelola Grup &rarr;</a></span>
+      <span class="dm-stat-sub">Pilih grup langsung saat membuat campaign</span>
     </div>
     <div class="card dm-stat-card">
       <span class="dm-stat-label">Dilewati / Gagal</span>
@@ -67,9 +67,8 @@
     <div class="api-notice" style="margin-bottom:14px;">
       <div class="api-notice-left">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
-        <span><strong>Belum ada Grup Target tersimpan.</strong> Lakukan riset keyword &amp; kurasi akun terlebih dahulu di halaman Grup Target sebelum membuat campaign DM.</span>
+        <span><strong>Belum ada Grup Target tersimpan.</strong> Buat grup target di halaman <a href="{{ route('dm.targets.index') }}" style="color:var(--primary);font-weight:600;">Instagram Grouping</a> terlebih dahulu sebelum membuat campaign DM.</span>
       </div>
-      <a href="{{ route('dm.targets.index') }}" class="btn-primary" style="height:30px;padding:0 12px;font-size:12px;text-decoration:none;">Buka Grup Target</a>
     </div>
   @endif
 

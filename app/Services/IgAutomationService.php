@@ -8,10 +8,13 @@ use App\Models\IgAutomationRule;
 use App\Models\IgDmCampaign;
 use App\Models\IgDmOptout;
 use App\Models\IgDmTarget;
+use App\Models\IgDmTargetGroup;
+use App\Models\IgDmTargetGroupItem;
 use App\Models\InstagramConnection;
 use App\Models\Setting;
 use App\Models\User;
 use App\Models\WaTemplate;
+use App\Models\WorkspaceBusinessProfile;
 use Carbon\Carbon;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Collection;
@@ -24,6 +27,8 @@ class IgAutomationService
     public function __construct(
         private readonly AiograpiService $aiograpi,
         private readonly AgentRunnerService $agentRunner,
+        private readonly WorkspaceGrowthAdvisorService $growthAdvisor,
+        private readonly IgDmAutomationService $dmService,
     ) {}
 
     /**
@@ -94,13 +99,21 @@ class IgAutomationService
         string $webhookUrl,
         ?User $actor = null
     ): IgAutomationRule {
-        if (! in_array($type, [IgAutomationRule::TYPE_NEW_FOLLOWER, IgAutomationRule::TYPE_AUTO_REPLY_DM, IgAutomationRule::TYPE_SCROLL_LIKE], true)) {
+        if (! in_array($type, [
+            IgAutomationRule::TYPE_NEW_FOLLOWER,
+            IgAutomationRule::TYPE_AUTO_REPLY_DM,
+            IgAutomationRule::TYPE_SCROLL_LIKE,
+            IgAutomationRule::TYPE_AUTO_GROWTH,
+        ], true)) {
             throw new RuntimeException('Tipe automation Instagram tidak valid.');
         }
 
         $enable = (bool) ($data['is_enabled'] ?? false);
         if ($type === IgAutomationRule::TYPE_SCROLL_LIKE) {
             return $this->saveScrollLikeRule($conn, $data, $enable, $actor);
+        }
+        if ($type === IgAutomationRule::TYPE_AUTO_GROWTH) {
+            return $this->saveAutoGrowthRule($conn, $data, $enable, $actor);
         }
 
         $replyMode = ($data['reply_mode'] ?? 'template') === 'agent' && $type === IgAutomationRule::TYPE_AUTO_REPLY_DM
@@ -821,6 +834,13 @@ class IgAutomationService
         $activeHoursEnabled = array_key_exists('active_hours_enabled', $data) ? (bool) $data['active_hours_enabled'] : true;
         $startTime = $this->normalizeTimeHhMm((string) ($data['active_start_time'] ?? '08:00'), '08:00');
         $endTime = $this->normalizeTimeHhMm((string) ($data['active_end_time'] ?? '21:00'), '21:00');
+        $aiFilterEnabled = ! empty($data['ai_filter_enabled']);
+        $aiFilterPrompt = trim((string) ($data['ai_filter_prompt'] ?? ''));
+        $aiMinScore = max(1, min(100, (int) ($data['ai_min_score'] ?? 70)));
+        $blacklist = array_values(array_filter(array_map(
+            fn ($v) => mb_strtolower(trim((string) $v)),
+            (array) ($data['blacklist_keywords'] ?? [])
+        )));
 
         /** @var IgAutomationRule $rule */
         $rule = IgAutomationRule::query()->firstOrNew([
@@ -849,10 +869,172 @@ class IgAutomationService
             'active_hours_enabled' => $activeHoursEnabled,
             'active_start_time' => $startTime,
             'active_end_time' => $endTime,
+            'ai_filter_enabled' => $aiFilterEnabled,
+            'ai_filter_prompt' => $aiFilterPrompt !== '' ? $aiFilterPrompt : null,
+            'ai_min_score' => $aiMinScore,
+            'blacklist_keywords' => $blacklist !== [] ? $blacklist : null,
+            'skip_private_accounts' => array_key_exists('skip_private_accounts', $data) ? (bool) $data['skip_private_accounts'] : true,
             'scroll_cursor' => $rule->scroll_source === $source ? $rule->scroll_cursor : null,
             'next_run_at' => $enable ? now() : null,
         ]);
         $rule->save();
+
+        return $rule->fresh();
+    }
+
+    /**
+     * Save or toggle an AI-filtered Auto-Follow & Auto-Like rule with automated Target Group management.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    private function saveAutoGrowthRule(
+        InstagramConnection $conn,
+        array $data,
+        bool $enable,
+        ?User $actor = null
+    ): IgAutomationRule {
+        if ($enable && $conn->status !== 'active') {
+            throw new RuntimeException('Akun Instagram Aiograpi @'.($conn->username ?: $conn->session_name).' tidak aktif atau sedang dikarantina.');
+        }
+
+        if ($enable && Schema::hasColumn('instagram_connections', 'cooldown_until') && $conn->cooldown_until && $conn->cooldown_until->isFuture()) {
+            $untilWib = $conn->cooldown_until->setTimezone('Asia/Jakarta')->format('d M Y H:i').' WIB';
+            throw new RuntimeException("Akun sedang dalam masa jeda keamanan hingga {$untilWib}.");
+        }
+
+        $rawActions = is_array($data['growth_actions'] ?? null) ? $data['growth_actions'] : [];
+        $doFollow = array_key_exists('follow', $rawActions) ? (bool) $rawActions['follow'] : true;
+        $doLike = array_key_exists('like', $rawActions) ? (bool) $rawActions['like'] : true;
+        if ($enable && ! $doFollow && ! $doLike) {
+            throw new RuntimeException('Pilih minimal 1 aksi (Auto Follow dan/atau Auto Like).');
+        }
+
+        $allowedSources = array_keys(IgDmAutomationService::TARGET_SEARCH_SOURCES);
+        $rawSources = is_array($data['discovery_sources'] ?? null) ? $data['discovery_sources'] : [];
+        $cleanSources = [];
+        foreach ($rawSources as $entry) {
+            if (! is_array($entry)) {
+                continue;
+            }
+            $kw = ltrim(trim((string) ($entry['keyword'] ?? '')), '# ');
+            $src = trim((string) ($entry['source'] ?? 'hashtag_recent'));
+            if (! in_array($src, $allowedSources, true)) {
+                $src = 'hashtag_recent';
+            }
+            if ($kw !== '') {
+                $cleanSources[] = ['keyword' => Str::limit($kw, 120, ''), 'source' => $src];
+            }
+        }
+
+        $profile = $this->growthAdvisor->getProfile($conn->workspace_id);
+        if ($cleanSources === [] && $profile && is_array($profile->suggested_keywords)) {
+            foreach ($profile->suggested_keywords as $sug) {
+                if (! is_array($sug)) {
+                    continue;
+                }
+                $kw = ltrim(trim((string) ($sug['keyword'] ?? '')), '# ');
+                $src = trim((string) ($sug['source'] ?? 'hashtag_recent'));
+                if ($kw !== '') {
+                    $cleanSources[] = [
+                        'keyword' => Str::limit($kw, 120, ''),
+                        'source' => in_array($src, $allowedSources, true) ? $src : 'hashtag_recent',
+                    ];
+                }
+            }
+        }
+
+        $targetGroupId = ! empty($data['target_group_id']) ? (int) $data['target_group_id'] : null;
+        if ($targetGroupId !== null && IgDmTargetGroup::tableReady()) {
+            $groupExists = IgDmTargetGroup::query()
+                ->accessibleBy($actor, $conn->workspace_id)
+                ->whereKey($targetGroupId)
+                ->exists();
+            if (! $groupExists) {
+                throw new RuntimeException('Grup Target yang dipilih tidak dapat diakses di workspace ini.');
+            }
+        }
+
+        if ($enable && $cleanSources === [] && $targetGroupId === null) {
+            throw new RuntimeException('Masukkan minimal 1 kata kunci target atau pilih Grup Target yang sudah ada.');
+        }
+
+        $aiEnabled = array_key_exists('ai_filter_enabled', $data) ? (bool) $data['ai_filter_enabled'] : true;
+        $aiPrompt = trim((string) ($data['ai_filter_prompt'] ?? ''));
+        if ($aiPrompt === '' && $profile) {
+            $aiPrompt = $profile->buildDefaultRelevancePrompt();
+        }
+        $aiMinScore = max(1, min(100, (int) ($data['ai_min_score'] ?? 70)));
+        $blacklist = array_values(array_filter(array_map(
+            fn ($v) => mb_strtolower(trim((string) $v)),
+            (array) ($data['blacklist_keywords'] ?? [])
+        )));
+
+        $maxFollowHour = max(1, min(30, (int) ($data['max_follows_per_hour'] ?? 5)));
+        $maxFollowDay = max(1, min(150, (int) ($data['max_follows_per_day'] ?? 25)));
+        $maxLikeHour = max(1, min(60, (int) ($data['max_likes_per_hour'] ?? 10)));
+        $maxLikeDay = max(1, min(300, (int) ($data['max_likes_per_day'] ?? 60)));
+        $likesPerTarget = max(1, min(3, (int) ($data['likes_per_target'] ?? 2)));
+        $minDelay = max(45, min(3600, (int) ($data['delay_min_seconds'] ?? 180)));
+        $maxDelay = max($minDelay, min(7200, (int) ($data['delay_max_seconds'] ?? 420)));
+        $activeHoursEnabled = array_key_exists('active_hours_enabled', $data) ? (bool) $data['active_hours_enabled'] : true;
+        $startTime = $this->normalizeTimeHhMm((string) ($data['active_start_time'] ?? '08:00'), '08:00');
+        $endTime = $this->normalizeTimeHhMm((string) ($data['active_end_time'] ?? '21:00'), '21:00');
+        $autoCreateGroup = array_key_exists('auto_create_group', $data) ? (bool) $data['auto_create_group'] : true;
+
+        /** @var IgAutomationRule $rule */
+        $rule = IgAutomationRule::query()->firstOrNew([
+            'instagram_connection_id' => $conn->id,
+            'type' => IgAutomationRule::TYPE_AUTO_GROWTH,
+        ]);
+
+        if (! $rule->exists || trim((string) $rule->webhook_secret) === '') {
+            $rule->webhook_secret = 'whsec_'.Str::random(36);
+        }
+
+        $rule->fill([
+            'workspace_id' => $conn->workspace_id,
+            'user_id' => $rule->user_id ?: $actor?->id,
+            'reply_mode' => 'template',
+            'agent_id' => null,
+            'wa_template_id' => null,
+            'is_enabled' => $enable,
+            'last_error' => null,
+            'growth_actions' => ['follow' => $doFollow, 'like' => $doLike],
+            'discovery_sources' => $cleanSources !== [] ? $cleanSources : null,
+            'target_group_id' => $targetGroupId,
+            'auto_create_group' => $autoCreateGroup,
+            'ai_filter_enabled' => $aiEnabled,
+            'ai_filter_prompt' => $aiPrompt !== '' ? $aiPrompt : null,
+            'ai_min_score' => $aiMinScore,
+            'blacklist_keywords' => $blacklist !== [] ? $blacklist : null,
+            'min_followers' => isset($data['min_followers']) && $data['min_followers'] !== '' && $data['min_followers'] !== null
+                ? max(0, (int) $data['min_followers'])
+                : null,
+            'max_followers' => isset($data['max_followers']) && $data['max_followers'] !== '' && $data['max_followers'] !== null
+                ? max(0, (int) $data['max_followers'])
+                : null,
+            'skip_private_accounts' => array_key_exists('skip_private_accounts', $data) ? (bool) $data['skip_private_accounts'] : true,
+            'max_follows_per_hour' => $maxFollowHour,
+            'max_follows_per_day' => $maxFollowDay,
+            'max_likes_per_hour' => $maxLikeHour,
+            'max_likes_per_day' => $maxLikeDay,
+            'likes_per_target' => $likesPerTarget,
+            'delay_min_seconds' => $minDelay,
+            'delay_max_seconds' => $maxDelay,
+            'active_hours_enabled' => $activeHoursEnabled,
+            'active_start_time' => $startTime,
+            'active_end_time' => $endTime,
+            'next_run_at' => $enable ? now() : null,
+        ]);
+        $rule->save();
+
+        if ($rule->target_group_id === null && $autoCreateGroup && IgDmTargetGroup::tableReady()) {
+            $group = $this->ensureGrowthTargetGroup($rule, $conn);
+            if ($group) {
+                $rule->target_group_id = $group->id;
+                $rule->save();
+            }
+        }
 
         return $rule->fresh();
     }
@@ -1191,7 +1373,13 @@ class IgAutomationService
             }
 
             $eligible[] = [
+                'id' => $mediaId,
                 'media_id' => $mediaId,
+                'ig_user_id' => $authorPk !== '' ? $authorPk : $mediaId,
+                'username' => $authorUsername !== '' ? $authorUsername : 'user_'.$authorPk,
+                'full_name' => (string) ($userObj['full_name'] ?? $authorUsername),
+                'biography' => (string) ($userObj['biography'] ?? ''),
+                'caption' => $caption,
                 'code' => $code,
                 'author_pk' => $authorPk !== '' ? $authorPk : null,
                 'author_username' => $authorUsername !== '' ? $authorUsername : null,
@@ -1201,6 +1389,24 @@ class IgAutomationService
 
         if ($eligible === []) {
             return ['ok' => true, 'candidate' => null, 'next_cursor' => $nextCursor];
+        }
+
+        if ($rule->ai_filter_enabled || ! empty($rule->blacklist_keywords)) {
+            $criteria = trim((string) ($rule->ai_filter_prompt ?? ''));
+            if ($criteria === '') {
+                $criteria = $this->growthAdvisor->getProfile($conn->workspace_id)?->buildDefaultRelevancePrompt() ?? '';
+            }
+            $evaluated = $this->growthAdvisor->evaluateCandidates($eligible, $criteria, $rule->user_id, [
+                'blacklist_keywords' => $rule->blacklist_keywords ?? [],
+                'skip_private' => false,
+                'min_score' => (int) ($rule->ai_min_score ?? 70),
+                'ai_enabled' => (bool) $rule->ai_filter_enabled && $criteria !== '',
+                'strict_ai' => false,
+            ]);
+            $eligible = array_values(array_filter($evaluated, fn (array $item) => ! empty($item['ai_relevant'])));
+            if ($eligible === []) {
+                return ['ok' => true, 'candidate' => null, 'next_cursor' => $nextCursor];
+            }
         }
 
         // Pick one candidate randomly from eligible posts so the order feels natural
@@ -1261,5 +1467,439 @@ class IgAutomationService
         }
 
         return $out;
+    }
+
+    /**
+     * Execute due Auto-Growth rules (Auto-Discovery -> AI Relevance Filter -> Auto Target Group -> Staged Follow & Like).
+     *
+     * @return array{processed: int, followed: int, liked: int, discovered: int, skipped: int, failed: int}
+     */
+    public function processDueAutoGrowthRules(?CarbonInterface $now = null): array
+    {
+        if (! IgAutomationRule::tableReady() || ! InstagramConnection::tableReady()) {
+            return ['processed' => 0, 'followed' => 0, 'liked' => 0, 'discovered' => 0, 'skipped' => 0, 'failed' => 0];
+        }
+
+        $appTz = (string) config('app.timezone', 'UTC');
+        $now = ($now ? Carbon::instance($now) : now())->copy()->setTimezone($appTz);
+        $summary = ['processed' => 0, 'followed' => 0, 'liked' => 0, 'discovered' => 0, 'skipped' => 0, 'failed' => 0];
+
+        $rules = IgAutomationRule::query()
+            ->where('type', IgAutomationRule::TYPE_AUTO_GROWTH)
+            ->where('is_enabled', true)
+            ->where(function ($q) use ($now): void {
+                $q->whereNull('next_run_at')->orWhere('next_run_at', '<=', $now);
+            })
+            ->with(['connection', 'user', 'targetGroup'])
+            ->orderBy('next_run_at')
+            ->get();
+
+        foreach ($rules as $rule) {
+            $summary['processed']++;
+            $conn = $rule->connection;
+
+            if (! $conn || $conn->status !== 'active') {
+                $rule->update([
+                    'is_enabled' => false,
+                    'next_run_at' => null,
+                    'last_error' => 'Akun Instagram tidak aktif.',
+                ]);
+                $summary['skipped']++;
+                continue;
+            }
+
+            if (Schema::hasColumn('instagram_connections', 'cooldown_until') && $conn->cooldown_until && $conn->cooldown_until->isFuture()) {
+                $rule->update(['next_run_at' => $conn->cooldown_until->copy()->addMinutes(5)]);
+                $summary['skipped']++;
+                continue;
+            }
+
+            if ($rule->active_hours_enabled && ! $this->isWithinActiveHours($rule, $now)) {
+                $rule->update([
+                    'next_run_at' => $this->nextActiveWindowStart($rule, $now)->addSeconds(random_int(20, 90)),
+                ]);
+                $summary['skipped']++;
+                continue;
+            }
+
+            $actions = is_array($rule->growth_actions) ? $rule->growth_actions : ['follow' => true, 'like' => true];
+            $wantFollow = ! empty($actions['follow']);
+            $wantLike = ! empty($actions['like']);
+
+            $dayStartUtc = $now->copy()->setTimezone('Asia/Jakarta')->startOfDay()->setTimezone($appTz);
+            $canFollow = $wantFollow
+                && $this->countGrowthEventsSince($conn->id, 'growth.follow', $now->copy()->subHour()) < max(1, (int) ($rule->max_follows_per_hour ?? 5))
+                && $this->countGrowthEventsSince($conn->id, 'growth.follow', $dayStartUtc) < max(1, (int) ($rule->max_follows_per_day ?? 25));
+
+            $canLike = $wantLike
+                && $this->countGrowthEventsSince($conn->id, 'growth.like', $now->copy()->subHour()) < max(1, (int) ($rule->max_likes_per_hour ?? 10))
+                && $this->countGrowthEventsSince($conn->id, 'growth.like', $dayStartUtc) < max(1, (int) ($rule->max_likes_per_day ?? 60));
+
+            if (! $canFollow && ! $canLike) {
+                $rule->update(['next_run_at' => $now->copy()->addMinutes(12)->addSeconds(random_int(10, 60))]);
+                $summary['skipped']++;
+                continue;
+            }
+
+            $group = $this->ensureGrowthTargetGroup($rule, $conn);
+            if (! $group) {
+                $rule->update([
+                    'last_error' => 'Grup Target belum tersedia dan auto-create grup dinonaktifkan.',
+                    'next_run_at' => $now->copy()->addMinutes(15),
+                ]);
+                $summary['skipped']++;
+                continue;
+            }
+
+            // Refill group automatically when ready unengaged candidates drop below 3
+            $readyCount = $group->items()
+                ->where('is_selected', true)
+                ->whereNull('engaged_at')
+                ->count();
+
+            if ($readyCount < 3 && is_array($rule->discovery_sources) && $rule->discovery_sources !== []) {
+                $refill = $this->replenishGrowthTargetGroup($rule, $conn, $group);
+                $summary['discovered'] += $refill['saved'];
+                if (! $refill['ok'] && $readyCount === 0) {
+                    $rule->update([
+                        'last_error' => $refill['error'] ?? 'Pencarian & filter AI sementara gagal.',
+                        'next_run_at' => $now->copy()->addMinutes(10),
+                    ]);
+                    if (! empty($refill['fatal_error'])) {
+                        $this->handleWebhookSendFailure($conn, $rule, (string) $refill['fatal_error']);
+                        $summary['failed']++;
+                    } else {
+                        $summary['skipped']++;
+                    }
+                    continue;
+                }
+            }
+
+            /** @var IgDmTargetGroupItem|null $item */
+            $item = $group->items()
+                ->where('is_selected', true)
+                ->whereNull('engaged_at')
+                ->orderBy('id')
+                ->first();
+
+            $minDelay = max(45, (int) ($rule->delay_min_seconds ?? 180));
+            $maxDelay = max($minDelay, (int) ($rule->delay_max_seconds ?? 420));
+
+            if (! $item) {
+                $rule->update([
+                    'last_triggered_at' => $now,
+                    'last_error' => null,
+                    'next_run_at' => $now->copy()->addSeconds(min($maxDelay, 600)),
+                ]);
+                $summary['skipped']++;
+                continue;
+            }
+
+            $targetUserId = trim((string) $item->ig_user_id);
+            if ($targetUserId === '' || str_starts_with($targetUserId, 'pending:') || ! ctype_digit($targetUserId)) {
+                $infoRes = $this->aiograpi->callMethod(
+                    'user_info_by_username',
+                    $conn->session_name,
+                    [],
+                    ['username' => ltrim((string) $item->username, '@')],
+                    true,
+                    $conn->proxy
+                );
+                $resolvedPk = trim((string) data_get($infoRes, 'result.pk', data_get($infoRes, 'result.id', '')));
+                if (! ($infoRes['ok'] ?? false) || $resolvedPk === '' || ! ctype_digit($resolvedPk)) {
+                    $err = (string) ($infoRes['message'] ?? 'Gagal resolve ID target IG.');
+                    $item->update(['engagement_status' => 'failed', 'engaged_at' => now()]);
+                    $this->handleWebhookSendFailure($conn, $rule, $err);
+                    $summary['failed']++;
+                    continue;
+                }
+                $targetUserId = $resolvedPk;
+                $item->update(['ig_user_id' => $targetUserId]);
+            }
+
+            $doneFollow = false;
+            $doneLike = false;
+
+            if ($canLike) {
+                $mediasRes = $this->aiograpi->callMethod(
+                    'user_medias',
+                    $conn->session_name,
+                    [],
+                    ['user_id' => $targetUserId, 'amount' => 5],
+                    true,
+                    $conn->proxy
+                );
+
+                if ($mediasRes['ok'] ?? false) {
+                    $medias = $this->extractMediaCandidatesFromScrollResult($mediasRes['result'] ?? []);
+                    $unliked = array_values(array_filter($medias, fn (array $m) => empty($m['has_liked']) && ! empty($m['id'] ?? $m['pk'] ?? null)));
+                    $maxPosts = max(1, min(3, (int) ($rule->likes_per_target ?? 2)));
+                    $pickedMedias = array_slice($unliked, 0, $maxPosts);
+
+                    foreach ($pickedMedias as $pm) {
+                        $mid = (string) ($pm['id'] ?? $pm['pk']);
+                        $likeRes = $this->aiograpi->callMethod(
+                            'media_like',
+                            $conn->session_name,
+                            [],
+                            ['media_id' => $mid],
+                            true,
+                            $conn->proxy
+                        );
+                        if ($likeRes['ok'] ?? false) {
+                            $doneLike = true;
+                            $summary['liked']++;
+                            $this->logExecution(
+                                $rule,
+                                $conn,
+                                'growth.like',
+                                $mid,
+                                $targetUserId,
+                                $item->username,
+                                null,
+                                'AI Skor '.($item->ai_score ?? 100).': '.($item->ai_reason ?: 'Relevan'),
+                                'Auto-Like postingan @'.$item->username,
+                                'sent'
+                            );
+                        } else {
+                            $err = (string) ($likeRes['message'] ?? 'Gagal media_like.');
+                            $this->logExecution($rule, $conn, 'growth.like', $mid, $targetUserId, $item->username, null, $item->ai_reason, null, 'failed', $err);
+                            $this->handleWebhookSendFailure($conn, $rule, $err);
+                            if (! $rule->fresh()?->is_enabled) {
+                                $summary['failed']++;
+                                break 2;
+                            }
+                        }
+                    }
+                } elseif (AiograpiService::classifyRestriction((string) ($mediasRes['message'] ?? ''))) {
+                    $err = (string) $mediasRes['message'];
+                    $this->handleWebhookSendFailure($conn, $rule, $err);
+                    $summary['failed']++;
+                    continue;
+                }
+            }
+
+            if ($canFollow) {
+                $followRes = $this->aiograpi->callMethod(
+                    'user_follow',
+                    $conn->session_name,
+                    [],
+                    ['user_id' => $targetUserId],
+                    true,
+                    $conn->proxy
+                );
+                if ($followRes['ok'] ?? false) {
+                    $doneFollow = true;
+                    $summary['followed']++;
+                    $this->logExecution(
+                        $rule,
+                        $conn,
+                        'growth.follow',
+                        null,
+                        $targetUserId,
+                        $item->username,
+                        null,
+                        'AI Skor '.($item->ai_score ?? 100).': '.($item->ai_reason ?: 'Relevan'),
+                        'Auto-Follow @'.$item->username.' (masuk grup: '.$group->name.')',
+                        'sent'
+                    );
+                } else {
+                    $err = (string) ($followRes['message'] ?? 'Gagal user_follow.');
+                    $this->logExecution($rule, $conn, 'growth.follow', null, $targetUserId, $item->username, null, $item->ai_reason, null, 'failed', $err);
+                    $this->handleWebhookSendFailure($conn, $rule, $err);
+                    $summary['failed']++;
+                    continue;
+                }
+            }
+
+            $item->update([
+                'engagement_status' => match (true) {
+                    $doneFollow && $doneLike => 'followed_liked',
+                    $doneFollow => 'followed',
+                    $doneLike => 'liked',
+                    default => 'processed',
+                },
+                'engaged_at' => now(),
+                'engaged_connection_id' => $conn->id,
+            ]);
+
+            $rule->update([
+                'last_triggered_at' => $now,
+                'last_error' => null,
+                'next_run_at' => $now->copy()->addSeconds(random_int($minDelay, $maxDelay)),
+            ]);
+        }
+
+        return $summary;
+    }
+
+    private function countGrowthEventsSince(int $connectionId, string $eventType, CarbonInterface $since): int
+    {
+        return IgAutomationLog::query()
+            ->where('instagram_connection_id', $connectionId)
+            ->where('event_type', $eventType)
+            ->where('status', 'sent')
+            ->where('executed_at', '>=', $since)
+            ->count();
+    }
+
+    private function ensureGrowthTargetGroup(IgAutomationRule $rule, InstagramConnection $conn): ?IgDmTargetGroup
+    {
+        if (! IgDmTargetGroup::tableReady()) {
+            return null;
+        }
+
+        if ($rule->target_group_id) {
+            $existing = IgDmTargetGroup::query()->find($rule->target_group_id);
+            if ($existing) {
+                return $existing;
+            }
+        }
+
+        if (! $rule->auto_create_group) {
+            return null;
+        }
+
+        $firstKw = is_array($rule->discovery_sources) && ! empty($rule->discovery_sources[0]['keyword'])
+            ? (string) $rule->discovery_sources[0]['keyword']
+            : null;
+        $firstSrc = is_array($rule->discovery_sources) && ! empty($rule->discovery_sources[0]['source'])
+            ? (string) $rule->discovery_sources[0]['source']
+            : 'hashtag_recent';
+
+        $label = '@'.($conn->username ?: $conn->session_name);
+        $group = IgDmTargetGroup::query()->create([
+            'workspace_id' => $conn->workspace_id,
+            'user_id' => $rule->user_id ?: $conn->user_id,
+            'search_connection_id' => $conn->id,
+            'name' => 'Auto Growth — '.$label.($firstKw ? ' ('.Str::limit($firstKw, 40, '').')' : ''),
+            'keyword' => $firstKw,
+            'search_source' => Str::limit($firstSrc, 40, ''),
+        ]);
+
+        $rule->update(['target_group_id' => $group->id]);
+
+        return $group;
+    }
+
+    /**
+     * Search the next discovery keyword and save only AI-approved relevant targets into the target group.
+     *
+     * @return array{ok: bool, saved: int, rejected: int, error?: string, fatal_error?: string}
+     */
+    private function replenishGrowthTargetGroup(IgAutomationRule $rule, InstagramConnection $conn, IgDmTargetGroup $group): array
+    {
+        $sources = array_values(array_filter(
+            is_array($rule->discovery_sources) ? $rule->discovery_sources : [],
+            fn ($s) => is_array($s) && trim((string) ($s['keyword'] ?? '')) !== ''
+        ));
+
+        if ($sources === []) {
+            return ['ok' => false, 'saved' => 0, 'rejected' => 0, 'error' => 'Belum ada keyword discovery.'];
+        }
+
+        $idx = ((int) ($rule->discovery_cursor_index ?? 0)) % count($sources);
+        $pick = $sources[$idx];
+        $kw = trim((string) $pick['keyword']);
+        $src = trim((string) ($pick['source'] ?? 'hashtag_recent'));
+
+        $rule->update(['discovery_cursor_index' => ($idx + 1) % count($sources)]);
+
+        try {
+            $searchRes = $this->dmService->searchCandidatesWithMeta($conn, $kw, $src, 20, $conn->workspace_id);
+        } catch (RuntimeException $e) {
+            $msg = $e->getMessage();
+
+            return [
+                'ok' => false,
+                'saved' => 0,
+                'rejected' => 0,
+                'error' => $msg,
+                'fatal_error' => AiograpiService::classifyRestriction($msg) ? $msg : null,
+            ];
+        }
+
+        $candidates = (array) ($searchRes['candidates'] ?? []);
+        if ($candidates === []) {
+            return ['ok' => true, 'saved' => 0, 'rejected' => 0];
+        }
+
+        $existingIds = $group->items()->pluck('ig_user_id')->map(fn ($id) => (string) $id)->all();
+        $fresh = [];
+        foreach ($candidates as $c) {
+            $id = (string) ($c['ig_user_id'] ?? '');
+            if ($id === '' || in_array($id, $existingIds, true)) {
+                continue;
+            }
+            $fresh[] = $c;
+        }
+
+        if ($fresh === []) {
+            return ['ok' => true, 'saved' => 0, 'rejected' => 0];
+        }
+
+        $criteria = trim((string) ($rule->ai_filter_prompt ?? ''));
+        if ($criteria === '') {
+            $criteria = $this->growthAdvisor->getProfile($conn->workspace_id)?->buildDefaultRelevancePrompt() ?? '';
+        }
+
+        try {
+            $evaluated = $this->growthAdvisor->evaluateCandidates($fresh, $criteria, $rule->user_id, [
+                'blacklist_keywords' => $rule->blacklist_keywords ?? [],
+                'skip_private' => (bool) ($rule->skip_private_accounts ?? true),
+                'min_followers' => $rule->min_followers,
+                'max_followers' => $rule->max_followers,
+                'min_score' => (int) ($rule->ai_min_score ?? 70),
+                'ai_enabled' => (bool) ($rule->ai_filter_enabled ?? true) && $criteria !== '',
+                'strict_ai' => (bool) ($rule->ai_filter_enabled ?? true) && $criteria !== '',
+            ]);
+        } catch (RuntimeException $e) {
+            return ['ok' => false, 'saved' => 0, 'rejected' => 0, 'error' => 'Filter AI gagal: '.$e->getMessage()];
+        }
+
+        $saved = 0;
+        $rejected = 0;
+        foreach ($evaluated as $item) {
+            if (empty($item['ai_relevant'])) {
+                $rejected++;
+                continue;
+            }
+
+            IgDmTargetGroupItem::query()->updateOrCreate(
+                ['group_id' => $group->id, 'ig_user_id' => (string) $item['ig_user_id']],
+                [
+                    'workspace_id' => $conn->workspace_id,
+                    'username' => ltrim((string) ($item['username'] ?? ''), '@'),
+                    'full_name' => (string) ($item['full_name'] ?? $item['username'] ?? ''),
+                    'avatar_url' => $item['avatar_url'] ?? null,
+                    'biography' => $item['biography'] ?? null,
+                    'follower_count' => $item['follower_count'] ?? null,
+                    'is_private' => (bool) ($item['is_private'] ?? false),
+                    'is_verified' => (bool) ($item['is_verified'] ?? false),
+                    'source_label' => ($item['source_label'] ?? $src).' · #'.$kw,
+                    'is_selected' => true,
+                    'ai_score' => (int) ($item['ai_score'] ?? 100),
+                    'ai_reason' => Str::limit((string) ($item['ai_reason'] ?? ''), 250, ''),
+                    'ai_relevant' => true,
+                    'engagement_status' => 'pending',
+                ]
+            );
+            $saved++;
+        }
+
+        $this->logExecution(
+            $rule,
+            $conn,
+            'growth.discovery',
+            (string) $group->id,
+            null,
+            null,
+            null,
+            "Keyword: {$kw} ({$src})",
+            "Masuk grup \"{$group->name}\": {$saved} relevan, {$rejected} ditolak filter",
+            'sent'
+        );
+
+        return ['ok' => true, 'saved' => $saved, 'rejected' => $rejected];
     }
 }

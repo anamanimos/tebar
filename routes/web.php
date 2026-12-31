@@ -218,6 +218,7 @@ Route::middleware(['auth', 'active.user'])->group(function () {
     // Per-Platform Automations (Instagram Aiograpi & WhatsApp GOWA)
     Route::get('/automations', [AutomationController::class, 'index'])->name('automations.index');
     Route::get('/api/automations/status', [AutomationController::class, 'status'])->name('api.automations.status');
+    Route::post('/api/automations/workspace-profile', [AutomationController::class, 'saveWorkspaceProfile'])->name('api.automations.business_profile.save');
     Route::post('/api/automations/instagram/rules', [AutomationController::class, 'saveInstagramRule'])->name('api.automations.ig.save');
     Route::post('/api/automations/instagram/rules/stop', [AutomationController::class, 'stopInstagramRule'])->name('api.automations.ig.stop');
 
@@ -252,6 +253,7 @@ Route::middleware(['auth', 'active.user'])->group(function () {
     Route::post('/api/dm-automation/ai-variants', [IgDmAutomationController::class, 'generateAiVariants'])->name('api.dm.ai_variants');
     Route::post('/api/dm-automation/targets/groups', [IgDmAutomationController::class, 'storeTargetGroup'])->name('api.dm.groups.store');
     Route::patch('/api/dm-automation/targets/groups/{group}', [IgDmAutomationController::class, 'updateTargetGroup'])->name('api.dm.groups.update');
+    Route::post('/api/dm-automation/targets/groups/{group}/ai-filter', [IgDmAutomationController::class, 'aiFilterTargetGroup'])->name('api.dm.groups.ai_filter');
     Route::patch('/api/dm-automation/targets/groups/{group}/items/{item}', [IgDmAutomationController::class, 'toggleTargetGroupItem'])->name('api.dm.groups.items.toggle');
     Route::delete('/api/dm-automation/targets/groups/{group}/items/{item}', [IgDmAutomationController::class, 'destroyTargetGroupItem'])->name('api.dm.groups.items.destroy');
     Route::delete('/api/dm-automation/targets/groups/{group}', [IgDmAutomationController::class, 'destroyTargetGroup'])->name('api.dm.groups.destroy');

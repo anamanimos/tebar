@@ -39,6 +39,7 @@
 
     <div style="display:flex;gap:8px;flex-wrap:wrap;">
       <button type="button" class="btn-secondary" id="btn-group-edit-meta" style="height:34px;padding:0 12px;font-size:12.5px;">Edit Grup</button>
+      <button type="button" class="btn-secondary" id="btn-group-ai-filter" style="height:34px;padding:0 12px;font-size:12.5px;">&#10023; Filter AI Relevansi</button>
       <button type="button" class="btn-secondary" id="btn-group-add-research" style="height:34px;padding:0 12px;font-size:12.5px;" {{ $senders->isEmpty() ? 'disabled' : '' }}>+ Tambah Target dari Keyword</button>
       <a href="{{ route('dm.campaigns.create', ['group_id' => $group->id]) }}" class="btn-primary" style="height:34px;padding:0 14px;font-size:12.5px;text-decoration:none;display:inline-flex;align-items:center;">Buat Campaign dari Grup Ini</a>
     </div>
@@ -100,6 +101,21 @@
               </td>
               <td style="max-width:300px;font-size:12px;color:var(--muted-text);">
                 <div style="white-space:normal;">{{ $item->biography ?: '—' }}</div>
+                @if ($item->ai_score !== null || $item->ai_reason || $item->engagement_status)
+                  <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:5px;">
+                    @if ($item->ai_score !== null)
+                      <span class="badge-type" style="font-size:10.5px;padding:1px 6px;{{ $item->ai_relevant ? 'background:#ecfdf5;color:#047857;' : 'background:#fef2f2;color:#b91c1c;' }}">
+                        AI {{ $item->ai_score }}%
+                      </span>
+                    @endif
+                    @if ($item->engagement_status && $item->engagement_status !== 'pending')
+                      <span class="badge-type" style="font-size:10.5px;padding:1px 6px;background:var(--surface-blue-tint);color:var(--primary);">{{ $item->engagement_status }}</span>
+                    @endif
+                    @if ($item->ai_reason)
+                      <span style="font-size:11px;color:var(--muted-text);">{{ $item->ai_reason }}</span>
+                    @endif
+                  </div>
+                @endif
               </td>
               <td style="font-size:12px;">
                 @if ($hasSentBefore)
@@ -135,10 +151,74 @@
       const csrf = document.querySelector('meta[name="csrf-token"]')?.content || '';
       const baseUrl = @json(url('/api/dm-automation/targets/groups/'.$group->id.'/items'));
       const updateGroupUrl = @json(route('api.dm.groups.update', $group));
+      const aiFilterUrl = @json(route('api.dm.groups.ai_filter', $group));
+      const defaultCriteriaPrompt = @json($businessProfile?->buildDefaultRelevancePrompt() ?? '');
       const groupId = @json($group->id);
       const currentGroupName = @json($group->name);
       const currentGroupKeyword = @json($group->keyword ?? '');
       const swalClass = { popup: 'tebar-swal-popup', title: 'tebar-swal-title', htmlContainer: 'tebar-swal-html', actions: 'tebar-swal-actions', confirmButton: 'btn-primary', cancelButton: 'btn-secondary' };
+
+      document.getElementById('btn-group-ai-filter')?.addEventListener('click', async () => {
+        const safeDef = String(defaultCriteriaPrompt || '').replace(/&/g, '&amp;').replace(/</g, '&lt;');
+        const res = await Swal.fire({
+          title: 'Filter Relevansi Akun dengan AI',
+          html: `
+            <div style="text-align:left;display:flex;flex-direction:column;gap:10px;margin-top:4px;">
+              <div>
+                <label style="display:block;font-size:12px;font-weight:600;color:#0f172a;margin-bottom:4px;">Kriteria Target yang Diinginkan &amp; Yang Ditolak</label>
+                <textarea id="swal-ai-criteria" style="width:100%;min-height:86px;padding:8px 10px;border:1px solid #cbd5e1;border-radius:8px;font-size:12.5px;" placeholder="cth: Cari sekolah, HRD kantor, atau panitia acara yang berpotensi pesan seragam. Tolak sesama konveksi/reseller.">${safeDef}</textarea>
+              </div>
+              <div style="display:grid;grid-template-columns:1fr 110px;gap:8px;">
+                <div>
+                  <label style="display:block;font-size:12px;font-weight:600;color:#0f172a;margin-bottom:4px;">Blacklist Kata (opsional)</label>
+                  <input id="swal-ai-blacklist" type="text" placeholder="konveksi, reseller, slot" style="width:100%;height:34px;padding:0 10px;border:1px solid #cbd5e1;border-radius:8px;font-size:12.5px;" />
+                </div>
+                <div>
+                  <label style="display:block;font-size:12px;font-weight:600;color:#0f172a;margin-bottom:4px;">Min Skor AI</label>
+                  <input id="swal-ai-minscore" type="number" min="30" max="95" value="70" style="width:100%;height:34px;padding:0 10px;border:1px solid #cbd5e1;border-radius:8px;font-size:12.5px;" />
+                </div>
+              </div>
+            </div>
+          `,
+          showCancelButton: true,
+          confirmButtonText: 'Jalankan Filter AI',
+          cancelButtonText: 'Batal',
+          buttonsStyling: false,
+          customClass: swalClass,
+          preConfirm: async () => {
+            const criteria = document.getElementById('swal-ai-criteria')?.value?.trim() || '';
+            if (!criteria) {
+              Swal.showValidationMessage('Kriteria target wajib diisi.');
+              return false;
+            }
+            const blacklist = (document.getElementById('swal-ai-blacklist')?.value || '').split(',').map((s) => s.trim()).filter(Boolean);
+            const minScore = Number(document.getElementById('swal-ai-minscore')?.value || 70);
+            try {
+              const r = await fetch(aiFilterUrl, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-CSRF-TOKEN': csrf },
+                body: JSON.stringify({ criteria, blacklist_keywords: blacklist, min_score: minScore, uncheck_irrelevant: true }),
+              });
+              const d = await r.json().catch(() => ({}));
+              if (!r.ok || !d.ok) throw new Error(d.message || 'Gagal menjalankan filter AI.');
+              return d;
+            } catch (err) {
+              Swal.showValidationMessage(err.message);
+              return false;
+            }
+          },
+        });
+        if (res.isConfirmed && res.value) {
+          await Swal.fire({
+            icon: 'success',
+            title: 'Filter AI Selesai',
+            text: res.value.message,
+            buttonsStyling: false,
+            customClass: swalClass,
+          });
+          window.location.reload();
+        }
+      });
 
       document.getElementById('btn-group-edit-meta')?.addEventListener('click', async () => {
         const res = await Swal.fire({

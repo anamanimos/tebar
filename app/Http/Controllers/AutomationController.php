@@ -12,6 +12,7 @@ use App\Services\IgAutomationService;
 use App\Services\IgDmAutomationService;
 use App\Services\TebarAccountService;
 use App\Services\WorkspaceContextResolver;
+use App\Services\WorkspaceGrowthAdvisorService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
@@ -24,6 +25,7 @@ class AutomationController extends Controller
         private readonly IgDmAutomationService $dmService,
         private readonly TebarAccountService $accountService,
         private readonly WorkspaceContextResolver $workspaceResolver,
+        private readonly WorkspaceGrowthAdvisorService $growthAdvisor,
     ) {}
 
     /**
@@ -121,6 +123,35 @@ class AutomationController extends Controller
         $dmStatsData = $this->dmService->getWorkspaceStats($user, $workspaceId);
         $dmTargetGroups = $this->dmService->listTargetGroups($user, $workspaceId);
         $dmSendersCount = $this->dmService->listEligibleAiograpiSenders($user, $workspaceId)->count();
+        $businessProfile = $this->growthAdvisor->getProfile($workspaceId);
+
+        $growthStats = [];
+        if (IgAutomationLog::tableReady() && $igConnections->isNotEmpty()) {
+            $connIds = $igConnections->pluck('id')->all();
+            $followHour = IgAutomationLog::query()
+                ->whereIn('instagram_connection_id', $connIds)
+                ->where('event_type', 'growth.follow')
+                ->where('status', 'sent')
+                ->where('executed_at', '>=', now()->subHour())
+                ->selectRaw('instagram_connection_id, COUNT(*) as cnt')
+                ->groupBy('instagram_connection_id')
+                ->pluck('cnt', 'instagram_connection_id');
+            $likeHour = IgAutomationLog::query()
+                ->whereIn('instagram_connection_id', $connIds)
+                ->where('event_type', 'growth.like')
+                ->where('status', 'sent')
+                ->where('executed_at', '>=', now()->subHour())
+                ->selectRaw('instagram_connection_id, COUNT(*) as cnt')
+                ->groupBy('instagram_connection_id')
+                ->pluck('cnt', 'instagram_connection_id');
+
+            foreach ($connIds as $cid) {
+                $growthStats[(int) $cid] = [
+                    'follow_hour' => (int) ($followHour[$cid] ?? 0),
+                    'like_hour' => (int) ($likeHour[$cid] ?? 0),
+                ];
+            }
+        }
 
         return view('automations.index', [
             'activeNav' => 'automations',
@@ -134,6 +165,9 @@ class AutomationController extends Controller
             'templates' => $templates,
             'logs' => $logs,
             'scrollLikeStats' => $scrollLikeStats,
+            'growthStats' => $growthStats,
+            'businessProfile' => $businessProfile,
+            'discoverySources' => IgDmAutomationService::TARGET_SEARCH_SOURCES,
             'webhookUrl' => route('webhooks.aiograpi'),
             'dmStatsData' => $dmStatsData,
             'dmTargetGroups' => $dmTargetGroups,
@@ -203,13 +237,68 @@ class AutomationController extends Controller
     }
 
     /**
-     * Save and opt-in start/stop an Instagram Aiograpi automation rule (New Follower DM, Auto-Reply DM, or Scroll & Auto-Like).
+     * Save Workspace Business Profile (optionally generating AI keyword & strategy suggestions).
+     */
+    public function saveWorkspaceProfile(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'business_name' => ['required', 'string', 'max:180'],
+            'industry' => ['nullable', 'string', 'max:120'],
+            'business_description' => ['required', 'string', 'max:2000'],
+            'ideal_audience' => ['required', 'string', 'max:1500'],
+            'avoid_audience' => ['nullable', 'string', 'max:1000'],
+            'target_locations' => ['nullable', 'string', 'max:255'],
+            'brand_tone' => ['nullable', 'string', 'max:120'],
+            'generate_ai' => ['nullable', 'boolean'],
+        ]);
+
+        $workspaceId = $this->activeWorkspaceId($request);
+        if (! $workspaceId) {
+            return response()->json(['ok' => false, 'message' => 'Pilih workspace aktif terlebih dahulu.'], 422);
+        }
+
+        try {
+            $profile = $this->growthAdvisor->saveProfile($request->user(), $workspaceId, $validated);
+            $aiSuggestion = null;
+            if (! empty($validated['generate_ai'])) {
+                $aiSuggestion = $this->growthAdvisor->generateSuggestions($profile, $request->user()?->id);
+                $profile->refresh();
+            }
+
+            return response()->json([
+                'ok' => true,
+                'message' => $aiSuggestion
+                    ? 'Profil bisnis disimpan & '.count($aiSuggestion['suggestions']).' kata kunci disarankan oleh AI.'
+                    : 'Detail bisnis workspace berhasil disimpan.',
+                'profile' => [
+                    'id' => $profile->id,
+                    'workspace_id' => $profile->workspace_id,
+                    'business_name' => $profile->business_name,
+                    'industry' => $profile->industry,
+                    'business_description' => $profile->business_description,
+                    'ideal_audience' => $profile->ideal_audience,
+                    'avoid_audience' => $profile->avoid_audience,
+                    'target_locations' => $profile->target_locations,
+                    'brand_tone' => $profile->brand_tone,
+                    'suggested_keywords' => $profile->suggested_keywords ?? [],
+                    'ai_strategy_summary' => $profile->ai_strategy_summary,
+                    'default_relevance_prompt' => $profile->buildDefaultRelevancePrompt(),
+                ],
+                'ai_suggestion' => $aiSuggestion,
+            ]);
+        } catch (Throwable $e) {
+            return response()->json(['ok' => false, 'message' => $e->getMessage()], 422);
+        }
+    }
+
+    /**
+     * Save and opt-in start/stop an Instagram Aiograpi automation rule (New Follower DM, Auto-Reply DM, Scroll & Auto-Like, or AI Auto-Growth).
      */
     public function saveInstagramRule(Request $request): JsonResponse
     {
         $validated = $request->validate([
             'instagram_connection_id' => ['required', 'integer', 'min:1'],
-            'type' => ['required', 'string', 'in:new_follower,auto_reply_dm,scroll_like'],
+            'type' => ['required', 'string', 'in:new_follower,auto_reply_dm,scroll_like,auto_growth'],
             'is_enabled' => ['required', 'boolean'],
             'reply_mode' => ['nullable', 'string', 'in:template,agent'],
             'agent_id' => ['nullable', 'integer', 'min:1'],
@@ -233,6 +322,25 @@ class AutomationController extends Controller
             'active_hours_enabled' => ['nullable', 'boolean'],
             'active_start_time' => ['nullable', 'regex:/^([01]?\d|2[0-3]):[0-5]\d$/'],
             'active_end_time' => ['nullable', 'regex:/^([01]?\d|2[0-3]):[0-5]\d$/'],
+            'growth_actions' => ['nullable', 'array'],
+            'growth_actions.follow' => ['nullable', 'boolean'],
+            'growth_actions.like' => ['nullable', 'boolean'],
+            'discovery_sources' => ['nullable', 'array'],
+            'discovery_sources.*.keyword' => ['nullable', 'string', 'max:120'],
+            'discovery_sources.*.source' => ['nullable', 'string', 'max:40'],
+            'target_group_id' => ['nullable', 'integer', 'min:1'],
+            'auto_create_group' => ['nullable', 'boolean'],
+            'ai_filter_enabled' => ['nullable', 'boolean'],
+            'ai_filter_prompt' => ['nullable', 'string', 'max:2000'],
+            'ai_min_score' => ['nullable', 'integer', 'min:1', 'max:100'],
+            'blacklist_keywords' => ['nullable', 'array'],
+            'blacklist_keywords.*' => ['nullable', 'string', 'max:100'],
+            'min_followers' => ['nullable', 'integer', 'min:0'],
+            'max_followers' => ['nullable', 'integer', 'min:0'],
+            'skip_private_accounts' => ['nullable', 'boolean'],
+            'max_follows_per_hour' => ['nullable', 'integer', 'min:1', 'max:30'],
+            'max_follows_per_day' => ['nullable', 'integer', 'min:1', 'max:150'],
+            'likes_per_target' => ['nullable', 'integer', 'min:1', 'max:3'],
         ]);
 
         $workspaceId = $this->activeWorkspaceId($request);
@@ -273,10 +381,11 @@ class AutomationController extends Controller
             $label = match ($rule->type) {
                 IgAutomationRule::TYPE_NEW_FOLLOWER => 'Auto DM Follower Baru',
                 IgAutomationRule::TYPE_SCROLL_LIKE => 'Scroll & Auto-Like',
+                IgAutomationRule::TYPE_AUTO_GROWTH => 'Auto-Follow & Auto-Like (AI Filter)',
                 default => 'Auto Respon DM',
             };
-            $suffix = $rule->type === IgAutomationRule::TYPE_SCROLL_LIKE
-                ? ' (berjalan acak sesuai jam aktif).'
+            $suffix = in_array($rule->type, [IgAutomationRule::TYPE_SCROLL_LIKE, IgAutomationRule::TYPE_AUTO_GROWTH], true)
+                ? ' (berjalan acak sesuai jam aktif & filter AI).'
                 : ' & tersambung ke Aiograpi.';
 
             return response()->json([
@@ -288,6 +397,7 @@ class AutomationController extends Controller
                     'id' => $rule->id,
                     'is_enabled' => $rule->is_enabled,
                     'type' => $rule->type,
+                    'target_group_id' => $rule->target_group_id,
                     'last_error' => $rule->last_error,
                 ],
             ]);
@@ -306,7 +416,7 @@ class AutomationController extends Controller
     {
         $validated = $request->validate([
             'instagram_connection_id' => ['required', 'integer', 'min:1'],
-            'type' => ['required', 'string', 'in:new_follower,auto_reply_dm,scroll_like'],
+            'type' => ['required', 'string', 'in:new_follower,auto_reply_dm,scroll_like,auto_growth'],
         ]);
 
         $conn = InstagramConnection::query()

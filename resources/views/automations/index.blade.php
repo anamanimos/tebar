@@ -398,6 +398,13 @@
         $slRule = $rulesMap[$conn->id.':scroll_like'] ?? null;
         $slStat = $scrollLikeStats[(int) $conn->id] ?? ['hour' => 0, 'day' => 0];
 
+        $grRule = $rulesMap[$conn->id.':auto_growth'] ?? null;
+        $grStat = $growthStats[(int) $conn->id] ?? ['follow_hour' => 0, 'like_hour' => 0];
+        $grSourcesText = collect(is_array($grRule?->discovery_sources) ? $grRule->discovery_sources : [])
+            ->map(fn ($s) => is_array($s) ? trim(($s['keyword'] ?? '').' | '.($s['source'] ?? 'hashtag_recent')) : '')
+            ->filter()
+            ->implode("\n");
+
         return [
             'id' => (int) $conn->id,
             'session_name' => (string) $conn->session_name,
@@ -446,9 +453,41 @@
                 'active_end_time' => (string) ($slRule?->active_end_time ?? '21:00'),
                 'likes_last_hour' => (int) ($slStat['hour'] ?? 0),
                 'likes_today' => (int) ($slStat['day'] ?? 0),
+                'ai_filter_enabled' => $slRule ? (bool) $slRule->ai_filter_enabled : false,
+                'ai_filter_prompt' => (string) ($slRule?->ai_filter_prompt ?? ''),
+                'ai_min_score' => (int) ($slRule?->ai_min_score ?? 70),
+                'blacklist_text' => is_array($slRule?->blacklist_keywords) ? implode(', ', $slRule->blacklist_keywords) : '',
                 'next_run_wib' => $slRule?->next_run_at?->setTimezone('Asia/Jakarta')->format('d M H:i').' WIB',
                 'last_triggered_wib' => $slRule?->last_triggered_at?->setTimezone('Asia/Jakarta')->format('d M H:i').' WIB',
                 'last_error' => $slRule?->last_error,
+            ],
+            'auto_growth' => [
+                'is_enabled' => $grRule ? (bool) $grRule->is_enabled : false,
+                'follow' => is_array($grRule?->growth_actions) ? ! empty($grRule->growth_actions['follow']) : true,
+                'like' => is_array($grRule?->growth_actions) ? ! empty($grRule->growth_actions['like']) : true,
+                'likes_per_target' => (int) ($grRule?->likes_per_target ?? 2),
+                'sources_text' => $grSourcesText,
+                'target_group_id' => $grRule?->target_group_id ? (string) $grRule->target_group_id : '',
+                'auto_create_group' => $grRule ? (bool) ($grRule->auto_create_group ?? true) : true,
+                'ai_filter_enabled' => $grRule ? (bool) ($grRule->ai_filter_enabled ?? true) : true,
+                'ai_filter_prompt' => (string) ($grRule?->ai_filter_prompt ?? ($businessProfile?->buildDefaultRelevancePrompt() ?? '')),
+                'ai_min_score' => (int) ($grRule?->ai_min_score ?? 70),
+                'blacklist_text' => is_array($grRule?->blacklist_keywords) ? implode(', ', $grRule->blacklist_keywords) : '',
+                'skip_private_accounts' => $grRule ? (bool) ($grRule->skip_private_accounts ?? true) : true,
+                'max_follows_per_hour' => (int) ($grRule?->max_follows_per_hour ?? 5),
+                'max_follows_per_day' => (int) ($grRule?->max_follows_per_day ?? 25),
+                'max_likes_per_hour' => (int) ($grRule?->max_likes_per_hour ?? 10),
+                'max_likes_per_day' => (int) ($grRule?->max_likes_per_day ?? 60),
+                'delay_min_seconds' => (int) ($grRule?->delay_min_seconds ?? 180),
+                'delay_max_seconds' => (int) ($grRule?->delay_max_seconds ?? 420),
+                'active_hours_enabled' => $grRule ? (bool) $grRule->active_hours_enabled : true,
+                'active_start_time' => (string) ($grRule?->active_start_time ?? '08:00'),
+                'active_end_time' => (string) ($grRule?->active_end_time ?? '21:00'),
+                'follows_last_hour' => (int) ($grStat['follow_hour'] ?? 0),
+                'likes_last_hour' => (int) ($grStat['like_hour'] ?? 0),
+                'next_run_wib' => $grRule?->next_run_at?->setTimezone('Asia/Jakarta')->format('d M H:i').' WIB',
+                'last_triggered_wib' => $grRule?->last_triggered_at?->setTimezone('Asia/Jakarta')->format('d M H:i').' WIB',
+                'last_error' => $grRule?->last_error,
             ],
         ];
     })->values()->all();
@@ -459,6 +498,20 @@
     $activeNewFollower = array_values(array_filter($igAccountsState, fn ($a) => $a['new_follower']['is_enabled']));
     $activeScrollFeed = array_values(array_filter($igAccountsState, fn ($a) => $a['scroll_like']['is_enabled'] && $a['scroll_like']['scroll_source'] === 'feed'));
     $activeScrollExplore = array_values(array_filter($igAccountsState, fn ($a) => $a['scroll_like']['is_enabled'] && $a['scroll_like']['scroll_source'] !== 'feed'));
+    $activeAutoGrowth = array_values(array_filter($igAccountsState, fn ($a) => $a['auto_growth']['is_enabled']));
+
+    $bizProfileState = $businessProfile ? [
+        'business_name' => (string) ($businessProfile->business_name ?? ''),
+        'industry' => (string) ($businessProfile->industry ?? ''),
+        'business_description' => (string) ($businessProfile->business_description ?? ''),
+        'ideal_audience' => (string) ($businessProfile->ideal_audience ?? ''),
+        'avoid_audience' => (string) ($businessProfile->avoid_audience ?? ''),
+        'target_locations' => (string) ($businessProfile->target_locations ?? ''),
+        'brand_tone' => (string) ($businessProfile->brand_tone ?? ''),
+        'suggested_keywords' => is_array($businessProfile->suggested_keywords) ? $businessProfile->suggested_keywords : [],
+        'ai_strategy_summary' => (string) ($businessProfile->ai_strategy_summary ?? ''),
+        'default_relevance_prompt' => $businessProfile->buildDefaultRelevancePrompt(),
+    ] : null;
 
     $dmSummary = $dmStatsData['summary'] ?? [];
     $dmCampaigns = $dmStatsData['campaigns'] ?? [];
@@ -496,10 +549,39 @@
 
   <!-- PLATFORM 1: INSTAGRAM (AIOGRAPI) -->
   <div id="auto-panel-instagram" class="auto-panel" @if($activePlatform !== 'instagram') hidden @endif>
-    <div style="margin-bottom:14px;">
-      <h2 style="margin:0;font-size:15.5px;font-weight:700;color:var(--heading);">Automation Instagram</h2>
-      <p style="margin:2px 0 0;font-size:12.5px;color:var(--muted-text);">Pilih satu kartu di bawah, pilih akun Instagram di modal, sesuaikan balasannya, lalu aktifkan.</p>
+    <div style="margin-bottom:14px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+      <div>
+        <h2 style="margin:0;font-size:15.5px;font-weight:700;color:var(--heading);">Automation Instagram</h2>
+        <p style="margin:2px 0 0;font-size:12.5px;color:var(--muted-text);">Pilih satu kartu di bawah, pilih akun Instagram di modal, sesuaikan balasannya, lalu aktifkan.</p>
+      </div>
     </div>
+
+    <!-- Detail Bisnis Workspace & AI Keyword Advisor Card -->
+    <section class="card" style="padding:14px 18px;margin-bottom:18px;display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;background:linear-gradient(135deg,#f8fafc 0%,#eff6ff 100%);border-color:var(--border-blue-tint);">
+      <div style="min-width:0;flex:1;">
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          <strong style="font-size:13.5px;color:var(--heading);">
+            Detail Bisnis Workspace: {{ !empty($bizProfileState['business_name']) ? $bizProfileState['business_name'] : 'Belum Diatur' }}
+          </strong>
+          @if (!empty($bizProfileState['industry']))
+            <span class="badge-type">{{ $bizProfileState['industry'] }}</span>
+          @endif
+          @if (!empty($bizProfileState['suggested_keywords']))
+            <span class="auto-active-pill">{{ count($bizProfileState['suggested_keywords']) }} saran keyword AI</span>
+          @endif
+        </div>
+        <p style="margin:3px 0 0;font-size:12px;color:var(--muted-text);">
+          {{ !empty($bizProfileState['ideal_audience'])
+              ? 'Target: '.\Illuminate\Support\Str::limit($bizProfileState['ideal_audience'], 130)
+              : 'Lengkapi detail bisnis workspace agar AI otomatis menyarankan kata kunci Auto-Follow, Auto-Like, & filter prospek relevan.' }}
+        </p>
+      </div>
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+        <button type="button" class="btn-secondary" id="btn-open-biz-profile-modal" style="height:33px;padding:0 13px;font-size:12.5px;background:#fff;">
+          {{ $bizProfileState ? 'Kelola Detail Bisnis & Saran AI' : '+ Atur Detail Bisnis & Saran AI' }}
+        </button>
+      </div>
+    </section>
 
     @if (empty($igAccountsState))
       <section class="card" style="padding:28px 20px;text-align:center;margin-bottom:18px;">
@@ -647,6 +729,20 @@
           </div>
           <span style="color:var(--muted-text);font-size:16px;">&rsaquo;</span>
         </button>
+
+        <button type="button" class="auto-preset-card js-open-preset {{ count($activeAutoGrowth) > 0 ? 'is-active' : '' }}" data-preset="auto_growth" {{ empty($igAccountsState) ? 'disabled' : '' }}>
+          <div class="auto-preset-body">
+            <div class="auto-preset-title">
+              <span>Auto-Follow &amp; Auto-Like Target Relevan (AI Filter)</span>
+              @if (count($activeAutoGrowth) > 0)
+                <span class="auto-active-pill">{{ count($activeAutoGrowth) }} aktif</span>
+              @endif
+            </div>
+            <div class="auto-preset-sub">Riset keyword &rarr; saring AI &rarr; auto buat Grup Target &rarr; Follow &amp; Like aman</div>
+            <span class="auto-preset-bubble">&#10023; Otomatis mencari prospek sesuai Detail Bisnis Workspace</span>
+          </div>
+          <span style="color:var(--muted-text);font-size:16px;">&rsaquo;</span>
+        </button>
       </div>
     </div>
 
@@ -717,6 +813,9 @@
                   $evLabel = match ($log->event_type) {
                       'follower.new' => 'Follower Baru',
                       'scroll.like' => 'Scroll & Like',
+                      'growth.follow' => 'Auto-Follow',
+                      'growth.like' => 'Auto-Like Target',
+                      'growth.discovery' => 'Discovery AI',
                       default => 'DM Masuk',
                   };
                   $accLabel = $log->connection ? '@'.($log->connection->username ?: $log->connection->session_name) : '-';
@@ -1023,6 +1122,142 @@
                   </div>
                 </div>
               </div>
+
+              <div class="auto-action-row">
+                <div class="auto-action-head">
+                  <div>
+                    <div style="font-size:12.5px;font-weight:700;color:var(--heading);">Filter Relevansi AI (Opsional)</div>
+                    <div style="font-size:11px;color:var(--muted-text);">Saring caption &amp; profil sebelum Auto-Like agar tidak menyukai spam/kompetitor.</div>
+                  </div>
+                  <label class="auto-switch">
+                    <input type="checkbox" id="modal-sl-ai-enabled" />
+                    <span class="auto-switch-slider"></span>
+                  </label>
+                </div>
+                <div id="modal-sl-ai-wrap" style="display:none;flex-direction:column;gap:8px;">
+                  <div>
+                    <label for="modal-sl-ai-prompt" style="display:block;font-size:11.5px;color:var(--muted-text);margin-bottom:3px;">Kriteria Postingan yang Disukai</label>
+                    <textarea id="modal-sl-ai-prompt" class="field-control" style="min-height:58px;padding:7px 9px;font-size:12px;" placeholder="cth: Sukai postingan sekolah, kantor, atau acara yang butuh seragam. Tolak sesama konveksi."></textarea>
+                  </div>
+                  <div>
+                    <label for="modal-sl-blacklist" style="display:block;font-size:11.5px;color:var(--muted-text);margin-bottom:3px;">Kata Blacklist Cepat (pisah koma)</label>
+                    <input type="text" id="modal-sl-blacklist" class="field-control" style="height:32px;font-size:12px;" placeholder="cth: konveksi, reseller, slot, grosir" />
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Opsi Auto-Follow & Auto-Like + Auto-Grouping (AI Filter) -->
+            <div id="modal-box-growth-opts" style="display:none;flex-direction:column;gap:10px;">
+              <div class="auto-action-row">
+                <div style="font-size:12.5px;font-weight:700;color:var(--heading);">Aksi Otomatis per Target Lolos Filter</div>
+                <div style="display:flex;align-items:center;gap:16px;flex-wrap:wrap;">
+                  <label style="display:inline-flex;align-items:center;gap:6px;font-size:12.5px;cursor:pointer;">
+                    <input type="checkbox" id="modal-gr-do-follow" checked style="width:15px;height:15px;accent-color:var(--primary);" />
+                    <span>Auto Follow</span>
+                  </label>
+                  <label style="display:inline-flex;align-items:center;gap:6px;font-size:12.5px;cursor:pointer;">
+                    <input type="checkbox" id="modal-gr-do-like" checked style="width:15px;height:15px;accent-color:var(--primary);" />
+                    <span>Auto Like Post Terbaru</span>
+                  </label>
+                  <div style="display:inline-flex;align-items:center;gap:5px;font-size:12px;color:var(--muted-text);">
+                    <span>Jumlah Like:</span>
+                    <input type="number" id="modal-gr-likes-per-target" class="field-control" min="1" max="3" value="2" style="width:54px;height:28px;font-size:12px;" />
+                  </div>
+                </div>
+              </div>
+
+              <div class="auto-action-row">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+                  <label for="modal-gr-sources" style="font-size:12.5px;font-weight:700;color:var(--heading);">Kata Kunci Target (1 per baris)</label>
+                  <button type="button" class="filter-clear-link" id="btn-gr-use-ai-keywords" style="font-size:11.5px;font-weight:600;">&#10023; Isi dari Saran AI Workspace</button>
+                </div>
+                <textarea id="modal-gr-sources" class="field-control" style="min-height:76px;padding:8px 10px;font-size:12px;font-family:var(--font-mono);" placeholder="seragammalang | hashtag_recent&#10;hrdjakarta | search_users&#10;osissma | hashtag_top"></textarea>
+                <div style="font-size:11px;color:var(--muted-text);">Format opsional: <code>kata kunci | sumber</code> (<code>hashtag_recent</code>, <code>hashtag_top</code>, <code>search_users</code>, <code>media_search</code>, <code>user_followers</code>).</div>
+              </div>
+
+              <div class="auto-action-row">
+                <label for="modal-gr-group-id" style="font-size:12.5px;font-weight:700;color:var(--heading);">Grup Target Otomatis (Instagram Grouping)</label>
+                <select id="modal-gr-group-id" class="field-control" style="height:34px;font-size:12.5px;">
+                  <option value="">-- Buat Grup Target Otomatis untuk Akun Ini --</option>
+                  @foreach ($dmGroups as $grp)
+                    <option value="{{ $grp['id'] }}">{{ $grp['name'] }} ({{ $grp['selected_count'] }}/{{ $grp['total_count'] }})</option>
+                  @endforeach
+                </select>
+                <div style="font-size:11px;color:var(--muted-text);">Akun yang lolos filter AI otomatis disimpan ke grup ini &rarr; bisa dipakai langsung untuk Campaign DM.</div>
+              </div>
+
+              <div class="auto-action-row">
+                <div class="auto-action-head">
+                  <div>
+                    <div style="font-size:12.5px;font-weight:700;color:var(--heading);">Filter Relevansi AI</div>
+                    <div style="font-size:11px;color:var(--muted-text);">Hanya akun dengan skor AI &ge; threshold yang masuk grup &amp; di-follow/like.</div>
+                  </div>
+                  <label class="auto-switch">
+                    <input type="checkbox" id="modal-gr-ai-enabled" checked />
+                    <span class="auto-switch-slider"></span>
+                  </label>
+                </div>
+                <div>
+                  <label for="modal-gr-ai-prompt" style="display:block;font-size:11.5px;color:var(--muted-text);margin-bottom:3px;">Kriteria Akun Target Relevan</label>
+                  <textarea id="modal-gr-ai-prompt" class="field-control" style="min-height:62px;padding:7px 9px;font-size:12px;" placeholder="Jelaskan target akun yang relevan & yang harus ditolak AI..."></textarea>
+                </div>
+                <div style="display:grid;grid-template-columns:1fr 120px;gap:8px;">
+                  <div>
+                    <label for="modal-gr-blacklist" style="display:block;font-size:11.5px;color:var(--muted-text);margin-bottom:3px;">Blacklist Kata (pisah koma)</label>
+                    <input type="text" id="modal-gr-blacklist" class="field-control" style="height:32px;font-size:12px;" placeholder="konveksi, reseller, slot" />
+                  </div>
+                  <div>
+                    <label for="modal-gr-ai-min-score" style="display:block;font-size:11.5px;color:var(--muted-text);margin-bottom:3px;">Min Skor AI</label>
+                    <input type="number" id="modal-gr-ai-min-score" class="field-control" min="30" max="95" value="70" style="height:32px;font-size:12px;" />
+                  </div>
+                </div>
+                <label style="display:inline-flex;align-items:center;gap:6px;font-size:11.5px;color:var(--body);cursor:pointer;">
+                  <input type="checkbox" id="modal-gr-skip-private" checked style="width:14px;height:14px;accent-color:var(--primary);" />
+                  <span>Lewati akun Instagram Private secara otomatis</span>
+                </label>
+              </div>
+
+              <div class="auto-action-row">
+                <div style="font-size:12.5px;font-weight:700;color:var(--heading);">Batas Keamanan Follow, Like &amp; Jam Aktif WIB</div>
+                <div style="display:grid;grid-template-columns:repeat(3, 1fr);gap:8px;">
+                  <div>
+                    <label for="modal-gr-follow-hour" style="display:block;font-size:11px;color:var(--muted-text);margin-bottom:2px;">Follow/Jam</label>
+                    <input type="number" id="modal-gr-follow-hour" class="field-control" min="1" max="30" value="5" style="height:32px;font-size:12px;" />
+                  </div>
+                  <div>
+                    <label for="modal-gr-follow-day" style="display:block;font-size:11px;color:var(--muted-text);margin-bottom:2px;">Follow/Hari</label>
+                    <input type="number" id="modal-gr-follow-day" class="field-control" min="1" max="150" value="25" style="height:32px;font-size:12px;" />
+                  </div>
+                  <div>
+                    <label for="modal-gr-like-hour" style="display:block;font-size:11px;color:var(--muted-text);margin-bottom:2px;">Like/Jam</label>
+                    <input type="number" id="modal-gr-like-hour" class="field-control" min="1" max="60" value="10" style="height:32px;font-size:12px;" />
+                  </div>
+                  <div>
+                    <label for="modal-gr-like-day" style="display:block;font-size:11px;color:var(--muted-text);margin-bottom:2px;">Like/Hari</label>
+                    <input type="number" id="modal-gr-like-day" class="field-control" min="1" max="300" value="60" style="height:32px;font-size:12px;" />
+                  </div>
+                  <div>
+                    <label for="modal-gr-delay-min" style="display:block;font-size:11px;color:var(--muted-text);margin-bottom:2px;">Jeda Min (dtk)</label>
+                    <input type="number" id="modal-gr-delay-min" class="field-control" min="45" max="3600" value="180" style="height:32px;font-size:12px;" />
+                  </div>
+                  <div>
+                    <label for="modal-gr-delay-max" style="display:block;font-size:11px;color:var(--muted-text);margin-bottom:2px;">Jeda Maks (dtk)</label>
+                    <input type="number" id="modal-gr-delay-max" class="field-control" min="45" max="7200" value="420" style="height:32px;font-size:12px;" />
+                  </div>
+                </div>
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding-top:4px;">
+                  <label style="display:inline-flex;align-items:center;gap:6px;font-size:11.5px;color:var(--body);cursor:pointer;">
+                    <input type="checkbox" id="modal-gr-active-enabled" checked style="width:14px;height:14px;accent-color:var(--primary);" />
+                    <span>Aktif jam (WIB):</span>
+                  </label>
+                  <div style="display:flex;align-items:center;gap:6px;">
+                    <input type="time" id="modal-gr-start-time" class="field-control" value="08:00" style="height:30px;font-size:12px;width:100px;" />
+                    <span style="font-size:11.5px;color:var(--muted-text);">&ndash;</span>
+                    <input type="time" id="modal-gr-end-time" class="field-control" value="21:00" style="height:30px;font-size:12px;width:100px;" />
+                  </div>
+                </div>
+              </div>
             </div>
           </div>
 
@@ -1079,13 +1314,85 @@
     </div>
   </div>
 
+  <!-- MODAL DETAIL BISNIS WORKSPACE & AI KEYWORD ADVISOR -->
+  <div class="modal-backdrop" id="workspace-business-modal" role="dialog" aria-modal="true" aria-labelledby="biz-modal-title" data-backdrop="static">
+    <div class="modal-card" style="max-width:740px;width:100%;max-height:90vh;display:flex;flex-direction:column;">
+      <div class="modal-head" style="padding:16px 22px;flex-shrink:0;">
+        <div>
+          <div style="font-size:11.5px;font-weight:600;color:var(--muted-text);">AI Growth &amp; Targeting Advisor</div>
+          <h3 id="biz-modal-title" style="margin:2px 0 0;font-size:17px;">Detail Bisnis Workspace &amp; Saran Kata Kunci AI</h3>
+        </div>
+        <button type="button" class="btn-icon" style="width:30px;height:30px;flex-shrink:0;" id="btn-close-biz-modal" aria-label="Tutup">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+
+      <div class="modal-body" style="padding:18px 22px;gap:12px;overflow-y:auto;">
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+          <div class="field-group">
+            <label for="biz-name">Nama Bisnis / Brand *</label>
+            <input type="text" id="biz-name" class="field-control" value="{{ $bizProfileState['business_name'] ?? '' }}" placeholder="cth: Seragam Malang / PT Maju Jaya" />
+          </div>
+          <div class="field-group">
+            <label for="biz-industry">Bidang Usaha</label>
+            <input type="text" id="biz-industry" class="field-control" value="{{ $bizProfileState['industry'] ?? '' }}" placeholder="cth: Konveksi Seragam & Wearpack" />
+          </div>
+        </div>
+
+        <div class="field-group">
+          <label for="biz-desc">Deskripsi Produk / Jasa &amp; Keunggulan *</label>
+          <textarea id="biz-desc" class="field-control" style="min-height:68px;padding:8px 10px;" placeholder="Jelaskan apa yang dijual, minimal order, dan keunggulan utama...">{{ $bizProfileState['business_description'] ?? '' }}</textarea>
+        </div>
+
+        <div class="field-group">
+          <label for="biz-ideal">Target Audiens Ideal (Akun yang Ingin Didekati) *</label>
+          <textarea id="biz-ideal" class="field-control" style="min-height:60px;padding:8px 10px;" placeholder="cth: Kepala sekolah, pembina OSIS/Pramuka, HRD pabrik, panitia event, klinik...">{{ $bizProfileState['ideal_audience'] ?? '' }}</textarea>
+        </div>
+
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+          <div class="field-group">
+            <label for="biz-avoid">Akun yang Harus Ditolak / Blacklist</label>
+            <input type="text" id="biz-avoid" class="field-control" value="{{ $bizProfileState['avoid_audience'] ?? '' }}" placeholder="cth: Sesama konveksi, toko kain, reseller, spam" />
+          </div>
+          <div class="field-group">
+            <label for="biz-loc">Area / Lokasi Fokus (Opsional)</label>
+            <input type="text" id="biz-loc" class="field-control" value="{{ $bizProfileState['target_locations'] ?? '' }}" placeholder="cth: Malang, Surabaya, Jawa Timur" />
+          </div>
+        </div>
+
+        <div id="biz-ai-result-box" style="padding:12px 14px;border-radius:10px;border:1px solid var(--border-blue-tint);background:var(--surface-blue-tint);{{ empty($bizProfileState['suggested_keywords']) ? 'display:none;' : '' }}">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;flex-wrap:wrap;">
+            <strong style="font-size:12.5px;color:var(--primary);">&#10023; Saran Strategi &amp; Kata Kunci AI</strong>
+            <button type="button" class="btn-primary" id="btn-biz-apply-to-growth" style="height:28px;padding:0 11px;font-size:11.5px;">Terapkan ke Auto-Follow &amp; Like &rarr;</button>
+          </div>
+          <p id="biz-ai-summary" style="margin:0 0 8px;font-size:12px;color:var(--heading);line-height:1.45;">{{ $bizProfileState['ai_strategy_summary'] ?? '' }}</p>
+          <div id="biz-ai-keywords-list" style="display:flex;flex-wrap:wrap;gap:6px;">
+            @foreach (($bizProfileState['suggested_keywords'] ?? []) as $kwItem)
+              <span class="badge-type" style="background:#fff;font-size:11.5px;">{{ $kwItem['keyword'] ?? '' }} &middot; {{ $kwItem['source'] ?? '' }} ({{ $kwItem['recommended_action'] ?? 'follow_and_like' }})</span>
+            @endforeach
+          </div>
+        </div>
+      </div>
+
+      <div class="modal-foot" style="justify-content:space-between;padding:12px 22px;border-top:1px solid var(--border-subtle);flex-shrink:0;">
+        <button type="button" class="btn-secondary" id="btn-cancel-biz-modal">Tutup</button>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button type="button" class="btn-secondary" id="btn-save-biz-only">Simpan Detail Saja</button>
+          <button type="button" class="btn-primary" id="btn-save-biz-with-ai">&#10023; Simpan &amp; Minta Saran AI</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <script>
     (() => {
       const csrf = document.querySelector('meta[name="csrf-token"]')?.content || '';
       const saveUrl = @json(route('api.automations.ig.save'));
       const stopUrl = @json(route('api.automations.ig.stop'));
       const statusUrl = @json(route('api.automations.status'));
+      const saveBizUrl = @json(route('api.automations.business_profile.save'));
       const igAccounts = @json($igAccountsState);
+      let bizProfile = @json($bizProfileState);
       const swalClass = { popup: 'tebar-swal-popup', title: 'tebar-swal-title', htmlContainer: 'tebar-swal-html', actions: 'tebar-swal-actions', confirmButton: 'btn-primary', cancelButton: 'btn-secondary' };
 
       const PRESETS = {
@@ -1181,6 +1488,26 @@
           delayMax: 540,
           activeEnabled: true,
           activeStart: '09:00',
+          activeEnd: '21:00',
+        },
+        auto_growth: {
+          eyebrow: 'AI Growth Engine & Auto-Grouping',
+          title: 'Auto-Follow & Auto-Like Target Relevan',
+          type: 'auto_growth',
+          triggerHeading: 'Cari target sesuai keyword & filter relevansi AI',
+          triggerSub: 'Kandidat yang lolos AI otomatis masuk Grup Target & di-Follow/Like bertahap sesuai jam aktif WIB.',
+          follow: true,
+          like: true,
+          likesPerTarget: 2,
+          minScore: 70,
+          followHour: 5,
+          followDay: 25,
+          likeHour: 10,
+          likeDay: 60,
+          delayMin: 180,
+          delayMax: 420,
+          activeEnabled: true,
+          activeStart: '08:00',
           activeEnd: '21:00',
         },
       };
@@ -1296,6 +1623,35 @@
         const body = document.getElementById('auto-preview-body');
         if (!body) return;
 
+        if (activeType === 'auto_growth') {
+          const doFollow = Boolean(document.getElementById('modal-gr-do-follow')?.checked);
+          const doLike = Boolean(document.getElementById('modal-gr-do-like')?.checked);
+          const aiOn = Boolean(document.getElementById('modal-gr-ai-enabled')?.checked);
+          const minScore = Number(document.getElementById('modal-gr-ai-min-score')?.value || 70);
+          const fH = Number(document.getElementById('modal-gr-follow-hour')?.value || 5);
+          const lH = Number(document.getElementById('modal-gr-like-hour')?.value || 10);
+          const dMin = Number(document.getElementById('modal-gr-delay-min')?.value || 180);
+          const dMax = Number(document.getElementById('modal-gr-delay-max')?.value || 420);
+          const srcLines = (document.getElementById('modal-gr-sources')?.value || '').split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+          const grStat = acc?.auto_growth || {};
+
+          body.innerHTML = `
+            <div style="background:#fff;border:1px solid var(--border);border-radius:10px;padding:10px 11px;display:flex;flex-direction:column;gap:7px;">
+              <div style="display:flex;align-items:center;justify-content:space-between;font-size:11.5px;font-weight:700;color:var(--heading);">
+                <span>${srcLines.length} Keyword Target</span>
+                <span style="color:var(--primary);">${aiOn ? `AI Skor &ge; ${minScore}` : 'Filter Cepat'}</span>
+              </div>
+              <div style="font-size:11.5px;color:var(--body);line-height:1.5;">
+                Aksi: <strong>${[doFollow ? 'Follow' : '', doLike ? 'Like Post' : ''].filter(Boolean).join(' + ') || '-'}</strong><br />
+                Kuota: <strong>${fH} follow/jam</strong> &middot; <strong>${lH} like/jam</strong><br />
+                Jeda acak: <strong>${dMin}&ndash;${dMax} detik</strong>
+              </div>
+            </div>
+            <div class="auto-bubble-sys">1 jam terakhir: ${Number(grStat.follows_last_hour || 0)} follow &middot; ${Number(grStat.likes_last_hour || 0)} like</div>
+          `;
+          return;
+        }
+
         if (activeType === 'scroll_like') {
           const src = document.getElementById('modal-sl-source')?.value || 'feed';
           const tag = (document.getElementById('modal-sl-hashtag')?.value || '').replace(/^#/, '').trim();
@@ -1366,7 +1722,9 @@
           const isSel = Number(acc.id) === Number(activeConnId);
           const ruleOn = activeType === 'new_follower'
             ? acc.new_follower.is_enabled
-            : (activeType === 'scroll_like' ? acc.scroll_like?.is_enabled : acc.auto_reply_dm.is_enabled);
+            : (activeType === 'scroll_like'
+              ? acc.scroll_like?.is_enabled
+              : (activeType === 'auto_growth' ? acc.auto_growth?.is_enabled : acc.auto_reply_dm.is_enabled));
           return `
             <button type="button" class="auto-acct-opt ${isSel ? 'is-selected' : ''}" data-pick-id="${acc.id}">
               <span class="ws-row-initial" style="width:26px;height:26px;font-size:11px;flex-shrink:0;">${esc(acc.initial)}</span>
@@ -1396,7 +1754,10 @@
         activeType = preset.type;
         const isFollow = activeType === 'new_follower';
         const isScroll = activeType === 'scroll_like';
-        const existing = isFollow ? acc.new_follower : (isScroll ? acc.scroll_like : acc.auto_reply_dm);
+        const isGrowth = activeType === 'auto_growth';
+        const existing = isFollow
+          ? acc.new_follower
+          : (isScroll ? acc.scroll_like : (isGrowth ? acc.auto_growth : acc.auto_reply_dm));
 
         document.getElementById('ig-auto-modal-eyebrow').textContent = preset.eyebrow;
         document.getElementById('ig-auto-modal-title').textContent = preset.title;
@@ -1408,12 +1769,13 @@
         document.getElementById('preview-handle').textContent = acc.handle;
         document.getElementById('preview-avatar').textContent = acc.initial;
 
-        document.getElementById('modal-box-freq').style.display = isScroll ? 'none' : 'block';
-        document.getElementById('modal-box-agent').style.display = (!isFollow && !isScroll) ? 'flex' : 'none';
-        document.getElementById('modal-box-keywords').style.display = (!isFollow && !isScroll) ? 'flex' : 'none';
+        document.getElementById('modal-box-freq').style.display = (isScroll || isGrowth) ? 'none' : 'block';
+        document.getElementById('modal-box-agent').style.display = (!isFollow && !isScroll && !isGrowth) ? 'flex' : 'none';
+        document.getElementById('modal-box-keywords').style.display = (!isFollow && !isScroll && !isGrowth) ? 'flex' : 'none';
         document.getElementById('modal-box-follower-opts').style.display = isFollow ? 'flex' : 'none';
         document.getElementById('modal-box-scroll-opts').style.display = isScroll ? 'flex' : 'none';
-        document.getElementById('modal-box-dm-text').style.display = isScroll ? 'none' : 'flex';
+        document.getElementById('modal-box-growth-opts').style.display = isGrowth ? 'flex' : 'none';
+        document.getElementById('modal-box-dm-text').style.display = (isScroll || isGrowth) ? 'none' : 'flex';
         document.getElementById('modal-freq-label').textContent = isFollow ? 'Interval pengecekan follower' : 'Paling sering';
         document.getElementById('modal-freq-hint').textContent = isFollow
           ? 'Seberapa sering server memeriksa daftar follower baru di Instagram.'
@@ -1427,8 +1789,8 @@
 
         const srvEl = document.getElementById('preview-server-status');
         if (srvEl) {
-          if (isScroll) {
-            srvEl.innerHTML = `Status Scheduler Scroll &amp; Like: <strong>${existing.is_enabled ? 'Aktif' : 'Nonaktif'}</strong>`
+          if (isScroll || isGrowth) {
+            srvEl.innerHTML = `Status Scheduler (${isGrowth ? 'Auto-Growth AI' : 'Scroll & Like'}): <strong>${existing.is_enabled ? 'Aktif' : 'Nonaktif'}</strong>`
               + (existing.is_enabled && existing.next_run_wib && existing.next_run_wib !== ' WIB' ? ` &middot; Jadwal berikutnya: ${esc(existing.next_run_wib)}` : '');
           } else {
             srvEl.innerHTML = `Status webhook Aiograpi: <strong>${existing.remote_enabled ? 'Aktif' : 'Nonaktif'}</strong>`
@@ -1442,7 +1804,28 @@
 
         // Load saved config when rule is already enabled, otherwise use clicked preset defaults
         const useSaved = existing.is_enabled || !applyPresetDefaults;
-        if (isScroll) {
+        if (isGrowth) {
+          document.getElementById('modal-gr-do-follow').checked = Boolean(useSaved ? existing.follow : preset.follow);
+          document.getElementById('modal-gr-do-like').checked = Boolean(useSaved ? existing.like : preset.like);
+          document.getElementById('modal-gr-likes-per-target').value = useSaved ? (existing.likes_per_target || 2) : (preset.likesPerTarget || 2);
+          const aiSugText = (bizProfile?.suggested_keywords || []).map((s) => `${s.keyword} | ${s.source || 'hashtag_recent'}`).join('\n');
+          document.getElementById('modal-gr-sources').value = existing.sources_text || aiSugText || '';
+          document.getElementById('modal-gr-group-id').value = existing.target_group_id || '';
+          document.getElementById('modal-gr-ai-enabled').checked = Boolean(existing.ai_filter_enabled ?? true);
+          document.getElementById('modal-gr-ai-prompt').value = existing.ai_filter_prompt || bizProfile?.default_relevance_prompt || '';
+          document.getElementById('modal-gr-ai-min-score').value = existing.ai_min_score || preset.minScore || 70;
+          document.getElementById('modal-gr-blacklist').value = existing.blacklist_text || '';
+          document.getElementById('modal-gr-skip-private').checked = Boolean(existing.skip_private_accounts ?? true);
+          document.getElementById('modal-gr-follow-hour').value = existing.max_follows_per_hour || 5;
+          document.getElementById('modal-gr-follow-day').value = existing.max_follows_per_day || 25;
+          document.getElementById('modal-gr-like-hour').value = existing.max_likes_per_hour || 10;
+          document.getElementById('modal-gr-like-day').value = existing.max_likes_per_day || 60;
+          document.getElementById('modal-gr-delay-min').value = existing.delay_min_seconds || 180;
+          document.getElementById('modal-gr-delay-max').value = existing.delay_max_seconds || 420;
+          document.getElementById('modal-gr-active-enabled').checked = Boolean(existing.active_hours_enabled ?? true);
+          document.getElementById('modal-gr-start-time').value = existing.active_start_time || '08:00';
+          document.getElementById('modal-gr-end-time').value = existing.active_end_time || '21:00';
+        } else if (isScroll) {
           const src = useSaved ? (existing.scroll_source || 'feed') : (preset.scrollSource || 'feed');
           document.getElementById('modal-sl-source').value = src;
           document.getElementById('modal-sl-hashtag').value = existing.scroll_hashtag || '';
@@ -1456,6 +1839,11 @@
           document.getElementById('modal-sl-active-times-wrap').style.display = actOn ? 'grid' : 'none';
           document.getElementById('modal-sl-start-time').value = useSaved ? (existing.active_start_time || '08:00') : (preset.activeStart || '08:00');
           document.getElementById('modal-sl-end-time').value = useSaved ? (existing.active_end_time || '21:00') : (preset.activeEnd || '21:00');
+          const slAiOn = Boolean(existing.ai_filter_enabled ?? false);
+          document.getElementById('modal-sl-ai-enabled').checked = slAiOn;
+          document.getElementById('modal-sl-ai-wrap').style.display = slAiOn ? 'flex' : 'none';
+          document.getElementById('modal-sl-ai-prompt').value = existing.ai_filter_prompt || bizProfile?.default_relevance_prompt || '';
+          document.getElementById('modal-sl-blacklist').value = existing.blacklist_text || '';
         } else if (isFollow) {
           selectedFreqValue = useSaved ? (existing.interval_minutes || 60) : (preset.interval || 60);
           document.getElementById('modal-fl-seed').checked = Boolean(existing.seed_existing);
@@ -1549,8 +1937,101 @@
         if (wrap) wrap.style.display = e.target.checked ? 'grid' : 'none';
         updateCharAndPreview();
       });
-      ['modal-sl-hashtag', 'modal-sl-max-hour', 'modal-sl-max-day', 'modal-sl-delay-min', 'modal-sl-delay-max', 'modal-sl-start-time', 'modal-sl-end-time'].forEach((id) => {
+      document.getElementById('modal-sl-ai-enabled')?.addEventListener('change', (e) => {
+        const wrap = document.getElementById('modal-sl-ai-wrap');
+        if (wrap) wrap.style.display = e.target.checked ? 'flex' : 'none';
+      });
+      ['modal-sl-hashtag', 'modal-sl-max-hour', 'modal-sl-max-day', 'modal-sl-delay-min', 'modal-sl-delay-max', 'modal-sl-start-time', 'modal-sl-end-time',
+       'modal-gr-do-follow', 'modal-gr-do-like', 'modal-gr-sources', 'modal-gr-ai-enabled', 'modal-gr-ai-min-score', 'modal-gr-follow-hour', 'modal-gr-like-hour', 'modal-gr-delay-min', 'modal-gr-delay-max'].forEach((id) => {
         document.getElementById(id)?.addEventListener('input', updateCharAndPreview);
+        document.getElementById(id)?.addEventListener('change', updateCharAndPreview);
+      });
+
+      document.getElementById('btn-gr-use-ai-keywords')?.addEventListener('click', () => {
+        const kws = bizProfile?.suggested_keywords || [];
+        if (kws.length === 0) {
+          Swal.fire({ icon: 'info', title: 'Belum Ada Saran AI', text: 'Isi Detail Bisnis Workspace lalu klik "Simpan & Minta Saran AI" terlebih dahulu.', buttonsStyling: false, customClass: swalClass });
+          return;
+        }
+        const ta = document.getElementById('modal-gr-sources');
+        if (ta) {
+          ta.value = kws.map((s) => `${s.keyword} | ${s.source || 'hashtag_recent'}`).join('\n');
+          updateCharAndPreview();
+        }
+      });
+
+      // Business Profile & AI Advisor Modal
+      const bizModal = document.getElementById('workspace-business-modal');
+      const bizCard = bizModal?.querySelector('.modal-card');
+      document.getElementById('btn-open-biz-profile-modal')?.addEventListener('click', () => bizModal?.classList.add('open'));
+      document.getElementById('btn-close-biz-modal')?.addEventListener('click', () => bizModal?.classList.remove('open'));
+      document.getElementById('btn-cancel-biz-modal')?.addEventListener('click', () => bizModal?.classList.remove('open'));
+      bizModal?.addEventListener('click', (e) => {
+        if (e.target === bizModal && bizCard) {
+          bizCard.classList.remove('dm-static-nudge');
+          void bizCard.offsetWidth;
+          bizCard.classList.add('dm-static-nudge');
+        }
+      });
+
+      async function saveBizProfile(generateAi) {
+        const btn = document.getElementById(generateAi ? 'btn-save-biz-with-ai' : 'btn-save-biz-only');
+        const origText = btn?.textContent || '';
+        const payload = {
+          business_name: document.getElementById('biz-name')?.value?.trim() || '',
+          industry: document.getElementById('biz-industry')?.value?.trim() || '',
+          business_description: document.getElementById('biz-desc')?.value?.trim() || '',
+          ideal_audience: document.getElementById('biz-ideal')?.value?.trim() || '',
+          avoid_audience: document.getElementById('biz-avoid')?.value?.trim() || '',
+          target_locations: document.getElementById('biz-loc')?.value?.trim() || '',
+          generate_ai: generateAi,
+        };
+        if (btn) {
+          btn.disabled = true;
+          btn.textContent = generateAi ? 'Menganalisis dengan AI...' : 'Menyimpan...';
+        }
+        try {
+          const r = await fetch(saveBizUrl, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-CSRF-TOKEN': csrf },
+            body: JSON.stringify(payload),
+          });
+          const d = await r.json().catch(() => ({}));
+          if (!r.ok || !d.ok) throw new Error(d.message || 'Gagal menyimpan detail bisnis workspace.');
+
+          bizProfile = d.profile;
+          if (d.ai_suggestion) {
+            const box = document.getElementById('biz-ai-result-box');
+            const sumEl = document.getElementById('biz-ai-summary');
+            const kwEl = document.getElementById('biz-ai-keywords-list');
+            if (box) box.style.display = 'block';
+            if (sumEl) sumEl.textContent = d.ai_suggestion.summary || '';
+            if (kwEl) {
+              kwEl.innerHTML = (d.ai_suggestion.suggestions || []).map((k) =>
+                `<span class="badge-type" style="background:#fff;font-size:11.5px;">${esc(k.keyword)} &middot; ${esc(k.source)} (${esc(k.recommended_action)})</span>`
+              ).join('');
+            }
+          }
+          Swal.fire({
+            toast: true, position: 'top-end', backdrop: false, icon: 'success',
+            title: d.message || 'Tersimpan', showConfirmButton: false, timer: 2200, timerProgressBar: true,
+            buttonsStyling: false, customClass: { container: 'tebar-swal-toast-container', popup: 'tebar-swal-popup tebar-swal-toast', title: 'tebar-swal-title' },
+          });
+        } catch (err) {
+          Swal.fire({ icon: 'error', title: 'Gagal', text: err.message, buttonsStyling: false, customClass: swalClass });
+        } finally {
+          if (btn) { btn.disabled = false; btn.textContent = origText; }
+        }
+      }
+      document.getElementById('btn-save-biz-only')?.addEventListener('click', () => saveBizProfile(false));
+      document.getElementById('btn-save-biz-with-ai')?.addEventListener('click', () => saveBizProfile(true));
+      document.getElementById('btn-biz-apply-to-growth')?.addEventListener('click', () => {
+        if (igAccounts.length === 0) return;
+        bizModal?.classList.remove('open');
+        activePresetKey = 'auto_growth';
+        if (!activeConnId) activeConnId = igAccounts[0].id;
+        hydrateModalForAccount(true);
+        modal?.classList.add('open');
       });
 
       document.getElementById('btn-modal-add-variant')?.addEventListener('click', () => {
@@ -1564,14 +2045,51 @@
 
         const isFollow = activeType === 'new_follower';
         const isScroll = activeType === 'scroll_like';
-        const useAi = !isFollow && !isScroll && Boolean(useAiSwitch?.checked);
+        const isGrowth = activeType === 'auto_growth';
+        const useAi = !isFollow && !isScroll && !isGrowth && Boolean(useAiSwitch?.checked);
         const cleanVars = modalVariants.map((s) => s.trim()).filter(Boolean);
         const cleanKw = (document.getElementById('modal-rt-keywords')?.value || '')
           .split(',')
           .map((s) => s.trim())
           .filter(Boolean);
 
-        const payload = isScroll ? {
+        const parseGrowthSources = () => (document.getElementById('modal-gr-sources')?.value || '')
+          .split(/\r?\n/)
+          .map((line) => line.trim())
+          .filter(Boolean)
+          .map((line) => {
+            const parts = line.split('|').map((s) => s.trim());
+            return { keyword: parts[0].replace(/^#/, ''), source: parts[1] || 'hashtag_recent' };
+          })
+          .filter((s) => s.keyword !== '');
+
+        const payload = isGrowth ? {
+          instagram_connection_id: acc.id,
+          type: 'auto_growth',
+          is_enabled: true,
+          growth_actions: {
+            follow: Boolean(document.getElementById('modal-gr-do-follow')?.checked),
+            like: Boolean(document.getElementById('modal-gr-do-like')?.checked),
+          },
+          likes_per_target: Number(document.getElementById('modal-gr-likes-per-target')?.value || 2),
+          discovery_sources: parseGrowthSources(),
+          target_group_id: document.getElementById('modal-gr-group-id')?.value ? Number(document.getElementById('modal-gr-group-id').value) : null,
+          auto_create_group: true,
+          ai_filter_enabled: Boolean(document.getElementById('modal-gr-ai-enabled')?.checked ?? true),
+          ai_filter_prompt: (document.getElementById('modal-gr-ai-prompt')?.value || '').trim() || null,
+          ai_min_score: Number(document.getElementById('modal-gr-ai-min-score')?.value || 70),
+          blacklist_keywords: (document.getElementById('modal-gr-blacklist')?.value || '').split(',').map((s) => s.trim()).filter(Boolean),
+          skip_private_accounts: Boolean(document.getElementById('modal-gr-skip-private')?.checked ?? true),
+          max_follows_per_hour: Number(document.getElementById('modal-gr-follow-hour')?.value || 5),
+          max_follows_per_day: Number(document.getElementById('modal-gr-follow-day')?.value || 25),
+          max_likes_per_hour: Number(document.getElementById('modal-gr-like-hour')?.value || 10),
+          max_likes_per_day: Number(document.getElementById('modal-gr-like-day')?.value || 60),
+          delay_min_seconds: Number(document.getElementById('modal-gr-delay-min')?.value || 180),
+          delay_max_seconds: Number(document.getElementById('modal-gr-delay-max')?.value || 420),
+          active_hours_enabled: Boolean(document.getElementById('modal-gr-active-enabled')?.checked ?? true),
+          active_start_time: document.getElementById('modal-gr-start-time')?.value || '08:00',
+          active_end_time: document.getElementById('modal-gr-end-time')?.value || '21:00',
+        } : (isScroll ? {
           instagram_connection_id: acc.id,
           type: 'scroll_like',
           is_enabled: true,
@@ -1584,6 +2102,9 @@
           active_hours_enabled: Boolean(document.getElementById('modal-sl-active-enabled')?.checked ?? true),
           active_start_time: document.getElementById('modal-sl-start-time')?.value || '08:00',
           active_end_time: document.getElementById('modal-sl-end-time')?.value || '21:00',
+          ai_filter_enabled: Boolean(document.getElementById('modal-sl-ai-enabled')?.checked),
+          ai_filter_prompt: (document.getElementById('modal-sl-ai-prompt')?.value || '').trim() || null,
+          blacklist_keywords: (document.getElementById('modal-sl-blacklist')?.value || '').split(',').map((s) => s.trim()).filter(Boolean),
         } : {
           instagram_connection_id: acc.id,
           type: activeType,
@@ -1599,7 +2120,7 @@
           skip_already_dmed: Boolean(document.getElementById('modal-fl-skip-dmed')?.checked ?? true),
           ignore_self: Boolean(document.getElementById('modal-rt-ignore-self')?.checked ?? true),
           cooldown_minutes: !isFollow ? Number(selectedFreqValue || 1440) : 0,
-        };
+        });
 
         saveBtn.disabled = true;
         saveBtn.textContent = 'Menyimpan...';
@@ -1650,7 +2171,9 @@
 
         const stopLabel = activeType === 'new_follower'
           ? 'Auto DM Follower Baru'
-          : (activeType === 'scroll_like' ? 'Scroll & Auto-Like' : 'Auto Respon DM');
+          : (activeType === 'scroll_like'
+            ? 'Scroll & Auto-Like'
+            : (activeType === 'auto_growth' ? 'Auto-Follow & Auto-Like (AI Filter)' : 'Auto Respon DM'));
 
         const c = await Swal.fire({
           icon: 'warning',
@@ -1751,6 +2274,9 @@
               { key: 'follower.new', label: 'Follower Baru', count: logRows.filter((r) => r.dataset.event === 'follower.new').length },
               { key: 'dm.message', label: 'DM Masuk', count: logRows.filter((r) => r.dataset.event === 'dm.message').length },
               { key: 'scroll.like', label: 'Scroll & Like', count: logRows.filter((r) => r.dataset.event === 'scroll.like').length },
+              { key: 'growth.follow', label: 'Auto-Follow', count: logRows.filter((r) => r.dataset.event === 'growth.follow').length },
+              { key: 'growth.like', label: 'Auto-Like Target', count: logRows.filter((r) => r.dataset.event === 'growth.like').length },
+              { key: 'growth.discovery', label: 'Discovery AI', count: logRows.filter((r) => r.dataset.event === 'growth.discovery').length },
             ],
           },
           {

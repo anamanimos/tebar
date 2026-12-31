@@ -13,6 +13,7 @@ use App\Services\BulkAiService;
 use App\Services\IgDmAutomationService;
 use App\Services\TebarAccountService;
 use App\Services\WorkspaceContextResolver;
+use App\Services\WorkspaceGrowthAdvisorService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -35,6 +36,7 @@ class IgDmAutomationController extends Controller
         private readonly IgDmAutomationService $dmService,
         private readonly TebarAccountService $accountService,
         private readonly WorkspaceContextResolver $workspaceResolver,
+        private readonly WorkspaceGrowthAdvisorService $growthAdvisor,
     ) {}
 
     /**
@@ -138,6 +140,7 @@ class IgDmAutomationController extends Controller
             'payload' => $this->accountsPayload($request),
             'group' => $group,
             'sentMap' => $sentMap,
+            'businessProfile' => $this->growthAdvisor->getProfile($workspaceId),
             'senders' => $this->dmService->listEligibleAiograpiSenders($user, $workspaceId),
             'targetGroups' => $this->dmService->listTargetGroups($user, $workspaceId),
         ]);
@@ -530,6 +533,96 @@ class IgDmAutomationController extends Controller
         $group->delete();
 
         return response()->json(['ok' => true, 'message' => 'Grup target dihapus.']);
+    }
+
+    /**
+     * Audit/filter targets in an existing group with AI relevance scoring.
+     */
+    public function aiFilterTargetGroup(Request $request, IgDmTargetGroup $group): JsonResponse
+    {
+        if (! $this->canAccessGroup($request, $group)) {
+            return response()->json(['ok' => false, 'message' => 'Tidak diizinkan.'], 403);
+        }
+
+        $validated = $request->validate([
+            'criteria' => ['required', 'string', 'max:2000'],
+            'min_score' => ['nullable', 'integer', 'min:1', 'max:100'],
+            'blacklist_keywords' => ['nullable', 'array'],
+            'blacklist_keywords.*' => ['nullable', 'string', 'max:100'],
+            'skip_private' => ['nullable', 'boolean'],
+            'uncheck_irrelevant' => ['nullable', 'boolean'],
+        ]);
+
+        $items = $group->items()->orderBy('id')->get();
+        if ($items->isEmpty()) {
+            return response()->json(['ok' => false, 'message' => 'Grup ini belum memiliki akun target untuk difilter.'], 422);
+        }
+
+        $candidates = $items->map(fn (IgDmTargetGroupItem $it) => [
+            'item_id' => $it->id,
+            'ig_user_id' => (string) $it->ig_user_id,
+            'username' => (string) $it->username,
+            'full_name' => (string) $it->full_name,
+            'biography' => (string) $it->biography,
+            'follower_count' => $it->follower_count,
+            'is_private' => (bool) $it->is_private,
+        ])->all();
+
+        $uncheck = array_key_exists('uncheck_irrelevant', $validated) ? (bool) $validated['uncheck_irrelevant'] : true;
+
+        try {
+            $evaluated = $this->growthAdvisor->evaluateCandidates(
+                $candidates,
+                (string) $validated['criteria'],
+                $request->user()?->id,
+                [
+                    'blacklist_keywords' => $validated['blacklist_keywords'] ?? [],
+                    'min_score' => (int) ($validated['min_score'] ?? 70),
+                    'skip_private' => array_key_exists('skip_private', $validated) ? (bool) $validated['skip_private'] : false,
+                    'ai_enabled' => true,
+                    'strict_ai' => true,
+                ]
+            );
+        } catch (Throwable $e) {
+            return response()->json(['ok' => false, 'message' => $e->getMessage()], 422);
+        }
+
+        $byItemId = [];
+        foreach ($evaluated as $row) {
+            $byItemId[(int) $row['item_id']] = $row;
+        }
+
+        $relevantCount = 0;
+        $rejectedCount = 0;
+        foreach ($items as $item) {
+            $ev = $byItemId[$item->id] ?? null;
+            if (! $ev) {
+                continue;
+            }
+            $isRel = ! empty($ev['ai_relevant']);
+            $item->ai_score = (int) ($ev['ai_score'] ?? 0);
+            $item->ai_reason = Str::limit((string) ($ev['ai_reason'] ?? ''), 250, '');
+            $item->ai_relevant = $isRel;
+            if (! $isRel && $uncheck) {
+                $item->is_selected = false;
+            } elseif ($isRel) {
+                $item->is_selected = true;
+            }
+            $item->save();
+
+            if ($isRel) {
+                $relevantCount++;
+            } else {
+                $rejectedCount++;
+            }
+        }
+
+        return response()->json([
+            'ok' => true,
+            'relevant_count' => $relevantCount,
+            'rejected_count' => $rejectedCount,
+            'message' => "Filter AI selesai: {$relevantCount} relevan, {$rejectedCount} ditolak/dilepas centangnya.",
+        ]);
     }
 
     /**

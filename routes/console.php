@@ -10,5 +10,6 @@ Artisan::command('inspire', function () {
 
 Schedule::command('ig-dm:process')->everyMinute()->withoutOverlapping();
 Schedule::command('ig-scroll-like:process')->everyMinute()->withoutOverlapping();
+Schedule::command('ig-growth:process')->everyMinute()->withoutOverlapping();
 Schedule::command('posts:process-recurring')->everyMinute()->withoutOverlapping();
 Schedule::command('ig-statistics:snapshot')->everySixHours()->withoutOverlapping();

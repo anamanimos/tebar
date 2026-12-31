@@ -138,7 +138,7 @@
     </div>
     <div>
       <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-        <h1 class="section-title" style="font-size:18px;">Automation DM Instagram</h1>
+        <h1 class="section-title" style="font-size:18px;">{{ ($dmTab ?? '') === 'targets' ? 'Instagram Grouping — Grup Target' : 'Automation DM Instagram' }}</h1>
         <span class="badge-type">Aiograpi Only</span>
       </div>
       <p class="section-sub">{{ $subtitle ?? 'Riset target ke grup, jalankan campaign terukur, dan pantau hasil DM secara aman.' }}</p>
@@ -149,10 +149,12 @@
     <a href="{{ route('automations.index') }}" class="btn-secondary" style="height:32px;padding:0 12px;font-size:12px;">&larr; Automations</a>
     <button type="button" class="btn-secondary" id="btn-open-dm-extension-modal" style="height:32px;padding:0 12px;font-size:12px;">Ekstensi Chrome</button>
     <a href="{{ route('akun.index') }}" class="btn-secondary" style="height:32px;padding:0 12px;font-size:12px;">Kelola Akun Aiograpi</a>
-    <a href="{{ route('dm.export') }}" class="btn-secondary" style="height:32px;padding:0 12px;font-size:12px;">
-      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-      <span>CSV</span>
-    </a>
+    @if (($dmTab ?? '') !== 'targets')
+      <a href="{{ route('dm.export') }}" class="btn-secondary" style="height:32px;padding:0 12px;font-size:12px;">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+        <span>CSV</span>
+      </a>
+    @endif
     @if (!empty($primaryActionLabel))
       @if (!empty($primaryActionHref))
         <a href="{{ $primaryActionHref }}" class="btn-primary" style="height:32px;padding:0 13px;font-size:12.5px;text-decoration:none;display:inline-flex;align-items:center;">
@@ -177,11 +179,12 @@
   </div>
 @endif
 
-<nav class="dm-subnav" aria-label="Navigasi Automation DM">
-  <a href="{{ route('dm.index') }}" class="dm-subnav-link {{ ($dmTab ?? '') === 'campaigns' ? 'is-active' : '' }}">Campaign DM</a>
-  <a href="{{ route('dm.targets.index') }}" class="dm-subnav-link {{ ($dmTab ?? '') === 'targets' ? 'is-active' : '' }}">Grup Target</a>
-  <a href="{{ route('dm.results') }}" class="dm-subnav-link {{ ($dmTab ?? '') === 'results' ? 'is-active' : '' }}">Statistik &amp; Data Hasil DM</a>
-</nav>
+@if (($dmTab ?? '') !== 'targets')
+  <nav class="dm-subnav" aria-label="Navigasi Automation DM">
+    <a href="{{ route('dm.index') }}" class="dm-subnav-link {{ ($dmTab ?? '') === 'campaigns' ? 'is-active' : '' }}">Campaign DM</a>
+    <a href="{{ route('dm.results') }}" class="dm-subnav-link {{ ($dmTab ?? '') === 'results' ? 'is-active' : '' }}">Statistik &amp; Data Hasil DM</a>
+  </nav>
+@endif
 
 <script>
   window.TebarDmFilter = window.TebarDmFilter || function initTebarDmFilter(cfg) {

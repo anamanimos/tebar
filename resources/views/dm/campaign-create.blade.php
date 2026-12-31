@@ -74,18 +74,16 @@
     <div>
       <a href="{{ route('dm.index') }}" style="font-size:12px;font-weight:600;color:var(--primary);text-decoration:none;">&larr; Kembali ke Daftar Campaign DM</a>
       <h2 style="margin:4px 0 2px;font-size:18px;font-weight:800;color:var(--heading);">Buat Campaign DM Instagram</h2>
-      <p style="margin:0;font-size:12px;color:var(--muted-text);">Target diambil otomatis dari akun yang sudah dicentang di dalam Grup Target pilihan Anda.</p>
+      <p style="margin:0;font-size:12px;color:var(--muted-text);">Target diambil otomatis dari salah satu Grup Target yang Anda pilih di bawah.</p>
     </div>
-    <a href="{{ route('dm.targets.index') }}" class="btn-secondary" style="height:34px;padding:0 12px;font-size:12.5px;">Kelola Grup Target</a>
   </div>
 
   @if (count($targetGroups) === 0)
     <div class="api-notice" style="margin-bottom:14px;">
       <div class="api-notice-left">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
-        <span><strong>Belum ada Grup Target tersimpan.</strong> Lakukan riset target via keyword terlebih dahulu di halaman Grup Target sebelum membuat campaign.</span>
+        <span><strong>Belum ada Grup Target tersimpan.</strong> Siapkan grup terlebih dahulu di <a href="{{ route('dm.targets.index') }}" style="color:var(--primary);font-weight:600;">Instagram Grouping</a>.</span>
       </div>
-      <a href="{{ route('dm.targets.index') }}" class="btn-primary" style="height:30px;padding:0 12px;font-size:12px;text-decoration:none;">Buka Grup Target</a>
     </div>
   @endif
 
@@ -96,7 +94,7 @@
       <section class="card" style="padding:18px 20px;display:flex;flex-direction:column;gap:14px;">
         <div style="border-bottom:1px solid var(--border-subtle);padding-bottom:10px;">
           <h3 style="margin:0;font-size:15px;font-weight:700;color:var(--heading);">1. Identitas, Grup Target &amp; Pengirim</h3>
-          <p style="margin:2px 0 0;font-size:12px;color:var(--muted-text);">Tentukan nama campaign, grup prospek, dan akun Instagram Aiograpi yang mengirim DM.</p>
+          <p style="margin:2px 0 0;font-size:12px;color:var(--muted-text);">Tentukan nama campaign, pilih salah satu grup target, dan akun Instagram Aiograpi pengirim.</p>
         </div>
 
         <div class="field-group">
@@ -106,10 +104,7 @@
 
         <div style="display:grid;grid-template-columns:repeat(auto-fit, minmax(230px, 1fr));gap:12px;">
           <div class="field-group">
-            <div style="display:flex;align-items:center;justify-content:space-between;">
-              <label for="dm-camp-group">Grup Target</label>
-              <a href="{{ route('dm.targets.index') }}" style="font-size:11.5px;color:var(--primary);text-decoration:none;font-weight:600;">Riset Baru &rarr;</a>
-            </div>
+            <label for="dm-camp-group">Pilih Grup Target</label>
             <select id="dm-camp-group" class="field-control">
               <option value="">-- Pilih Grup Target --</option>
               @foreach ($targetGroups as $g)

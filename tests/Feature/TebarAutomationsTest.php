@@ -3,12 +3,16 @@
 namespace Tests\Feature;
 
 use App\Models\Agent;
+use App\Models\AiProvider;
 use App\Models\IgAutomationLog;
 use App\Models\IgAutomationRule;
+use App\Models\IgDmTargetGroup;
+use App\Models\IgDmTargetGroupItem;
 use App\Models\InstagramConnection;
 use App\Models\User;
 use App\Models\WhatsappConnection;
 use App\Models\Workspace;
+use App\Models\WorkspaceBusinessProfile;
 use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
@@ -124,7 +128,13 @@ class TebarAutomationsTest extends TestCase
         $this->get('/automations/dm')
             ->assertOk()
             ->assertSee('Automation DM Instagram')
-            ->assertSee('+ Buat Campaign DM');
+            ->assertSee('+ Buat Campaign DM')
+            ->assertDontSee('class="dm-subnav-link ">Grup Target</a>', false);
+
+        $this->get('/automations/instagram-grouping')
+            ->assertOk()
+            ->assertSee('Instagram Grouping — Grup Target')
+            ->assertDontSee('class="dm-subnav"', false);
 
         // 2. Enable Auto DM Follower Baru (opt-in calls /api/webhook/followers/start)
         $this->postJson('/api/automations/instagram/rules', [
@@ -476,6 +486,244 @@ class TebarAutomationsTest extends TestCase
         $this->artisan('ig-scroll-like:process')->assertSuccessful();
         $this->assertSame(1, IgAutomationLog::query()->where('event_type', 'scroll.like')->count());
         $this->assertTrue($rule->fresh()->next_run_at->greaterThan($dayWib->copy()->utc()->addHour()->subSecond()));
+
+        Carbon::setTestNow();
+    }
+
+    public function test_workspace_business_profile_ai_advisor_auto_growth_and_group_ai_filter(): void
+    {
+        $user = User::factory()->admin()->create();
+        $this->actingAs($user);
+
+        $ws = Workspace::query()->create(['id' => 'ws-growth-ai', 'owner_id' => $user->id, 'name' => 'Seragam Malang', 'is_default' => true]);
+        $this->session(['tebar_profile_id' => $ws->id]);
+
+        config([
+            'services.tebar.api_key' => null,
+            'services.aiograpi.base_url' => 'https://aiograpi.nams.my.id',
+            'services.aiograpi.api_key' => 'aio_growth_key',
+        ]);
+
+        AiProvider::query()->create([
+            'user_id' => $user->id,
+            'name' => 'OpenAI Test',
+            'preset_key' => 'openai',
+            'driver' => 'openai',
+            'base_url' => 'https://mock-ai.test/v1',
+            'api_key' => 'sk-test-ai',
+            'text_model' => 'gpt-4o-mini',
+            'supports_text' => true,
+            'is_active' => true,
+            'is_default' => true,
+            'priority' => 1,
+        ]);
+
+        $ig = InstagramConnection::query()->create([
+            'user_id' => $user->id,
+            'workspace_id' => $ws->id,
+            'session_name' => 'ig_growth_1',
+            'ig_user_id' => '777',
+            'username' => 'seragammalang',
+            'display_name' => 'Seragam Malang',
+            'status' => 'active',
+            'connected_at' => now(),
+        ]);
+
+        Http::fake([
+            'https://mock-ai.test/v1/chat/completions' => Http::sequence()
+                // 1. Workspace business profile AI keyword suggestion response
+                ->push([
+                    'choices' => [[
+                        'message' => [
+                            'content' => json_encode([
+                                'summary' => 'Fokus ke akun sekolah & panitia event; tolak sesama konveksi.',
+                                'ai_filter_prompt' => 'Cocok jika sekolah, OSIS, HRD, atau perusahaan. Tolak sesama konveksi/vendor.',
+                                'blacklist_keywords' => ['konveksi', 'penjahit', 'slot'],
+                                'suggestions' => [
+                                    [
+                                        'keyword' => 'osismalang',
+                                        'source' => 'hashtag_recent',
+                                        'recommended_action' => 'follow_and_like',
+                                        'rationale' => 'Sekolah aktif sering mengadakan acara dan butuh seragam.',
+                                    ],
+                                ],
+                            ]),
+                        ],
+                    ]],
+                ], 200)
+                // 2. Auto-growth AI batch scoring response (smamaju_1 relevant, vendor_kain_2 rejected)
+                ->push([
+                    'choices' => [[
+                        'message' => [
+                            'content' => json_encode([
+                                'results' => [
+                                    ['id' => '8801', 'relevant' => true, 'score' => 92, 'reason' => 'Akun resmi OSIS SMA potensial'],
+                                    ['id' => '8802', 'relevant' => false, 'score' => 15, 'reason' => 'Akun penjahit kompetitor'],
+                                ],
+                            ]),
+                        ],
+                    ]],
+                ], 200)
+                // 3. Manual Group AI Filter test response
+                ->push([
+                    'choices' => [[
+                        'message' => [
+                            'content' => json_encode([
+                                'results' => [
+                                    ['id' => '9901', 'relevant' => true, 'score' => 88, 'reason' => 'HRD pabrik potensial butuh seragam'],
+                                ],
+                            ]),
+                        ],
+                    ]],
+                ], 200),
+            'https://aiograpi.nams.my.id/api/call/hashtag_medias_recent' => Http::response([
+                'ok' => true,
+                'result' => [
+                    [
+                        'id' => 'm_8801',
+                        'caption_text' => 'Kegiatan OSIS SMA Maju Malang',
+                        'user' => ['pk' => '8801', 'username' => 'smamaju_1', 'full_name' => 'OSIS SMA Maju', 'is_private' => false],
+                    ],
+                    [
+                        'id' => 'm_8802',
+                        'caption_text' => 'Terima order jahit murah',
+                        'user' => ['pk' => '8802', 'username' => 'penjahit_lain', 'full_name' => 'Penjahit Kain', 'is_private' => false],
+                    ],
+                    [
+                        'id' => 'm_8803',
+                        'caption_text' => 'Promo konveksi seragam murah meriah',
+                        'user' => ['pk' => '8803', 'username' => 'konveksi_kompetitor', 'full_name' => 'Konveksi Kompetitor', 'is_private' => false],
+                    ],
+                ],
+            ], 200),
+            'https://aiograpi.nams.my.id/api/call/user_medias' => Http::response([
+                'ok' => true,
+                'result' => [
+                    ['id' => 'post_8801_a', 'has_liked' => false],
+                    ['id' => 'post_8801_b', 'has_liked' => false],
+                ],
+            ], 200),
+            'https://aiograpi.nams.my.id/api/call/media_like' => Http::response(['ok' => true, 'result' => true], 200),
+            'https://aiograpi.nams.my.id/api/call/user_follow' => Http::response(['ok' => true, 'result' => true], 200),
+        ]);
+
+        // 1. Save Workspace Business Profile + generate AI keyword suggestions
+        $this->postJson('/api/automations/workspace-profile', [
+            'business_name' => 'Seragam Malang',
+            'industry' => 'Konveksi Seragam',
+            'business_description' => 'Produksi seragam sekolah, wearpack, dan seragam kerja custom.',
+            'ideal_audience' => 'Sekolah, OSIS, HRD perusahaan, panitia event',
+            'avoid_audience' => 'Sesama konveksi, toko kain, reseller',
+            'target_locations' => 'Malang, Jawa Timur',
+            'generate_ai' => true,
+        ])->assertOk()
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('ai_suggestion.suggestions.0.keyword', 'osismalang');
+
+        $this->assertDatabaseHas('workspace_business_profiles', [
+            'workspace_id' => $ws->id,
+            'business_name' => 'Seragam Malang',
+        ]);
+
+        // 2. Enable AI Auto-Follow & Auto-Like rule -> auto-creates Target Group
+        $saveRes = $this->postJson('/api/automations/instagram/rules', [
+            'instagram_connection_id' => $ig->id,
+            'type' => 'auto_growth',
+            'is_enabled' => true,
+            'growth_actions' => ['follow' => true, 'like' => true],
+            'discovery_sources' => [['keyword' => 'osismalang', 'source' => 'hashtag_recent']],
+            'auto_create_group' => true,
+            'ai_filter_enabled' => true,
+            'ai_min_score' => 70,
+            'blacklist_keywords' => ['konveksi'],
+            'max_follows_per_hour' => 5,
+            'max_follows_per_day' => 25,
+            'max_likes_per_hour' => 10,
+            'max_likes_per_day' => 60,
+            'likes_per_target' => 2,
+            'delay_min_seconds' => 180,
+            'delay_max_seconds' => 420,
+            'active_hours_enabled' => false,
+        ])->assertOk()
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('rule.is_enabled', true);
+
+        $groupId = (int) $saveRes->json('rule.target_group_id');
+        $this->assertGreaterThan(0, $groupId);
+
+        // 3. Process ig-growth:process -> discovers, rejects blacklist/low-score, saves smamaju_1 to group, likes & follows
+        Carbon::setTestNow(Carbon::create(2026, 12, 31, 10, 0, 0, 'Asia/Jakarta')->utc());
+        $this->artisan('ig-growth:process')->assertSuccessful();
+
+        $this->assertDatabaseHas('ig_dm_target_group_items', [
+            'group_id' => $groupId,
+            'ig_user_id' => '8801',
+            'username' => 'smamaju_1',
+            'ai_score' => 92,
+            'ai_relevant' => 1,
+            'engagement_status' => 'followed_liked',
+        ]);
+        $this->assertDatabaseMissing('ig_dm_target_group_items', [
+            'group_id' => $groupId,
+            'ig_user_id' => '8802',
+        ]);
+        $this->assertDatabaseMissing('ig_dm_target_group_items', [
+            'group_id' => $groupId,
+            'ig_user_id' => '8803',
+        ]);
+        $this->assertDatabaseHas('ig_automation_logs', [
+            'instagram_connection_id' => $ig->id,
+            'event_type' => 'growth.follow',
+            'actor_ig_user_id' => '8801',
+            'status' => 'sent',
+        ]);
+        $this->assertDatabaseHas('ig_automation_logs', [
+            'instagram_connection_id' => $ig->id,
+            'event_type' => 'growth.like',
+            'actor_ig_user_id' => '8801',
+            'status' => 'sent',
+        ]);
+
+        // 4. Filter AI directly on an existing Target Group in /automations/instagram-grouping/{group}
+        $manualGroup = IgDmTargetGroup::query()->create([
+            'workspace_id' => $ws->id,
+            'user_id' => $user->id,
+            'search_connection_id' => $ig->id,
+            'name' => 'Grup Manual Audit AI',
+            'keyword' => 'hrd',
+            'search_source' => 'search_users',
+        ]);
+        $goodItem = IgDmTargetGroupItem::query()->create([
+            'group_id' => $manualGroup->id,
+            'workspace_id' => $ws->id,
+            'ig_user_id' => '9901',
+            'username' => 'hrd_pabrik_ok',
+            'full_name' => 'HRD Pabrik Malang',
+            'is_selected' => true,
+        ]);
+        $badItem = IgDmTargetGroupItem::query()->create([
+            'group_id' => $manualGroup->id,
+            'workspace_id' => $ws->id,
+            'ig_user_id' => '9902',
+            'username' => 'konveksi_murah',
+            'full_name' => 'Vendor Konveksi',
+            'is_selected' => true,
+        ]);
+
+        $this->postJson("/api/dm-automation/targets/groups/{$manualGroup->id}/ai-filter", [
+            'criteria' => 'Cari HRD pabrik atau sekolah. Tolak sesama konveksi.',
+            'blacklist_keywords' => ['konveksi'],
+            'min_score' => 70,
+            'uncheck_irrelevant' => true,
+        ])->assertOk()
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('relevant_count', 1)
+            ->assertJsonPath('rejected_count', 1);
+
+        $this->assertTrue((bool) $goodItem->fresh()->is_selected);
+        $this->assertSame(88, $goodItem->fresh()->ai_score);
+        $this->assertFalse((bool) $badItem->fresh()->is_selected);
+        $this->assertSame(0, $badItem->fresh()->ai_score);
 
         Carbon::setTestNow();
     }

@@ -21,6 +21,12 @@ class IgDmTargetGroupItem extends Model
         'is_verified',
         'source_label',
         'is_selected',
+        'ai_score',
+        'ai_reason',
+        'ai_relevant',
+        'engagement_status',
+        'engaged_at',
+        'engaged_connection_id',
     ];
 
     protected $casts = [
@@ -28,6 +34,9 @@ class IgDmTargetGroupItem extends Model
         'is_private' => 'boolean',
         'is_verified' => 'boolean',
         'is_selected' => 'boolean',
+        'ai_score' => 'integer',
+        'ai_relevant' => 'boolean',
+        'engaged_at' => 'datetime',
     ];
 
     public static function tableReady(): bool
