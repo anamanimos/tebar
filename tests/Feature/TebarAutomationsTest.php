@@ -90,6 +90,13 @@ class TebarAutomationsTest extends TestCase
         // 1. Sidebar has Automation under Interaksi, card preset layout + static 2-col modal with Account Picker & Live Preview
         $this->get('/automations')
             ->assertOk()
+            ->assertSeeInOrder([
+                'id="sidebar-publikasi-group"',
+                'id="sidebar-interaksi-group"',
+                'id="btn-interaksi-toggle"',
+                'aria-expanded="true"',
+                'id="interaksi-submenu"',
+            ], false)
             ->assertSee('Automations')
             ->assertSee('Instagram (Aiograpi)')
             ->assertSee('WhatsApp (GOWA)')

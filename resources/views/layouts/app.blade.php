@@ -122,57 +122,65 @@
                 </a>
               </div>
             </div>
-          </div>
-        </div>
-
-        <div>
-          <div class="sidebar-group-label">Interaksi</div>
-          <div class="sidebar-group-items">
-            <a href="{{ route('contacts.index') }}" class="sidebar-link {{ $activeNav === 'contacts' ? 'active' : '' }}">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>
-              </svg>
-              <span>Kontak</span>
-              @if ($activeNav === 'contacts')
-                <span class="sidebar-link-arrow">&rarr;</span>
-              @endif
-            </a>
-            <a href="{{ route('templates.index') }}" class="sidebar-link {{ $activeNav === 'templates' ? 'active' : '' }}">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18"/><path d="M9 21V9"/>
-              </svg>
-              <span>Template</span>
-              @if ($activeNav === 'templates')
-                <span class="sidebar-link-arrow">&rarr;</span>
-              @endif
-            </a>
-            <a href="{{ route('agents.index') }}" class="sidebar-link {{ in_array($activeNav, ['agents', 'agents.knowledge'], true) ? 'active' : '' }}">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <rect x="3" y="11" width="18" height="10" rx="2"/><circle cx="12" cy="5" r="2"/><path d="M12 7v4"/><line x1="8" y1="16" x2="8" y2="16"/><line x1="16" y1="16" x2="16" y2="16"/>
-              </svg>
-              <span>Agent</span>
-              @if (in_array($activeNav, ['agents', 'agents.knowledge'], true))
-                <span class="sidebar-link-arrow">&rarr;</span>
-              @endif
-            </a>
-            <a href="{{ route('dm.index') }}" class="sidebar-link {{ $activeNav === 'dm-automation' ? 'active' : '' }}">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/>
-              </svg>
-              <span>DM Instagram</span>
-              @if ($activeNav === 'dm-automation')
-                <span class="sidebar-link-arrow">&rarr;</span>
-              @endif
-            </a>
-            <a href="{{ route('automations.index') }}" class="sidebar-link {{ $activeNav === 'automations' ? 'active' : '' }}">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>
-              </svg>
-              <span>Automation</span>
-              @if ($activeNav === 'automations')
-                <span class="sidebar-link-arrow">&rarr;</span>
-              @endif
-            </a>
+            @php
+              $interaksiActive = in_array($activeNav ?? '', ['automations', 'templates', 'agents', 'agents.knowledge', 'contacts'], true);
+            @endphp
+            <div class="sidebar-accordion" id="sidebar-interaksi-group">
+              <button
+                type="button"
+                class="sidebar-link {{ $interaksiActive ? 'is-parent-active' : '' }}"
+                id="btn-interaksi-toggle"
+                aria-expanded="{{ $interaksiActive ? 'true' : 'false' }}"
+                aria-controls="interaksi-submenu"
+                style="width:100%;background:transparent;cursor:pointer;text-align:left;font-family:inherit;justify-content:flex-start;"
+              >
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+                <span>Interaksi</span>
+                <svg class="sidebar-interaksi-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-left:auto;transition:transform 150ms ease;{{ $interaksiActive ? 'transform:rotate(180deg);' : '' }}"><polyline points="6 9 12 15 18 9"/></svg>
+              </button>
+              <div
+                id="interaksi-submenu"
+                @if(!$interaksiActive) hidden @endif
+                style="display:{{ $interaksiActive ? 'flex' : 'none' }};flex-direction:column;gap:2px;margin:2px 0 4px 16px;padding-left:10px;border-left:1px solid var(--border);"
+              >
+                <a href="{{ route('automations.index') }}" class="sidebar-link {{ $activeNav === 'automations' ? 'active' : '' }}">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>
+                  </svg>
+                  <span>Automation</span>
+                  @if ($activeNav === 'automations')
+                    <span class="sidebar-link-arrow">&rarr;</span>
+                  @endif
+                </a>
+                <a href="{{ route('templates.index') }}" class="sidebar-link {{ $activeNav === 'templates' ? 'active' : '' }}">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18"/><path d="M9 21V9"/>
+                  </svg>
+                  <span>Template</span>
+                  @if ($activeNav === 'templates')
+                    <span class="sidebar-link-arrow">&rarr;</span>
+                  @endif
+                </a>
+                <a href="{{ route('agents.index') }}" class="sidebar-link {{ in_array($activeNav, ['agents', 'agents.knowledge'], true) ? 'active' : '' }}">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <rect x="3" y="11" width="18" height="10" rx="2"/><circle cx="12" cy="5" r="2"/><path d="M12 7v4"/><line x1="8" y1="16" x2="8" y2="16"/><line x1="16" y1="16" x2="16" y2="16"/>
+                  </svg>
+                  <span>Agent</span>
+                  @if (in_array($activeNav, ['agents', 'agents.knowledge'], true))
+                    <span class="sidebar-link-arrow">&rarr;</span>
+                  @endif
+                </a>
+                <a href="{{ route('contacts.index') }}" class="sidebar-link {{ $activeNav === 'contacts' ? 'active' : '' }}">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>
+                  </svg>
+                  <span>Kontak WhatsApp</span>
+                  @if ($activeNav === 'contacts')
+                    <span class="sidebar-link-arrow">&rarr;</span>
+                  @endif
+                </a>
+              </div>
+            </div>
           </div>
         </div>
 
@@ -448,25 +456,29 @@
   <script src="{{ asset('assets/js/app.js') }}?v={{ filemtime(public_path('assets/js/app.js')) }}"></script>
   <script>
     (() => {
-      const pubBtn = document.getElementById('btn-publikasi-toggle');
-      const pubSub = document.getElementById('publikasi-submenu');
-      const pubChev = pubBtn?.querySelector('.sidebar-publikasi-chevron');
-      const pubForceOpen = @json($publikasiActive);
-      const setPubOpen = (open) => {
-        if (!pubBtn || !pubSub) return;
-        pubBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
-        pubSub.hidden = !open;
-        pubSub.style.display = open ? 'flex' : 'none';
-        if (pubChev) pubChev.style.transform = open ? 'rotate(180deg)' : '';
+      const bindSidebarAccordion = (btnId, subId, chevClass, storageKey, forceOpen) => {
+        const btn = document.getElementById(btnId);
+        const sub = document.getElementById(subId);
+        const chev = btn?.querySelector(chevClass);
+        const setOpen = (open) => {
+          if (!btn || !sub) return;
+          btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+          sub.hidden = !open;
+          sub.style.display = open ? 'flex' : 'none';
+          if (chev) chev.style.transform = open ? 'rotate(180deg)' : '';
+        };
+        if (forceOpen || window.localStorage?.getItem(storageKey) === '1') {
+          setOpen(true);
+        }
+        btn?.addEventListener('click', () => {
+          const nextOpen = btn.getAttribute('aria-expanded') !== 'true';
+          setOpen(nextOpen);
+          try { window.localStorage?.setItem(storageKey, nextOpen ? '1' : '0'); } catch {}
+        });
       };
-      if (pubForceOpen || window.localStorage?.getItem('tebar_sidebar_publikasi_open') === '1') {
-        setPubOpen(true);
-      }
-      pubBtn?.addEventListener('click', () => {
-        const nextOpen = pubBtn.getAttribute('aria-expanded') !== 'true';
-        setPubOpen(nextOpen);
-        try { window.localStorage?.setItem('tebar_sidebar_publikasi_open', nextOpen ? '1' : '0'); } catch {}
-      });
+
+      bindSidebarAccordion('btn-publikasi-toggle', 'publikasi-submenu', '.sidebar-publikasi-chevron', 'tebar_sidebar_publikasi_open', @json($publikasiActive));
+      bindSidebarAccordion('btn-interaksi-toggle', 'interaksi-submenu', '.sidebar-interaksi-chevron', 'tebar_sidebar_interaksi_open', @json($interaksiActive));
 
       const uBtn = document.getElementById('btn-app-user-menu');
       const uPop = document.getElementById('app-user-popover');

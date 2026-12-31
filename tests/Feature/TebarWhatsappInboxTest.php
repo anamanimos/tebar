@@ -37,6 +37,15 @@ class TebarWhatsappInboxTest extends TestCase
         $response->assertSee('Belum selesai');
         $response->assertSee('Butuh kamu');
         $response->assertSee('Selesai');
+        $response->assertSeeInOrder([
+            'id="sidebar-publikasi-group"',
+            'id="sidebar-interaksi-group"',
+            'id="interaksi-submenu"',
+            'Automation',
+            'Template',
+            'Agent',
+            'Kontak WhatsApp',
+        ], false);
     }
 
     public function test_gowa_webhook_stores_incoming_message_and_reply_sends_via_gowa(): void
