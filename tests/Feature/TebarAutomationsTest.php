@@ -104,12 +104,18 @@ class TebarAutomationsTest extends TestCase
             ->assertSee('Automations')
             ->assertSee('Instagram (Aiograpi)')
             ->assertSee('WhatsApp (GOWA)')
+            ->assertSee('id="auto-active-total-counter"', false)
+            ->assertSee('<strong>1</strong> aksi aktif', false)
             ->assertDontSee('Riwayat Log (', false)
             ->assertDontSee('Riwayat Eksekusi Instagram', false)
             ->assertDontSee('id="ig-auto-logs-section"', false)
             ->assertDontSee('Log Warm-Up &amp; Aktivitas', false)
             ->assertDontSee('Campaign Broadcast DM &rarr;', false)
             ->assertDontSee('data-auto-platform="dm_automation"', false)
+            ->assertDontSee('Scroll Beranda &amp; Auto-Like', false)
+            ->assertDontSee('Scroll Explore / Reels / Hashtag &amp; Like', false)
+            ->assertSee('Scroll &amp; Auto-Like (Beranda / Explore / Reels / Hashtag)', false)
+            ->assertSee('data-preset="scroll_like"', false)
             ->assertSee('Balas semua DM dengan AI')
             ->assertSee('Sambut follower baru (Auto DM)')
             ->assertSee('Balas otomatis DM dengan kata kunci')
@@ -182,6 +188,12 @@ class TebarAutomationsTest extends TestCase
 
         Http::assertSent(fn ($req) => str_ends_with($req->url(), '/api/webhook/followers/stop')
             && $req['session_name'] === 'ig_auto_acc');
+
+        // Counter reflects 1 active IG rule (auto_reply_dm) + 1 active WA agent = 2 total active actions
+        $this->get('/automations')
+            ->assertOk()
+            ->assertSee('<strong>2</strong> aksi aktif', false)
+            ->assertSee('1 akun &middot; 1 aktif', false);
     }
 
     public function test_aiograpi_webhook_handles_new_follower_dm_agent_reply_and_circuit_breaker(): void
@@ -415,7 +427,7 @@ class TebarAutomationsTest extends TestCase
 
         $this->get('/automations')
             ->assertOk()
-            ->assertSee('Scroll Beranda &amp; Auto-Like', false)
+            ->assertSee('Scroll &amp; Auto-Like (Beranda / Explore / Reels / Hashtag)', false)
             ->assertSee('modal-box-scroll-opts', false)
             ->assertSee('modal-sl-active-enabled', false);
 

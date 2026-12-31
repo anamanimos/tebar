@@ -496,9 +496,22 @@
     $activeKwDm = array_values(array_filter($igAccountsState, fn ($a) => $a['auto_reply_dm']['is_enabled'] && $a['auto_reply_dm']['reply_mode'] === 'template' && trim($a['auto_reply_dm']['keyword_filters_text']) !== ''));
     $activeFirstDm = array_values(array_filter($igAccountsState, fn ($a) => $a['auto_reply_dm']['is_enabled'] && $a['auto_reply_dm']['reply_mode'] === 'template' && trim($a['auto_reply_dm']['keyword_filters_text']) === ''));
     $activeNewFollower = array_values(array_filter($igAccountsState, fn ($a) => $a['new_follower']['is_enabled']));
-    $activeScrollFeed = array_values(array_filter($igAccountsState, fn ($a) => $a['scroll_like']['is_enabled'] && $a['scroll_like']['scroll_source'] === 'feed'));
-    $activeScrollExplore = array_values(array_filter($igAccountsState, fn ($a) => $a['scroll_like']['is_enabled'] && $a['scroll_like']['scroll_source'] !== 'feed'));
+    $activeScrollLike = array_values(array_filter($igAccountsState, fn ($a) => $a['scroll_like']['is_enabled']));
     $activeAutoGrowth = array_values(array_filter($igAccountsState, fn ($a) => $a['auto_growth']['is_enabled']));
+
+    $dmSummary = $dmStatsData['summary'] ?? [];
+    $dmCampaigns = $dmStatsData['campaigns'] ?? [];
+    $dmGroups = $dmTargetGroups ?? [];
+    $dmSendersCount = (int) ($dmSendersCount ?? 0);
+
+    $igActiveRuleCount = count(array_filter($igAccountsState, fn ($a) => $a['auto_reply_dm']['is_enabled']))
+        + count($activeNewFollower)
+        + count($activeScrollLike)
+        + count($activeAutoGrowth);
+    $dmRunningCount = (int) ($dmSummary['running_campaigns'] ?? 0);
+    $igTotalActiveActions = $igActiveRuleCount + $dmRunningCount;
+    $waActiveActions = $waConnections->filter(fn ($wa) => $agents->contains(fn ($a) => $a->is_active && in_array((int) $wa->id, array_map('intval', $a->wa_connection_ids ?? []), true)))->count();
+    $totalActiveActions = $igTotalActiveActions + $waActiveActions;
 
     $bizProfileState = $businessProfile ? [
         'business_name' => (string) ($businessProfile->business_name ?? ''),
@@ -512,11 +525,6 @@
         'ai_strategy_summary' => (string) ($businessProfile->ai_strategy_summary ?? ''),
         'default_relevance_prompt' => $businessProfile->buildDefaultRelevancePrompt(),
     ] : null;
-
-    $dmSummary = $dmStatsData['summary'] ?? [];
-    $dmCampaigns = $dmStatsData['campaigns'] ?? [];
-    $dmGroups = $dmTargetGroups ?? [];
-    $dmSendersCount = (int) ($dmSendersCount ?? 0);
   @endphp
 
   <!-- Clean Page Header matching Reference Screenshot 1 -->
@@ -527,6 +535,10 @@
     </div>
 
     <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+      <span id="auto-active-total-counter" class="badge-status {{ $totalActiveActions > 0 ? 'connected' : '' }}" style="padding:5px 11px;font-size:12px;{{ $totalActiveActions === 0 ? 'background:var(--surface-subtle);color:var(--muted-text);border:1px solid var(--border);' : '' }}" title="Instagram: {{ $igActiveRuleCount }} rule + {{ $dmRunningCount }} campaign · WhatsApp: {{ $waActiveActions }} aktif">
+        <span class="dot" style="{{ $totalActiveActions === 0 ? 'background:#94a3b8;' : '' }}"></span>
+        <span><strong>{{ $totalActiveActions }}</strong> aksi aktif</span>
+      </span>
       <a href="{{ route('templates.index') }}" class="btn-secondary" style="height:34px;padding:0 12px;font-size:12.5px;text-decoration:none;display:inline-flex;align-items:center;gap:6px;">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
         <span>Template</span>
@@ -539,11 +551,11 @@
   <nav class="auto-platform-tabs" role="tablist" aria-label="Platform Automation">
     <button type="button" class="auto-platform-tab {{ $activePlatform === 'instagram' ? 'is-active' : '' }}" data-auto-platform="instagram">
       <span>Instagram (Aiograpi)</span>
-      <span class="badge-type" style="font-size:11px;padding:1px 7px;">{{ count($igAccountsState) }} akun</span>
+      <span class="badge-type" style="font-size:11px;padding:1px 7px;">{{ count($igAccountsState) }} akun &middot; {{ $igTotalActiveActions }} aktif</span>
     </button>
     <button type="button" class="auto-platform-tab {{ $activePlatform === 'whatsapp' ? 'is-active' : '' }}" data-auto-platform="whatsapp">
       <span>WhatsApp (GOWA)</span>
-      <span class="badge-type" style="font-size:11px;padding:1px 7px;">{{ $waConnections->count() }} akun</span>
+      <span class="badge-type" style="font-size:11px;padding:1px 7px;">{{ $waConnections->count() }} akun &middot; {{ $waActiveActions }} aktif</span>
     </button>
   </nav>
 
@@ -694,38 +706,24 @@
       </div>
     </div>
 
-    <!-- Group 3: Engagement & Warm-Up (Scroll Feed/Explore/Reels & Auto-Like) -->
+    <!-- Group 3: Engagement & Warm-Up (Unified Scroll & Auto-Like + AI Auto-Growth) -->
     <div style="margin-bottom:20px;">
       <div class="auto-section-label">
         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg>
-        <span>Engagement &amp; Warm-Up (Scroll &amp; Auto-Like)</span>
+        <span>Engagement &amp; Warm-Up (Scroll, Follow &amp; Auto-Like)</span>
       </div>
 
       <div class="auto-cards-2col">
-        <button type="button" class="auto-preset-card js-open-preset {{ count($activeScrollFeed) > 0 ? 'is-active' : '' }}" data-preset="scroll_feed" {{ empty($igAccountsState) ? 'disabled' : '' }}>
+        <button type="button" class="auto-preset-card js-open-preset {{ count($activeScrollLike) > 0 ? 'is-active' : '' }}" data-preset="scroll_like" {{ empty($igAccountsState) ? 'disabled' : '' }}>
           <div class="auto-preset-body">
             <div class="auto-preset-title">
-              <span>Scroll Beranda &amp; Auto-Like</span>
-              @if (count($activeScrollFeed) > 0)
-                <span class="auto-active-pill">{{ count($activeScrollFeed) }} aktif</span>
+              <span>Scroll &amp; Auto-Like (Beranda / Explore / Reels / Hashtag)</span>
+              @if (count($activeScrollLike) > 0)
+                <span class="auto-active-pill">{{ count($activeScrollLike) }} aktif</span>
               @endif
             </div>
-            <div class="auto-preset-sub">Maks 10 like/jam · jeda acak 3–8 mnt · jam aktif WIB</div>
-            <span class="auto-preset-bubble">&hearts; Scroll beranda otomatis dan menyukai postingan baru secara natural</span>
-          </div>
-          <span style="color:var(--muted-text);font-size:16px;">&rsaquo;</span>
-        </button>
-
-        <button type="button" class="auto-preset-card js-open-preset {{ count($activeScrollExplore) > 0 ? 'is-active' : '' }}" data-preset="scroll_explore" {{ empty($igAccountsState) ? 'disabled' : '' }}>
-          <div class="auto-preset-body">
-            <div class="auto-preset-title">
-              <span>Scroll Explore / Reels / Hashtag &amp; Like</span>
-              @if (count($activeScrollExplore) > 0)
-                <span class="auto-active-pill">{{ count($activeScrollExplore) }} aktif</span>
-              @endif
-            </div>
-            <div class="auto-preset-sub">Explore, Reels, atau #hashtag pilihan · waktu acak + jam aktif</div>
-            <span class="auto-preset-bubble">&hearts; Tingkatkan jangkauan &amp; pemanasan akun sesuai niche</span>
+            <div class="auto-preset-sub">Pilih sumber Beranda, Explore, Reels, atau #hashtag · jeda acak &amp; jam aktif WIB</div>
+            <span class="auto-preset-bubble">&hearts; Scroll otomatis &amp; menyukai postingan relevan secara natural</span>
           </div>
           <span style="color:var(--muted-text);font-size:16px;">&rsaquo;</span>
         </button>
@@ -1375,12 +1373,12 @@
           keywords: '',
           variants: ['Halo kak, terima kasih sudah menghubungi kami! Kami akan membalas secepatnya ya.'],
         },
-        scroll_feed: {
+        scroll_like: {
           eyebrow: 'Engagement & Warm-Up',
-          title: 'Scroll Beranda & Auto-Like',
+          title: 'Scroll & Auto-Like (Beranda / Explore / Reels / Hashtag)',
           type: 'scroll_like',
-          triggerHeading: 'Scroll beranda otomatis secara berkala',
-          triggerSub: 'Berjalan terjadwal lewat Scheduler Laravel dengan batas per jam, jeda acak, & jam aktif WIB.',
+          triggerHeading: 'Scroll feed atau hashtag otomatis secara berkala',
+          triggerSub: 'Pilih sumber Beranda, Explore, Reels, atau #Hashtag di bawah. Berjalan terjadwal dengan batas per jam, jeda acak, & jam aktif WIB.',
           scrollSource: 'feed',
           maxHour: 10,
           maxDay: 60,
@@ -1388,21 +1386,6 @@
           delayMax: 480,
           activeEnabled: true,
           activeStart: '08:00',
-          activeEnd: '21:00',
-        },
-        scroll_explore: {
-          eyebrow: 'Engagement & Warm-Up',
-          title: 'Scroll Explore / Reels / Hashtag & Like',
-          type: 'scroll_like',
-          triggerHeading: 'Scroll Explore / Reels / #Hashtag otomatis',
-          triggerSub: 'Menyukai postingan relevan secara acak agar aktivitas akun tetap natural.',
-          scrollSource: 'explore',
-          maxHour: 8,
-          maxDay: 50,
-          delayMin: 240,
-          delayMax: 540,
-          activeEnabled: true,
-          activeStart: '09:00',
           activeEnd: '21:00',
         },
         auto_growth: {
