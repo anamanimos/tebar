@@ -478,6 +478,114 @@ class TebarPostService
         return $res;
     }
 
+    /**
+     * Bulk cancel multiple unpublished (scheduled/draft) post rows via DELETE /v1/posts/{id},
+     * grouping targets by post_id so multi-platform posts cancel only the selected accounts cleanly.
+     *
+     * @param  array<int, array{post_id: string, account_id?: string|null}>  $items
+     * @return array{
+     *   ok: bool,
+     *   status: int,
+     *   succeeded_count: int,
+     *   failed_count: int,
+     *   errors: array<int, array{post_id: string, message: string}>,
+     *   error: array{code: string, message: string}|null
+     * }
+     */
+    public function bulkCancelPosts(array $items, ?string $overrideKey = null, ?string $overrideProfile = null): array
+    {
+        $creds = $this->client->resolveEffectiveCredentials($overrideKey, $overrideProfile);
+        if ($creds['api_key'] === '') {
+            return [
+                'ok' => false,
+                'status' => 401,
+                'succeeded_count' => 0,
+                'failed_count' => count($items),
+                'errors' => [],
+                'error' => ['code' => 'unconfigured', 'message' => 'TEBAR_API_KEY belum dikonfigurasi.'],
+            ];
+        }
+
+        /** @var array<string, array{whole_post: bool, account_ids: array<int, string>, count: int}> $grouped */
+        $grouped = [];
+        foreach ($items as $item) {
+            $pid = trim((string) ($item['post_id'] ?? ''));
+            if ($pid === '') {
+                continue;
+            }
+            $aid = trim((string) ($item['account_id'] ?? ''));
+            if (! isset($grouped[$pid])) {
+                $grouped[$pid] = ['whole_post' => false, 'account_ids' => [], 'count' => 0];
+            }
+            $grouped[$pid]['count']++;
+            if ($aid === '') {
+                $grouped[$pid]['whole_post'] = true;
+            } elseif (! in_array($aid, $grouped[$pid]['account_ids'], true)) {
+                $grouped[$pid]['account_ids'][] = $aid;
+            }
+        }
+
+        if ($grouped === []) {
+            return [
+                'ok' => false,
+                'status' => 422,
+                'succeeded_count' => 0,
+                'failed_count' => 0,
+                'errors' => [],
+                'error' => ['code' => 'validation_error', 'message' => 'Tidak ada post valid yang dipilih.'],
+            ];
+        }
+
+        $succeededCount = 0;
+        $failedCount = 0;
+        $errors = [];
+
+        foreach ($grouped as $postId => $group) {
+            $path = '/posts/'.urlencode($postId);
+            if (! $group['whole_post'] && $group['account_ids'] !== []) {
+                $path .= '?'.http_build_query(['account_ids' => implode(',', $group['account_ids'])]);
+            }
+
+            $res = $this->client->request('DELETE', $path, $creds['api_key'], $creds['profile_id']);
+            if ($res['ok']) {
+                $succeededCount += $group['count'];
+            } else {
+                $failedCount += $group['count'];
+                $errors[] = [
+                    'post_id' => $postId,
+                    'message' => (string) ($res['error']['message'] ?? 'Gagal membatalkan post.'),
+                ];
+            }
+        }
+
+        if ($succeededCount > 0) {
+            $this->forgetPostsCache($creds['api_key'], $creds['profile_id']);
+        }
+
+        if ($succeededCount === 0 && $failedCount > 0) {
+            return [
+                'ok' => false,
+                'status' => 422,
+                'succeeded_count' => 0,
+                'failed_count' => $failedCount,
+                'errors' => $errors,
+                'error' => [
+                    'code' => 'bulk_cancel_failed',
+                    'message' => $errors[0]['message'] ?? 'Gagal membatalkan post terpilih.',
+                ],
+            ];
+        }
+
+        return [
+            'ok' => true,
+            'status' => 200,
+            'succeeded_count' => $succeededCount,
+            'failed_count' => $failedCount,
+            'errors' => $errors,
+            'error' => null,
+        ];
+    }
+
     private function forgetPostsCache(string $apiKey, string $profileId): void
     {
         $endpoint = $this->client->baseUrl().'/posts';

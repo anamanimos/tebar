@@ -236,6 +236,42 @@ class TebarPostsTest extends TestCase
             && str_contains($req->url(), '/v1/posts/post-scheduled-2?account_ids=acc-2'));
     }
 
+    public function test_bulk_cancel_posts_groups_targets_and_proxies_delete_to_tebar_api(): void
+    {
+        config([
+            'services.tebar.base_url' => 'https://api.tebar.app/v1',
+            'services.tebar.api_key' => 'tb_live_test_key',
+        ]);
+
+        Http::fake([
+            'https://api.tebar.app/v1/posts/post-multi-1*' => Http::response([
+                'data' => ['id' => 'post-multi-1', 'status' => 'canceled'],
+            ], 200),
+            'https://api.tebar.app/v1/posts/post-draft-3' => Http::response([
+                'data' => ['id' => 'post-draft-3', 'status' => 'canceled'],
+            ], 200),
+            'https://api.tebar.app/v1/posts*' => Http::response(['data' => [], 'next_cursor' => null], 200),
+            'https://api.tebar.app/v1/accounts' => Http::response(['data' => []], 200),
+        ]);
+
+        $this->postJson('/api/posts/bulk-cancel', [
+            'items' => [
+                ['post_id' => 'post-multi-1', 'account_id' => 'acc-1'],
+                ['post_id' => 'post-multi-1', 'account_id' => 'acc-2'],
+                ['post_id' => 'post-draft-3', 'account_id' => null],
+            ],
+        ])
+            ->assertOk()
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('succeeded_count', 3)
+            ->assertJsonPath('failed_count', 0);
+
+        Http::assertSent(fn ($req) => $req->method() === 'DELETE'
+            && str_contains($req->url(), '/v1/posts/post-multi-1?account_ids=acc-1%2Cacc-2'));
+        Http::assertSent(fn ($req) => $req->method() === 'DELETE'
+            && str_ends_with($req->url(), '/v1/posts/post-draft-3'));
+    }
+
     public function test_create_post_and_media_upload_endpoints_proxy_to_tebar_api(): void
     {
         config([

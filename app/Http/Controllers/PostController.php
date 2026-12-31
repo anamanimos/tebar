@@ -707,6 +707,44 @@ class PostController extends Controller
     }
 
     /**
+     * Bulk cancel multiple unpublished (scheduled/draft) posts via DELETE https://api.tebar.app/v1/posts/{id}.
+     */
+    public function bulkCancel(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'items' => ['required', 'array', 'min:1', 'max:100'],
+            'items.*.post_id' => ['required', 'string', 'max:120'],
+            'items.*.account_id' => ['nullable', 'string', 'max:120'],
+        ]);
+
+        [$sessionKey, $sessionProfile] = $this->sessionCredentials($request);
+        $result = $this->postService->bulkCancelPosts($validated['items'], $sessionKey, $sessionProfile);
+
+        if (! $result['ok']) {
+            return response()->json([
+                'ok' => false,
+                'succeeded_count' => $result['succeeded_count'],
+                'failed_count' => $result['failed_count'],
+                'errors' => $result['errors'],
+                'error' => $result['error'],
+            ], $result['status'] >= 400 ? $result['status'] : 422);
+        }
+
+        $msg = $result['failed_count'] > 0
+            ? "{$result['succeeded_count']} target post dibatalkan, {$result['failed_count']} gagal."
+            : "{$result['succeeded_count']} target post berhasil dibatalkan.";
+
+        return response()->json([
+            'ok' => true,
+            'succeeded_count' => $result['succeeded_count'],
+            'failed_count' => $result['failed_count'],
+            'errors' => $result['errors'],
+            'message' => $msg,
+            'payload' => $this->fetchPosts($request, true),
+        ]);
+    }
+
+    /**
      * Duplicate an existing post via POST https://api.tebar.app/v1/posts.
      */
     public function duplicate(Request $request): JsonResponse

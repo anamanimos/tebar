@@ -955,6 +955,8 @@
     });
   }
 
+  const selectedPostRowIds = new Set();
+
   function renderPostRow(post) {
     const thumbHtml = post.thumb_url
       ? `<img class="post-thumb" src="${escapeHtml(post.thumb_url)}" alt="Media post" />`
@@ -962,9 +964,22 @@
     const errorNote = post.error_message
       ? `<div class="connected-ago" style="color:#b91c1c;max-width:200px;white-space:normal;">${escapeHtml(post.error_message)}</div>`
       : "";
+    const canCancel = Boolean(post.can_cancel);
+    const isChecked = canCancel && selectedPostRowIds.has(post.id);
 
     return `
       <tr>
+        <td style="width:38px;">
+          <input
+            type="checkbox"
+            class="post-row-check"
+            data-post-row-id="${escapeHtml(post.id)}"
+            aria-label="Pilih post untuk dibatalkan"
+            style="width:15px;height:15px;accent-color:var(--primary);vertical-align:middle;${canCancel ? "cursor:pointer;" : "opacity:0.35;cursor:not-allowed;"}"
+            ${canCancel ? "" : 'disabled title="Hanya post Terjadwal atau Draft yang bisa dibatalkan"'}
+            ${isChecked ? "checked" : ""}
+          />
+        </td>
         <td>
           <div class="akun-cell">
             <div class="akun-avatar-wrap">
@@ -1063,6 +1078,138 @@
     const pillCount = document.getElementById("posts-count-pill");
     if (pillCount) pillCount.textContent = `${totalLabel} post`;
     renderTopbarMode();
+  }
+
+  function syncPostsBulkSelectionUI() {
+    const cancelablePosts = posts.filter((p) => Boolean(p.can_cancel));
+    const cancelableIds = new Set(cancelablePosts.map((p) => p.id));
+    for (const id of Array.from(selectedPostRowIds)) {
+      if (!cancelableIds.has(id)) selectedPostRowIds.delete(id);
+    }
+
+    const count = selectedPostRowIds.size;
+    const bulkBar = document.getElementById("posts-bulk-bar");
+    const countEl = document.getElementById("posts-bulk-selected-count");
+    const selectAllEl = document.getElementById("posts-select-all");
+    const bulkCancelBtn = document.getElementById("btn-posts-bulk-cancel");
+
+    if (bulkBar) bulkBar.hidden = count === 0;
+    if (countEl) countEl.textContent = `${count} post dipilih`;
+    if (bulkCancelBtn) bulkCancelBtn.disabled = count === 0;
+
+    if (selectAllEl) {
+      if (cancelablePosts.length === 0) {
+        selectAllEl.checked = false;
+        selectAllEl.indeterminate = false;
+        selectAllEl.disabled = true;
+        selectAllEl.title = "Tidak ada post Terjadwal atau Draft di halaman ini";
+      } else {
+        selectAllEl.disabled = false;
+        selectAllEl.title = "Pilih semua post yang bisa dibatalkan";
+        selectAllEl.checked = count > 0 && count === cancelablePosts.length;
+        selectAllEl.indeterminate = count > 0 && count < cancelablePosts.length;
+      }
+    }
+  }
+
+  async function confirmAndBulkCancelPosts() {
+    const selectedPosts = posts.filter((p) => p.can_cancel && selectedPostRowIds.has(p.id));
+    if (selectedPosts.length === 0) return;
+
+    const swalClass = {
+      popup: "tebar-swal-popup",
+      title: "tebar-swal-title",
+      htmlContainer: "tebar-swal-html",
+      actions: "tebar-swal-actions",
+      confirmButton: "btn-primary",
+      cancelButton: "btn-secondary",
+    };
+
+    const confirmRes = typeof Swal !== "undefined"
+      ? await Swal.fire({
+          icon: "warning",
+          title: `Batalkan ${selectedPosts.length} Post?`,
+          html: `<div style="font-size:13px;line-height:1.55;">Sebanyak <strong>${selectedPosts.length} target post</strong> berstatus Terjadwal/Draft akan dibatalkan via Tebar API sebelum terbit.</div>`,
+          showCancelButton: true,
+          confirmButtonText: `Ya, Batalkan (${selectedPosts.length})`,
+          cancelButtonText: "Kembali",
+          reverseButtons: true,
+          buttonsStyling: false,
+          customClass: swalClass,
+        })
+      : { isConfirmed: true };
+
+    if (!confirmRes.isConfirmed) return;
+
+    if (typeof Swal !== "undefined") {
+      Swal.fire({
+        title: "Membatalkan Post...",
+        text: `Memproses pembatalan ${selectedPosts.length} target post di Tebar API...`,
+        allowOutsideClick: false,
+        showConfirmButton: false,
+        customClass: swalClass,
+        didOpen: () => Swal.showLoading(),
+      });
+    }
+
+    const items = selectedPosts.map((p) => ({
+      post_id: p.post_id || p.id,
+      account_id: p.account_id || null,
+    }));
+
+    try {
+      const url = window.__TEBAR_POST_BULK_CANCEL_URL__ || "/api/posts/bulk-cancel";
+      const res = await fetch(url, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json",
+          "X-CSRF-TOKEN": csrfToken(),
+        },
+        body: JSON.stringify({ items }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.ok) {
+        const msg = data?.error?.message || data?.message || `HTTP ${res.status}`;
+        if (typeof Swal !== "undefined") {
+          await Swal.fire({
+            icon: "error",
+            title: "Gagal Bulk Batalkan",
+            text: msg,
+            buttonsStyling: false,
+            customClass: swalClass,
+          });
+        } else {
+          showToast(`Gagal membatalkan post terpilih: ${msg}`);
+        }
+        return;
+      }
+
+      selectedPostRowIds.clear();
+      if (typeof Swal !== "undefined") Swal.close();
+
+      if (typeof window.__TEBAR_RELOAD_POSTS_PAGE__ === "function") {
+        await window.__TEBAR_RELOAD_POSTS_PAGE__({ resetCounts: true });
+      } else if (data.payload) {
+        payload = data.payload;
+        posts = Array.isArray(payload.posts) ? payload.posts : [];
+        updatePostsCounts();
+        renderPostsTable();
+      }
+      showToast(data.message || `${selectedPosts.length} post berhasil dibatalkan`);
+    } catch (err) {
+      if (typeof Swal !== "undefined") {
+        await Swal.fire({
+          icon: "error",
+          title: "Gagal Bulk Batalkan",
+          text: err?.message || "Terjadi kesalahan jaringan.",
+          buttonsStyling: false,
+          customClass: swalClass,
+        });
+      } else {
+        showToast(`Gagal membatalkan post terpilih: ${err.message}`);
+      }
+    }
   }
 
   async function confirmAndCancelPost(rowId) {
@@ -1226,11 +1373,41 @@
         openActionDropdown(btn, btn.getAttribute("data-action-trigger"));
       });
     });
+
+    tbody.querySelectorAll(".post-row-check").forEach((cb) => {
+      cb.addEventListener("change", () => {
+        const id = cb.getAttribute("data-post-row-id");
+        if (!id || cb.disabled) return;
+        if (cb.checked) selectedPostRowIds.add(id);
+        else selectedPostRowIds.delete(id);
+        syncPostsBulkSelectionUI();
+      });
+    });
+
+    syncPostsBulkSelectionUI();
   }
 
   function initPostsPage() {
     const tbody = document.getElementById("posts-tbody");
     if (!tbody) return;
+
+    document.getElementById("posts-select-all")?.addEventListener("change", (e) => {
+      const checked = Boolean(e.target.checked);
+      selectedPostRowIds.clear();
+      if (checked) {
+        posts.filter((p) => Boolean(p.can_cancel)).forEach((p) => selectedPostRowIds.add(p.id));
+      }
+      renderPostsTable();
+    });
+
+    document.getElementById("btn-posts-bulk-clear")?.addEventListener("click", () => {
+      selectedPostRowIds.clear();
+      renderPostsTable();
+    });
+
+    document.getElementById("btn-posts-bulk-cancel")?.addEventListener("click", () => {
+      confirmAndBulkCancelPosts();
+    });
 
     let globalFilterCounts = payload.filter_counts || null;
     let isLoadingCounts = false;

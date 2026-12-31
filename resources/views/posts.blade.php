@@ -116,12 +116,34 @@
     'modalTitle' => 'Filter Daftar Post',
   ])
 
+  <!-- Bulk Action Bar (appears when unpublished rows are checked) -->
+  <div class="card gallery-bulk-bar has-selection" id="posts-bulk-bar" hidden>
+    <div class="gallery-bulk-left">
+      <span id="posts-bulk-selected-count" style="font-size:12.5px;font-weight:600;color:var(--foreground);">0 post dipilih</span>
+      <button type="button" class="filter-clear-link" id="btn-posts-bulk-clear">Batal pilih</button>
+    </div>
+    <div class="gallery-bulk-right">
+      <button type="button" class="btn-danger-outline" id="btn-posts-bulk-cancel">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg>
+        <span>Batalkan Terpilih</span>
+      </button>
+    </div>
+  </div>
+
   <!-- Posts Table Card -->
   <section class="card">
     <div class="table-wrap">
       <table class="hidro-table" id="posts-table" @if($total === 0) style="display:none;" @endif>
         <thead>
           <tr>
+            <th style="width:38px;">
+              <input
+                type="checkbox"
+                id="posts-select-all"
+                aria-label="Pilih semua post belum terpublish"
+                style="width:15px;height:15px;accent-color:var(--primary);cursor:pointer;vertical-align:middle;"
+              />
+            </th>
             <th class="sortable" data-post-sort="display_name">
               <span class="th-inner">
                 <span>Akun</span>
@@ -152,6 +174,17 @@
         <tbody id="posts-tbody">
           @foreach ($posts as $post)
             <tr>
+              <td style="width:38px;">
+                <input
+                  type="checkbox"
+                  class="post-row-check"
+                  data-post-row-id="{{ $post['id'] }}"
+                  aria-label="Pilih post untuk dibatalkan"
+                  style="width:15px;height:15px;accent-color:var(--primary);vertical-align:middle;{{ ! empty($post['can_cancel']) ? 'cursor:pointer;' : 'opacity:0.35;cursor:not-allowed;' }}"
+                  @disabled(empty($post['can_cancel']))
+                  @if(empty($post['can_cancel'])) title="Hanya post Terjadwal atau Draft yang bisa dibatalkan" @endif
+                />
+              </td>
               <td>
                 <div class="akun-cell">
                   <div class="akun-avatar-wrap">
@@ -306,6 +339,7 @@
   <script>
     window.__TEBAR_POSTS_API__ = @json(route('api.posts'));
     window.__TEBAR_POST_UPDATE_BASE__ = @json(url('/api/posts'));
+    window.__TEBAR_POST_BULK_CANCEL_URL__ = @json(route('api.posts.bulk-cancel'));
     window.__TEBAR_POST_DUPLICATE_URL__ = @json(route('api.posts.duplicate'));
     window.__TEBAR_DRAFTS_API__ = @json(route('api.drafts.index'));
   </script>
