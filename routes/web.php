@@ -261,6 +261,8 @@ Route::middleware(['auth', 'active.user'])->group(function () {
         Route::get('/admin/instagram', [SettingsController::class, 'adminInstagram'])->name('admin.instagram');
         Route::post('/admin/instagram', [SettingsController::class, 'saveAdminInstagram'])->name('admin.instagram.update');
         Route::post('/admin/instagram/test', [SettingsController::class, 'testAdminInstagram'])->name('admin.instagram.test');
+        Route::post('/admin/instagram/alerts/start', [SettingsController::class, 'startAdminInstagramAlerts'])->name('admin.instagram.alerts.start');
+        Route::post('/admin/instagram/alerts/stop', [SettingsController::class, 'stopAdminInstagramAlerts'])->name('admin.instagram.alerts.stop');
 
         Route::get('/admin/users', [AdminUserController::class, 'index'])->name('admin.users');
         Route::post('/admin/users', [AdminUserController::class, 'store'])->name('admin.users.store');

@@ -984,15 +984,25 @@ class IgStatisticsService
     ): array {
         $res = $this->aiograpi->callMethod($method, $conn->session_name, $args, $kwargs, false);
         if (! $res['ok'] && ! empty($res['message'])) {
-            $restriction = AiograpiService::classifyRestriction($res['message']);
-            if ($restriction !== null) {
-                $conn->status = $restriction['status'];
-                $conn->suspended_reason = $restriction['reason'];
-                $conn->last_error = Str::limit((string) $res['message'], 240);
-                if (! empty($restriction['cooldown_minutes'])) {
-                    $conn->cooldown_until = now()->addMinutes((int) $restriction['cooldown_minutes']);
+            // Note: AiograpiService::callMethod already runs handleDetectedSessionIssue for structured HTTP 401/403 issues;
+            // keep local fallback here if only plain message matched.
+            $conn->refresh();
+            if ($conn->status === 'active') {
+                $restriction = AiograpiService::classifyRestriction($res['message']);
+                if ($restriction !== null) {
+                    $isHardLock = in_array($restriction['type'], ['suspended', 'challenge', 'login'], true);
+                    if ($isHardLock) {
+                        $conn->status = $restriction['type'] === 'suspended' ? 'suspended' : 'expired';
+                    }
+                    if (Schema::hasColumn('instagram_connections', 'suspended_reason')) {
+                        $conn->suspended_reason = Str::limit((string) $res['message'], 240);
+                    }
+                    $conn->last_error = $restriction['short'].': '.$restriction['guide'];
+                    if (Schema::hasColumn('instagram_connections', 'cooldown_until')) {
+                        $conn->cooldown_until = now()->addHours($isHardLock ? 24 : 6);
+                    }
+                    $conn->save();
                 }
-                $conn->save();
             }
         }
 

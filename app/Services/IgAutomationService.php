@@ -9,6 +9,7 @@ use App\Models\IgDmCampaign;
 use App\Models\IgDmOptout;
 use App\Models\IgDmTarget;
 use App\Models\InstagramConnection;
+use App\Models\Setting;
 use App\Models\User;
 use App\Models\WaTemplate;
 use Carbon\Carbon;
@@ -214,12 +215,16 @@ class IgAutomationService
         ?string $eventHeader = null,
         string $rawBody = ''
     ): array {
+        $event = strtolower(trim((string) ($payload['event'] ?? $eventHeader ?? '')));
+        $sessionName = trim((string) ($payload['session_name'] ?? ''));
+
+        if ($event === 'session.issue' && $sessionName !== '') {
+            return $this->handleSessionIssueWebhook($payload, $sessionName, $signatureHeader, $rawBody);
+        }
+
         if (! IgAutomationRule::tableReady() || ! IgAutomationLog::tableReady()) {
             return ['ok' => true, 'ignored' => 'tables_not_ready'];
         }
-
-        $event = strtolower(trim((string) ($payload['event'] ?? $eventHeader ?? '')));
-        $sessionName = trim((string) ($payload['session_name'] ?? ''));
 
         if ($sessionName === '' || ! in_array($event, ['follower.new', 'dm.message'], true)) {
             return ['ok' => true, 'ignored' => 'unsupported_event_or_session'];
@@ -498,6 +503,58 @@ class IgAutomationService
         $expected = 'sha256='.hash_hmac('sha256', $rawBody, $secret);
 
         return hash_equals($expected, strtolower($sig));
+    }
+
+    /**
+     * Handle `event: "session.issue"` pushed by Aiograpi Alerts Webhook.
+     *
+     * @param  array<string, mixed>  $payload
+     * @return array<string, mixed>
+     */
+    private function handleSessionIssueWebhook(
+        array $payload,
+        string $sessionName,
+        ?string $signatureHeader,
+        string $rawBody
+    ): array {
+        $alertSecret = Schema::hasTable('settings')
+            ? trim((string) Setting::getValue('instagram.aiograpi.alerts_secret', '', 0))
+            : '';
+        $sig = trim((string) ($signatureHeader ?? ''));
+
+        if ($alertSecret !== '') {
+            $expected = 'sha256='.hash_hmac('sha256', $rawBody, $alertSecret);
+            if ($sig === '' || ! hash_equals($expected, strtolower($sig))) {
+                return ['ok' => false, 'error' => 'invalid_signature', 'status_code' => 401];
+            }
+        }
+
+        $issue = $this->aiograpi->extractStructuredIssue($payload);
+        if ($issue === null) {
+            $issue = [
+                'error_type' => trim((string) ($payload['issue_type'] ?? 'SessionIssue')),
+                'detail' => trim((string) ($payload['detail'] ?? 'Sesi akun Instagram bermasalah.')),
+                'relogin_required' => ! empty($payload['relogin_required']),
+                'challenge_required' => ! empty($payload['challenge_required']),
+                'suspended' => ! empty($payload['suspended']),
+            ];
+        }
+
+        $source = trim((string) ($payload['source'] ?? 'webhook:alerts'));
+        $conn = $this->aiograpi->handleDetectedSessionIssue($sessionName, $issue, $source);
+
+        if ($conn instanceof InstagramConnection) {
+            $this->aiograpi->stopRealtimeWebhook($conn);
+            $this->aiograpi->stopFollowersWebhook($conn);
+        }
+
+        return [
+            'ok' => true,
+            'event' => 'session.issue',
+            'handled' => $conn !== null,
+            'session_name' => $sessionName,
+            'status' => $conn?->status,
+        ];
     }
 
     private function renderRuleTemplateText(

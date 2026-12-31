@@ -114,6 +114,7 @@ class ActivityLogController extends Controller
             if ($wantIgAuto) {
                 $eventTypes[] = 'follower.new';
                 $eventTypes[] = 'dm.message';
+                $eventTypes[] = 'session.issue';
             }
             $autoQuery->whereIn('event_type', $eventTypes);
 
@@ -387,6 +388,7 @@ class ActivityLogController extends Controller
         $ts = $log->executed_at ?? $log->created_at ?? now();
         $isScroll = $log->event_type === 'scroll.like';
         $isFollower = $log->event_type === 'follower.new';
+        $isSessionIssue = $log->event_type === 'session.issue';
 
         $targetUrl = null;
         if ($isScroll && preg_match('#https://www\.instagram\.com/p/[A-Za-z0-9_-]+/?#', (string) $log->reply_text, $m)) {
@@ -403,7 +405,7 @@ class ActivityLogController extends Controller
 
         $statusLabel = match ($log->status) {
             'sent' => $isScroll ? 'Berhasil Like' : 'Terkirim',
-            'failed' => 'Gagal',
+            'failed' => $isSessionIssue ? 'Perlu Tindakan' : 'Gagal',
             'skipped' => 'Dilewati',
             default => ucfirst((string) $log->status),
         };
@@ -411,8 +413,8 @@ class ActivityLogController extends Controller
         return [
             'id' => 'auto-'.$log->id,
             'category' => $isScroll ? 'scroll_like' : 'ig_automation',
-            'category_label' => $isScroll ? 'Engagement & Warm-Up' : ($isFollower ? 'Auto DM Follower' : 'Auto Respon DM'),
-            'action_label' => $isScroll ? 'Scroll & Auto-Like' : ($isFollower ? 'Sambut Follower Baru' : 'Balas DM Masuk'),
+            'category_label' => $isScroll ? 'Engagement & Warm-Up' : ($isSessionIssue ? 'Alert Sesi IG' : ($isFollower ? 'Auto DM Follower' : 'Auto Respon DM')),
+            'action_label' => $isScroll ? 'Scroll & Auto-Like' : ($isSessionIssue ? 'Deteksi Sesi Bermasalah' : ($isFollower ? 'Sambut Follower Baru' : 'Balas DM Masuk')),
             'account_id' => (int) $log->instagram_connection_id,
             'account_handle' => $accountHandle,
             'target_label' => $actorHandle,

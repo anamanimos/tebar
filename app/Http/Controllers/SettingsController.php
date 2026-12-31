@@ -876,6 +876,9 @@ class SettingsController extends Controller
         $aiograpi = app(\App\Services\AiograpiService::class);
         $cfg = $aiograpi->resolveConfig();
         $serverStatus = $aiograpi->checkServerStatus();
+        $alertsStatus = $cfg['is_configured'] && ($serverStatus['ok'] ?? false)
+            ? $aiograpi->getAlertsWebhookStatus()
+            : ['ok' => false, 'data' => [], 'message' => ''];
 
         return view('admin.instagram', [
             'activeNav' => 'admin.instagram',
@@ -886,7 +889,44 @@ class SettingsController extends Controller
                 'masked_api_key' => $this->maskSecret($cfg['api_key']),
             ],
             'serverStatus' => $serverStatus,
+            'alertsStatus' => $alertsStatus,
         ]);
+    }
+
+    public function startAdminInstagramAlerts(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'check_interval_minutes' => ['nullable', 'integer', 'min:0', 'max:1440'],
+        ]);
+
+        $aiograpi = app(\App\Services\AiograpiService::class);
+        $secret = $aiograpi->resolveOrCreateAlertsSecret();
+        $webhookUrl = route('webhooks.aiograpi');
+        $interval = (int) ($validated['check_interval_minutes'] ?? 0);
+
+        $res = $aiograpi->startAlertsWebhook($webhookUrl, $secret, $interval);
+
+        return response()->json([
+            'ok' => $res['ok'],
+            'message' => $res['ok']
+                ? 'Webhook alert akun bermasalah aktif (mengirim ke '.$webhookUrl.').'
+                : $res['message'],
+            'data' => $res['body'],
+        ], $res['ok'] ? 200 : 422);
+    }
+
+    public function stopAdminInstagramAlerts(): JsonResponse
+    {
+        $aiograpi = app(\App\Services\AiograpiService::class);
+        $res = $aiograpi->stopAlertsWebhook();
+
+        return response()->json([
+            'ok' => $res['ok'],
+            'message' => $res['ok']
+                ? 'Webhook alert akun bermasalah dimatikan.'
+                : $res['message'],
+            'data' => $res['body'],
+        ], $res['ok'] ? 200 : 422);
     }
 
     public function saveAdminInstagram(Request $request): RedirectResponse|JsonResponse

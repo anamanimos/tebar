@@ -273,11 +273,35 @@ class InstagramController extends Controller
             return response()->json(['ok' => false, 'message' => 'Tidak diizinkan.'], 403);
         }
 
+        // First probe GET /api/session/check for instant detection of LoginRequired / ChallengeRequired / AccountSuspended
+        $health = $this->aiograpi->checkSessionHealth($connection->session_name);
+        if ($health['relogin_required'] || $health['challenge_required'] || $health['suspended']) {
+            $issue = [
+                'error_type' => (string) ($health['error_type'] ?: ($health['suspended'] ? 'AccountSuspended' : ($health['challenge_required'] ? 'ChallengeRequired' : 'LoginRequired'))),
+                'detail' => (string) ($health['detail'] ?: 'Sesi Instagram memerlukan verifikasi atau login ulang.'),
+                'relogin_required' => $health['relogin_required'],
+                'challenge_required' => $health['challenge_required'],
+                'suspended' => $health['suspended'],
+            ];
+            $updated = $this->aiograpi->handleDetectedSessionIssue($connection->session_name, $issue, 'session_check');
+            Cache::flush();
+
+            return response()->json([
+                'ok' => false,
+                'status' => $updated?->status ?? ($health['suspended'] ? 'suspended' : 'expired'),
+                'relogin_required' => $health['relogin_required'],
+                'challenge_required' => $health['challenge_required'],
+                'suspended' => $health['suspended'],
+                'error_type' => $issue['error_type'],
+                'message' => $updated?->last_error ?: $issue['detail'],
+            ], 422);
+        }
+
         try {
             $data = $this->aiograpi->attachServerSession($connection->session_name, $connection->proxy);
             $connection->update([
-                'ig_user_id' => $data['ig_user_id'] ?: $connection->ig_user_id,
-                'username' => $data['username'] ?: $connection->username,
+                'ig_user_id' => ($health['user_id'] ?: $data['ig_user_id']) ?: $connection->ig_user_id,
+                'username' => ($health['username'] ?: $data['username']) ?: $connection->username,
                 'display_name' => $data['display_name'] ?: $connection->display_name,
                 'avatar_url' => $data['avatar_url'] ?: $connection->avatar_url,
                 'session_settings' => $data['session_settings'] ?: $connection->session_settings,
@@ -291,15 +315,19 @@ class InstagramController extends Controller
             return response()->json([
                 'ok' => true,
                 'status' => 'active',
+                'relogin_required' => false,
+                'challenge_required' => false,
+                'suspended' => false,
                 'message' => 'Sesi Instagram (@'.($connection->username ?: $connection->session_name).') aktif dan berhasil disinkronkan.',
             ]);
         } catch (Throwable $e) {
             $restriction = AiograpiService::classifyRestriction($e->getMessage());
+            $status = ($restriction && $restriction['type'] === 'suspended') ? 'suspended' : 'expired';
             $connection->update([
-                'status' => 'expired',
+                'status' => $status,
                 'last_error' => $restriction ? $restriction['guide'] : $e->getMessage(),
                 'suspended_reason' => $restriction ? mb_substr($e->getMessage(), 0, 240) : $connection->suspended_reason,
-                'cooldown_until' => $restriction && in_array($restriction['type'], ['suspended', 'challenge'], true)
+                'cooldown_until' => $restriction && in_array($restriction['type'], ['suspended', 'challenge', 'login'], true)
                     ? now()->addHours(24)
                     : $connection->cooldown_until,
             ]);
@@ -307,6 +335,7 @@ class InstagramController extends Controller
 
             return response()->json([
                 'ok' => false,
+                'status' => $status,
                 'message' => $restriction
                     ? $restriction['short'].': '.$restriction['guide']
                     : 'Sesi Aiograpi bermasalah: '.$e->getMessage(),

@@ -494,4 +494,191 @@ class TebarInstagramAiograpiTest extends TestCase
                 && collect($req->data())->contains(fn ($part) => ($part['name'] ?? '') === 'thumbnail' && ($part['filename'] ?? '') === 'cover.png');
         });
     }
+
+    public function test_session_check_structured_errors_and_session_issue_webhook_and_admin_alerts(): void
+    {
+        $admin = User::factory()->create(['role' => User::ROLE_ADMIN]);
+        $ws = Workspace::query()->create([
+            'id' => 'ws-alerts-test',
+            'name' => 'WS Alerts',
+            'owner_id' => $admin->id,
+        ]);
+
+        $connRelogin = InstagramConnection::query()->create([
+            'user_id' => $admin->id,
+            'workspace_id' => $ws->id,
+            'session_name' => 'ig_expired_test',
+            'username' => 'tokorelogin',
+            'status' => 'active',
+        ]);
+        $connSuspended = InstagramConnection::query()->create([
+            'user_id' => $admin->id,
+            'workspace_id' => $ws->id,
+            'session_name' => 'ig_susp_test',
+            'username' => 'tokosuspend',
+            'status' => 'active',
+        ]);
+
+        $rule = \App\Models\IgAutomationRule::query()->create([
+            'workspace_id' => $ws->id,
+            'user_id' => $admin->id,
+            'instagram_connection_id' => $connSuspended->id,
+            'type' => \App\Models\IgAutomationRule::TYPE_SCROLL_LIKE,
+            'is_enabled' => true,
+            'webhook_secret' => 'wh_dummy',
+        ]);
+
+        $campaign = \App\Models\IgDmCampaign::query()->create([
+            'user_id' => $admin->id,
+            'workspace_id' => $ws->id,
+            'sender_connection_id' => $connSuspended->id,
+            'name' => 'Kampanye Test',
+            'status' => 'running',
+            'message_variants' => ['Halo'],
+            'hourly_limit' => 5,
+            'min_delay_seconds' => 60,
+            'max_delay_seconds' => 120,
+        ]);
+
+        config([
+            'services.tebar.api_key' => null,
+            'services.aiograpi.base_url' => 'https://aiograpi.test',
+            'services.aiograpi.api_key' => 'aio_alerts_key',
+        ]);
+
+        Http::fake([
+            'https://aiograpi.test/api/session/check*' => Http::response([
+                'ok' => false,
+                'valid' => false,
+                'relogin_required' => true,
+                'challenge_required' => false,
+                'suspended' => false,
+                'error_type' => 'LoginRequired',
+                'detail' => 'LoginRequired: login_required',
+                'session_name' => 'ig_expired_test',
+            ], 200),
+            'https://aiograpi.test/api/call/user_info*' => Http::response([
+                'detail' => 'AccountSuspended: challenge_required',
+                'error_type' => 'AccountSuspended',
+                'relogin_required' => false,
+                'challenge_required' => true,
+                'suspended' => true,
+            ], 403),
+            'https://aiograpi.test/api/session/list' => Http::response([
+                'sessions' => ['ig_expired_test', 'ig_susp_test'],
+                'loaded' => ['ig_expired_test'],
+            ], 200),
+            'https://aiograpi.test/api/webhook/alerts/status' => Http::response([
+                'config' => ['enabled' => false, 'check_interval_minutes' => 0],
+                'runtime' => ['status' => 'stopped'],
+            ], 200),
+            'https://aiograpi.test/api/webhook/alerts/start' => Http::response([
+                'ok' => true,
+                'config' => ['enabled' => true],
+            ], 200),
+            'https://aiograpi.test/api/webhook/alerts/stop' => Http::response([
+                'ok' => true,
+                'config' => ['enabled' => false],
+            ], 200),
+            'https://aiograpi.test/api/webhook/realtime/stop' => Http::response(['ok' => true], 200),
+            'https://aiograpi.test/api/webhook/followers/stop' => Http::response(['ok' => true], 200),
+        ]);
+
+        $this->actingAs($admin);
+        $this->session(['tebar_profile_id' => $ws->id]);
+
+        // 1. /api/instagram/{conn}/sync detects relogin_required via /api/session/check
+        $this->postJson("/api/instagram/{$connRelogin->id}/sync")
+            ->assertStatus(422)
+            ->assertJsonPath('relogin_required', true)
+            ->assertJsonPath('error_type', 'LoginRequired')
+            ->assertJsonPath('status', 'expired');
+
+        $this->assertDatabaseHas('instagram_connections', [
+            'id' => $connRelogin->id,
+            'status' => 'expired',
+        ]);
+
+        // 2. Structured HTTP 403 from /api/call/* marks connection suspended and auto-pauses campaign & rule
+        /** @var \App\Services\AiograpiService $svc */
+        $svc = app(\App\Services\AiograpiService::class);
+        $callRes = $svc->callMethod('user_info', 'ig_susp_test', [], ['user_id' => '12345']);
+        $this->assertFalse($callRes['ok']);
+        $this->assertTrue($callRes['suspended']);
+
+        $this->assertDatabaseHas('instagram_connections', [
+            'id' => $connSuspended->id,
+            'status' => 'suspended',
+        ]);
+        $this->assertDatabaseHas('ig_automation_rules', [
+            'id' => $rule->id,
+            'is_enabled' => false,
+        ]);
+        $this->assertDatabaseHas('ig_dm_campaigns', [
+            'id' => $campaign->id,
+            'status' => 'error_paused',
+        ]);
+
+        // 3. Admin can toggle alerts webhook on /admin/instagram
+        $this->get('/admin/instagram')
+            ->assertOk()
+            ->assertSee('Webhook Alert Akun Bermasalah');
+
+        $this->postJson('/admin/instagram/alerts/start', ['check_interval_minutes' => 60])
+            ->assertOk()
+            ->assertJsonPath('ok', true);
+
+        $secret = \App\Models\Setting::getValue('instagram.aiograpi.alerts_secret', '', 0);
+        $this->assertNotEmpty($secret);
+
+        // 4. Webhook `session.issue` validates HMAC signature and logs into IgAutomationLog
+        $webhookPayload = [
+            'event' => 'session.issue',
+            'session_name' => 'ig_expired_test',
+            'timestamp' => time(),
+            'issue_type' => 'ChallengeRequired',
+            'relogin_required' => false,
+            'challenge_required' => true,
+            'suspended' => false,
+            'detail' => 'ChallengeRequired: checkpoint_required',
+            'source' => 'api_call:account_info',
+        ];
+        $rawBody = json_encode($webhookPayload);
+
+        // Bad signature rejected
+        $this->postJson('/webhooks/aiograpi', $webhookPayload, [
+            'X-Webhook-Signature' => 'sha256=badsignature',
+            'X-Webhook-Event' => 'session.issue',
+        ])->assertStatus(401);
+
+        // Valid signature accepted
+        $sig = 'sha256='.hash_hmac('sha256', (string) $rawBody, (string) $secret);
+        $this->call(
+            'POST',
+            '/webhooks/aiograpi',
+            [],
+            [],
+            [],
+            [
+                'CONTENT_TYPE' => 'application/json',
+                'HTTP_ACCEPT' => 'application/json',
+                'HTTP_X_WEBHOOK_SIGNATURE' => $sig,
+                'HTTP_X_WEBHOOK_EVENT' => 'session.issue',
+            ],
+            (string) $rawBody
+        )->assertOk()
+            ->assertJsonPath('handled', true)
+            ->assertJsonPath('status', 'expired');
+
+        $this->assertDatabaseHas('ig_automation_logs', [
+            'instagram_connection_id' => $connRelogin->id,
+            'event_type' => 'session.issue',
+            'status' => 'failed',
+        ]);
+
+        // 5. Stop alerts webhook
+        $this->postJson('/admin/instagram/alerts/stop')
+            ->assertOk()
+            ->assertJsonPath('ok', true);
+    }
 }

@@ -2,6 +2,9 @@
 
 namespace App\Services;
 
+use App\Models\IgAutomationLog;
+use App\Models\IgAutomationRule;
+use App\Models\IgDmCampaign;
 use App\Models\InstagramConnection;
 use App\Models\MediaAsset;
 use App\Models\Setting;
@@ -564,11 +567,21 @@ class AiograpiService
 
             $body = $response->json();
             if (! $response->successful() || empty($body['ok'])) {
+                $errMsg = $this->extractError($body, 'Method '.$methodName.' gagal (HTTP '.$response->status().').');
+                $issueInfo = is_array($body) ? $this->extractStructuredIssue($body, $response->status()) : null;
+                if ($issueInfo !== null) {
+                    $this->handleDetectedSessionIssue($sessionName, $issueInfo, 'api_call:'.$methodName);
+                }
+
                 return [
                     'ok' => false,
                     'status_code' => $response->status(),
                     'result' => null,
-                    'message' => $this->extractError($body, 'Method '.$methodName.' gagal (HTTP '.$response->status().').'),
+                    'message' => $errMsg,
+                    'error_type' => $issueInfo['error_type'] ?? null,
+                    'relogin_required' => $issueInfo['relogin_required'] ?? false,
+                    'challenge_required' => $issueInfo['challenge_required'] ?? false,
+                    'suspended' => $issueInfo['suspended'] ?? false,
                 ];
             }
 
@@ -804,21 +817,12 @@ class AiograpiService
             $body = $res->json();
             if (! $res->successful() || empty($body['ok'])) {
                 $errMsg = $this->extractError($body, 'Upload ke Aiograpi gagal (HTTP '.$res->status().').');
-                $classified = self::classifyRestriction($errMsg);
-                if ($classified) {
-                    $isHardLock = in_array($classified['type'], ['suspended', 'challenge', 'login'], true);
-                    $update = ['last_error' => $errMsg];
-                    if ($isHardLock) {
-                        $update['status'] = 'expired';
-                    }
-                    if (Schema::hasColumn('instagram_connections', 'suspended_reason')) {
-                        $update['suspended_reason'] = $errMsg;
-                    }
-                    if (Schema::hasColumn('instagram_connections', 'cooldown_until')) {
-                        $update['cooldown_until'] = now()->addHours($isHardLock ? 24 : 6);
-                    }
-                    $conn->update($update);
+                $issueInfo = is_array($body) ? $this->extractStructuredIssue($body, $res->status()) : null;
+                if ($issueInfo !== null) {
+                    $this->handleDetectedSessionIssue($conn->session_name, $issueInfo, 'upload:'.$endpoint);
                 }
+
+                $classified = self::classifyRestriction($errMsg);
 
                 return [
                     'ok' => false,
@@ -1296,6 +1300,297 @@ class AiograpiService
                 'message' => 'Gagal menghubungi server Aiograpi: '.$e->getMessage(),
             ];
         }
+    }
+
+    /**
+     * Check live Instagram session validity via GET /api/session/check?session_name=...
+     *
+     * @return array{
+     *   ok: bool,
+     *   valid: bool,
+     *   relogin_required: bool,
+     *   challenge_required: bool,
+     *   suspended: bool,
+     *   error_type: string|null,
+     *   detail: string|null,
+     *   user_id: string|null,
+     *   username: string|null,
+     *   status_code: int
+     * }
+     */
+    public function checkSessionHealth(string $sessionName): array
+    {
+        $cfg = $this->resolveConfig();
+        if (! $cfg['is_configured']) {
+            return [
+                'ok' => false,
+                'valid' => false,
+                'relogin_required' => false,
+                'challenge_required' => false,
+                'suspended' => false,
+                'error_type' => null,
+                'detail' => 'Server Aiograpi belum dikonfigurasi.',
+                'user_id' => null,
+                'username' => null,
+                'status_code' => 401,
+            ];
+        }
+
+        try {
+            $res = $this->httpClient($cfg['api_key'], max(45, $cfg['timeout']))
+                ->get($cfg['base_url'].'/api/session/check', [
+                    'session_name' => $sessionName,
+                ]);
+            $body = $res->json();
+            if (! is_array($body)) {
+                $body = [];
+            }
+
+            $valid = ! empty($body['valid']) && ! empty($body['ok']);
+            $relogin = ! empty($body['relogin_required']);
+            $challenge = ! empty($body['challenge_required']);
+            $suspended = ! empty($body['suspended']);
+            $errorType = isset($body['error_type']) ? trim((string) $body['error_type']) : null;
+            $detail = isset($body['detail']) ? trim((string) $body['detail']) : null;
+
+            return [
+                'ok' => $valid,
+                'valid' => $valid,
+                'relogin_required' => $relogin,
+                'challenge_required' => $challenge,
+                'suspended' => $suspended,
+                'error_type' => $errorType !== '' ? $errorType : null,
+                'detail' => $detail !== '' ? $detail : ($valid ? null : $this->extractError($body, 'Gagal cek validitas sesi (HTTP '.$res->status().').')),
+                'user_id' => isset($body['user_id']) ? (string) $body['user_id'] : null,
+                'username' => isset($body['username']) ? ltrim(trim((string) $body['username']), '@') : null,
+                'status_code' => $res->status(),
+            ];
+        } catch (Throwable $e) {
+            return [
+                'ok' => false,
+                'valid' => false,
+                'relogin_required' => false,
+                'challenge_required' => false,
+                'suspended' => false,
+                'error_type' => null,
+                'detail' => 'Gagal menghubungi server Aiograpi: '.$e->getMessage(),
+                'user_id' => null,
+                'username' => null,
+                'status_code' => 503,
+            ];
+        }
+    }
+
+    /**
+     * Opt-in: start Aiograpi session alerts webhook (`POST /api/webhook/alerts/start`).
+     *
+     * @return array{ok: bool, status_code: int, body: array<string, mixed>, message: string}
+     */
+    public function startAlertsWebhook(string $webhookUrl, ?string $secret = null, int $checkIntervalMinutes = 0): array
+    {
+        $interval = $checkIntervalMinutes <= 0 ? 0 : max(5, min(1440, $checkIntervalMinutes));
+
+        return $this->postWebhookCommand('/api/webhook/alerts/start', [
+            'webhook_url' => $webhookUrl,
+            'secret' => (string) ($secret ?? ''),
+            'check_interval_minutes' => $interval,
+        ]);
+    }
+
+    /**
+     * Stop Aiograpi session alerts webhook (`POST /api/webhook/alerts/stop`).
+     *
+     * @return array{ok: bool, status_code: int, body: array<string, mixed>, message: string}
+     */
+    public function stopAlertsWebhook(): array
+    {
+        return $this->postWebhookCommand('/api/webhook/alerts/stop', []);
+    }
+
+    /**
+     * Query GET /api/webhook/alerts/status from Aiograpi.
+     *
+     * @return array{ok: bool, status_code: int, data: array<string, mixed>, message: string}
+     */
+    public function getAlertsWebhookStatus(): array
+    {
+        $cfg = $this->resolveConfig();
+        if (! $cfg['is_configured']) {
+            return [
+                'ok' => false,
+                'status_code' => 401,
+                'data' => [],
+                'message' => 'Server Aiograpi belum dikonfigurasi.',
+            ];
+        }
+
+        try {
+            $res = $this->httpClient($cfg['api_key'], 12)
+                ->get($cfg['base_url'].'/api/webhook/alerts/status');
+            $body = $res->json();
+
+            if (! $res->successful()) {
+                return [
+                    'ok' => false,
+                    'status_code' => $res->status(),
+                    'data' => is_array($body) ? $body : [],
+                    'message' => $this->extractError($body, 'Gagal cek status webhook alert (HTTP '.$res->status().').'),
+                ];
+            }
+
+            return [
+                'ok' => true,
+                'status_code' => $res->status(),
+                'data' => is_array($body) ? $body : [],
+                'message' => 'OK',
+            ];
+        } catch (Throwable $e) {
+            return [
+                'ok' => false,
+                'status_code' => 503,
+                'data' => [],
+                'message' => 'Gagal menghubungi server Aiograpi: '.$e->getMessage(),
+            ];
+        }
+    }
+
+    /**
+     * Resolve or create a persistent global HMAC secret for Aiograpi `session.issue` alert webhooks.
+     */
+    public function resolveOrCreateAlertsSecret(): string
+    {
+        if (! Schema::hasTable('settings')) {
+            return '';
+        }
+
+        $secret = trim((string) Setting::getValue('instagram.aiograpi.alerts_secret', '', 0));
+        if ($secret === '') {
+            $secret = 'whsec_alert_'.Str::random(32);
+            Setting::setMany(['instagram.aiograpi.alerts_secret' => $secret], 0);
+        }
+
+        return $secret;
+    }
+
+    /**
+     * Extract structured session issue details from an Aiograpi error payload (HTTP 401/403 or body flags).
+     *
+     * @param  array<string, mixed>  $body
+     * @return array{error_type: string, detail: string, relogin_required: bool, challenge_required: bool, suspended: bool}|null
+     */
+    public function extractStructuredIssue(array $body, int $statusCode = 0): ?array
+    {
+        $relogin = ! empty($body['relogin_required']);
+        $challenge = ! empty($body['challenge_required']);
+        $suspended = ! empty($body['suspended']);
+        $errorType = trim((string) ($body['error_type'] ?? $body['issue_type'] ?? ''));
+        $detail = trim((string) ($body['detail'] ?? $body['message'] ?? ''));
+
+        if (! $relogin && ! $challenge && ! $suspended && $errorType === '') {
+            if (in_array($statusCode, [401, 403], true) && str_contains(strtolower($detail), 'api key')) {
+                return null;
+            }
+            $classified = self::classifyRestriction($detail);
+            if ($classified === null) {
+                return null;
+            }
+
+            return [
+                'error_type' => $classified['short'],
+                'detail' => $detail,
+                'relogin_required' => $classified['type'] === 'login',
+                'challenge_required' => $classified['type'] === 'challenge',
+                'suspended' => $classified['type'] === 'suspended',
+            ];
+        }
+
+        return [
+            'error_type' => $errorType !== '' ? $errorType : ($suspended ? 'AccountSuspended' : ($challenge ? 'ChallengeRequired' : 'LoginRequired')),
+            'detail' => $detail !== '' ? $detail : $errorType,
+            'relogin_required' => $relogin,
+            'challenge_required' => $challenge,
+            'suspended' => $suspended,
+        ];
+    }
+
+    /**
+     * Mark affected InstagramConnection, pause automations/DM campaigns, and record an activity log.
+     *
+     * @param  array{error_type: string, detail: string, relogin_required: bool, challenge_required: bool, suspended: bool}  $issue
+     */
+    public function handleDetectedSessionIssue(string $sessionName, array $issue, string $source = 'api_call'): ?InstagramConnection
+    {
+        if (! InstagramConnection::tableReady() || trim($sessionName) === '') {
+            return null;
+        }
+
+        $conn = InstagramConnection::query()->where('session_name', trim($sessionName))->first();
+        if (! $conn) {
+            return null;
+        }
+
+        $classified = self::classifyRestriction($issue['error_type'].' '.$issue['detail']);
+        $guide = $classified['guide'] ?? ($issue['suspended']
+            ? 'Akun terkena pembatasan Instagram (AccountSuspended). Pulihkan di aplikasi resmi Instagram lalu perbarui sesi.'
+            : ($issue['challenge_required']
+                ? 'Akun membutuhkan verifikasi Checkpoint/Challenge di Instagram sebelum dilanjutkan.'
+                : 'Sesi Instagram berakhir. Silakan login ulang via Session ID, Browser Login, atau Import JSON.'));
+
+        $detailText = Str::limit(trim($issue['detail'] ?: $issue['error_type']), 240);
+        $friendly = "[{$issue['error_type']}] {$detailText} — {$guide}";
+
+        $isHardLock = $issue['suspended'] || $issue['challenge_required'] || $issue['relogin_required'];
+        $targetStatus = $issue['suspended'] ? 'suspended' : ($isHardLock ? 'expired' : $conn->status);
+
+        $update = [
+            'status' => $targetStatus,
+            'last_error' => $friendly,
+        ];
+        if (Schema::hasColumn('instagram_connections', 'suspended_reason')) {
+            $update['suspended_reason'] = $detailText;
+        }
+        if (Schema::hasColumn('instagram_connections', 'cooldown_until')) {
+            $update['cooldown_until'] = now()->addHours($isHardLock ? 24 : 6);
+        }
+        $conn->update($update);
+
+        if ($isHardLock) {
+            if (IgAutomationRule::tableReady()) {
+                IgAutomationRule::query()
+                    ->where('instagram_connection_id', $conn->id)
+                    ->where('is_enabled', true)
+                    ->update([
+                        'is_enabled' => false,
+                        'last_error' => 'Auto-stop: '.$friendly,
+                    ]);
+            }
+
+            if (IgDmCampaign::tableReady()) {
+                IgDmCampaign::query()
+                    ->where('sender_connection_id', $conn->id)
+                    ->where('status', 'running')
+                    ->update([
+                        'status' => 'error_paused',
+                        'pause_reason' => 'Auto-pause: '.$friendly,
+                        'next_run_at' => null,
+                    ]);
+            }
+        }
+
+        if (IgAutomationLog::tableReady()) {
+            IgAutomationLog::query()->create([
+                'instagram_connection_id' => $conn->id,
+                'workspace_id' => $conn->workspace_id,
+                'event_type' => 'session.issue',
+                'actor_username' => $conn->username ?: $conn->session_name,
+                'incoming_text' => Str::limit($source.' · '.$issue['error_type'], 240),
+                'status' => 'failed',
+                'error_message' => $friendly,
+                'executed_at' => now(),
+            ]);
+        }
+
+        return $conn;
     }
 
     /**

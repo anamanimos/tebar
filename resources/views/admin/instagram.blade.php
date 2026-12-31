@@ -134,6 +134,49 @@
         </div>
       </section>
 
+      @php
+        $alertCfg = $alertsStatus['data']['config'] ?? [];
+        $alertRt = $alertsStatus['data']['runtime'] ?? [];
+        $alertsEnabled = ! empty($alertCfg['enabled']);
+        $alertInterval = (int) ($alertCfg['check_interval_minutes'] ?? 0);
+      @endphp
+      <section class="card bulk-section" style="display:flex;flex-direction:column;gap:12px;">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+          <div>
+            <h2 class="section-title" style="font-size:15px;">Webhook Alert Akun Bermasalah (<code>session.issue</code>)</h2>
+            <p class="section-sub">Otomatis menandai sesi <code>expired</code>/<code>suspended</code> dan menjeda DM/Automation jika Aiograpi mendeteksi <code>LoginRequired</code>, <code>ChallengeRequired</code>, atau <code>AccountSuspended</code>.</p>
+          </div>
+          <span class="badge-status {{ $alertsEnabled ? 'connected' : 'offline' }}" id="alerts-status-badge">
+            <span class="dot"></span>
+            <span id="alerts-status-label">{{ $alertsEnabled ? 'Aktif ('.($alertRt['status'] ?? 'running').')' : 'Nonaktif (Opt-In)' }}</span>
+          </span>
+        </div>
+
+        <div style="display:grid;grid-template-columns:1fr auto;gap:10px;align-items:end;">
+          <div class="field-group" style="margin:0;">
+            <label for="alerts-check-interval">Interval Cek Berkala Semua Session (<code>check_interval_minutes</code>)</label>
+            <select id="alerts-check-interval" class="field-control" style="height:36px;">
+              <option value="0" {{ $alertInterval === 0 ? 'selected' : '' }}>0 menit (Instan hanya saat request/worker terkena error)</option>
+              <option value="15" {{ $alertInterval === 15 ? 'selected' : '' }}>Setiap 15 menit</option>
+              <option value="60" {{ $alertInterval === 60 ? 'selected' : '' }}>Setiap 60 menit (1 jam)</option>
+              <option value="360" {{ $alertInterval === 360 ? 'selected' : '' }}>Setiap 360 menit (6 jam)</option>
+              <option value="1440" {{ $alertInterval === 1440 ? 'selected' : '' }}>Setiap 1440 menit (24 jam)</option>
+            </select>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" class="btn-primary" id="btn-alerts-start" style="height:36px;padding:0 14px;font-size:12.5px;" @if(!$isOnline) disabled @endif>
+              {{ $alertsEnabled ? 'Perbarui Alert' : 'Aktifkan Alert' }}
+            </button>
+            <button type="button" class="btn-secondary" id="btn-alerts-stop" style="height:36px;padding:0 14px;font-size:12.5px;" @if(!$alertsEnabled) hidden @endif>
+              Matikan Alert
+            </button>
+          </div>
+        </div>
+        <div style="font-size:11.5px;color:var(--muted-text);">
+          Tujuan webhook TEBAR: <code class="font-mono">{{ route('webhooks.aiograpi') }}</code> (dilindungi signature HMAC SHA-256).
+        </div>
+      </section>
+
       <div class="card bulk-wizard-footer">
         <span style="font-size:12.5px;color:var(--muted-text);">Hanya Administrator yang dapat mengakses dan mengubah konfigurasi server Aiograpi.</span>
         <button type="submit" class="btn-primary" style="height:38px;padding:0 18px;">Simpan Konfigurasi</button>
@@ -213,6 +256,63 @@
           await appSwal().swalAlert?.('error', 'Koneksi Aiograpi Gagal', err.message);
         } finally {
           testBtn.disabled = false;
+        }
+      });
+
+      const alertsBadge = document.getElementById('alerts-status-badge');
+      const alertsLabel = document.getElementById('alerts-status-label');
+      const btnStartAlerts = document.getElementById('btn-alerts-start');
+      const btnStopAlerts = document.getElementById('btn-alerts-stop');
+
+      btnStartAlerts?.addEventListener('click', async () => {
+        const interval = Number(document.getElementById('alerts-check-interval')?.value || 0);
+        btnStartAlerts.disabled = true;
+        appSwal().swalLoading?.('Mengaktifkan Alert...', 'Menghubungkan webhook alert session.issue ke server Aiograpi...');
+        try {
+          const res = await fetch(@json(route('admin.instagram.alerts.start')), {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-CSRF-TOKEN': csrf },
+            body: JSON.stringify({ check_interval_minutes: interval }),
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok || !data.ok) {
+            await appSwal().swalAlert?.('error', 'Gagal Mengaktifkan Alert', data?.message || `HTTP ${res.status}`);
+            return;
+          }
+          if (alertsBadge) alertsBadge.className = 'badge-status connected';
+          if (alertsLabel) alertsLabel.textContent = 'Aktif (running)';
+          btnStartAlerts.textContent = 'Perbarui Alert';
+          if (btnStopAlerts) btnStopAlerts.hidden = false;
+          await appSwal().swalAlert?.('success', 'Webhook Alert Aktif', data.message);
+        } catch (err) {
+          await appSwal().swalAlert?.('error', 'Error Jaringan', err.message);
+        } finally {
+          btnStartAlerts.disabled = false;
+        }
+      });
+
+      btnStopAlerts?.addEventListener('click', async () => {
+        btnStopAlerts.disabled = true;
+        appSwal().swalLoading?.('Mematikan Alert...', 'Menghentikan webhook alert Aiograpi...');
+        try {
+          const res = await fetch(@json(route('admin.instagram.alerts.stop')), {
+            method: 'POST',
+            headers: { Accept: 'application/json', 'X-CSRF-TOKEN': csrf },
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok || !data.ok) {
+            await appSwal().swalAlert?.('error', 'Gagal Mematikan Alert', data?.message || `HTTP ${res.status}`);
+            return;
+          }
+          if (alertsBadge) alertsBadge.className = 'badge-status offline';
+          if (alertsLabel) alertsLabel.textContent = 'Nonaktif (Opt-In)';
+          if (btnStartAlerts) btnStartAlerts.textContent = 'Aktifkan Alert';
+          btnStopAlerts.hidden = true;
+          await appSwal().swalAlert?.('success', 'Webhook Alert Dimatikan', data.message);
+        } catch (err) {
+          await appSwal().swalAlert?.('error', 'Error Jaringan', err.message);
+        } finally {
+          btnStopAlerts.disabled = false;
         }
       });
     })();
