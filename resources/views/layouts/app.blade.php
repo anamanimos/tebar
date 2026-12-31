@@ -75,20 +75,43 @@
                 <span class="sidebar-link-arrow">&rarr;</span>
               @endif
             </a>
-            <a href="{{ route('ideas.index') }}" class="sidebar-link {{ $activeNav === 'ideas' ? 'active' : '' }}">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5"/><path d="M9 18h6"/><path d="M10 22h4"/></svg>
-              <span>Ide</span>
-              @if ($activeNav === 'ideas')
-                <span class="sidebar-link-arrow">&rarr;</span>
-              @endif
-            </a>
-            <a href="{{ route('gallery.index') }}" class="sidebar-link {{ $activeNav === 'gallery' ? 'active' : '' }}">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
-              <span>Galeri</span>
-              @if ($activeNav === 'gallery')
-                <span class="sidebar-link-arrow">&rarr;</span>
-              @endif
-            </a>
+            @php
+              $publikasiActive = in_array($activeNav ?? '', ['ideas', 'gallery'], true);
+            @endphp
+            <div class="sidebar-accordion" id="sidebar-publikasi-group">
+              <button
+                type="button"
+                class="sidebar-link {{ $publikasiActive ? 'is-parent-active' : '' }}"
+                id="btn-publikasi-toggle"
+                aria-expanded="{{ $publikasiActive ? 'true' : 'false' }}"
+                aria-controls="publikasi-submenu"
+                style="width:100%;background:transparent;cursor:pointer;text-align:left;font-family:inherit;justify-content:flex-start;"
+              >
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m3 11 18-5v12L3 14v-3z"/><path d="M11.6 16.8a3 3 0 1 1-5.8-1.6"/></svg>
+                <span>Publikasi</span>
+                <svg class="sidebar-publikasi-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-left:auto;transition:transform 150ms ease;{{ $publikasiActive ? 'transform:rotate(180deg);' : '' }}"><polyline points="6 9 12 15 18 9"/></svg>
+              </button>
+              <div
+                id="publikasi-submenu"
+                @if(!$publikasiActive) hidden @endif
+                style="display:{{ $publikasiActive ? 'flex' : 'none' }};flex-direction:column;gap:2px;margin:2px 0 4px 16px;padding-left:10px;border-left:1px solid var(--border);"
+              >
+                <a href="{{ route('ideas.index') }}" class="sidebar-link {{ $activeNav === 'ideas' ? 'active' : '' }}">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5"/><path d="M9 18h6"/><path d="M10 22h4"/></svg>
+                  <span>Ide</span>
+                  @if ($activeNav === 'ideas')
+                    <span class="sidebar-link-arrow">&rarr;</span>
+                  @endif
+                </a>
+                <a href="{{ route('gallery.index') }}" class="sidebar-link {{ $activeNav === 'gallery' ? 'active' : '' }}">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+                  <span>Galeri</span>
+                  @if ($activeNav === 'gallery')
+                    <span class="sidebar-link-arrow">&rarr;</span>
+                  @endif
+                </a>
+              </div>
+            </div>
             @if ($isAdminUser)
               <a href="{{ route('settings.index') }}" class="sidebar-link {{ $activeNav === 'settings' ? 'active' : '' }}">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
@@ -430,6 +453,26 @@
   <script src="{{ asset('assets/js/app.js') }}?v={{ filemtime(public_path('assets/js/app.js')) }}"></script>
   <script>
     (() => {
+      const pubBtn = document.getElementById('btn-publikasi-toggle');
+      const pubSub = document.getElementById('publikasi-submenu');
+      const pubChev = pubBtn?.querySelector('.sidebar-publikasi-chevron');
+      const pubForceOpen = @json(in_array($activeNav ?? '', ['ideas', 'gallery'], true));
+      const setPubOpen = (open) => {
+        if (!pubBtn || !pubSub) return;
+        pubBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+        pubSub.hidden = !open;
+        pubSub.style.display = open ? 'flex' : 'none';
+        if (pubChev) pubChev.style.transform = open ? 'rotate(180deg)' : '';
+      };
+      if (pubForceOpen || window.localStorage?.getItem('tebar_sidebar_publikasi_open') === '1') {
+        setPubOpen(true);
+      }
+      pubBtn?.addEventListener('click', () => {
+        const nextOpen = pubBtn.getAttribute('aria-expanded') !== 'true';
+        setPubOpen(nextOpen);
+        try { window.localStorage?.setItem('tebar_sidebar_publikasi_open', nextOpen ? '1' : '0'); } catch {}
+      });
+
       const uBtn = document.getElementById('btn-app-user-menu');
       const uPop = document.getElementById('app-user-popover');
       uBtn?.addEventListener('click', (e) => {
