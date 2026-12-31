@@ -114,7 +114,8 @@ class TebarAutomationsTest extends TestCase
             ->assertDontSee('data-auto-platform="dm_automation"', false)
             ->assertDontSee('Scroll Beranda &amp; Auto-Like', false)
             ->assertDontSee('Scroll Explore / Reels / Hashtag &amp; Like', false)
-            ->assertSee('Scroll &amp; Auto-Like (Beranda / Explore / Reels / Hashtag)', false)
+            ->assertSee('<span>Auto-Like</span>', false)
+            ->assertSee('<span>Auto-Follow</span>', false)
             ->assertSee('data-preset="scroll_like"', false)
             ->assertSee('Balas semua DM dengan AI')
             ->assertSee('Sambut follower baru (Auto DM)')
@@ -427,7 +428,7 @@ class TebarAutomationsTest extends TestCase
 
         $this->get('/automations')
             ->assertOk()
-            ->assertSee('Scroll &amp; Auto-Like (Beranda / Explore / Reels / Hashtag)', false)
+            ->assertSee('<span>Auto-Like</span>', false)
             ->assertSee('modal-box-scroll-opts', false)
             ->assertSee('modal-sl-active-enabled', false);
 

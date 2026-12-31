@@ -729,7 +729,7 @@
         <button type="button" class="auto-preset-card js-open-preset {{ count($activeScrollLike) > 0 ? 'is-active' : '' }}" data-preset="scroll_like" {{ empty($igAccountsState) ? 'disabled' : '' }}>
           <div class="auto-preset-body">
             <div class="auto-preset-title">
-              <span>Scroll &amp; Auto-Like (Beranda / Explore / Reels / Hashtag)</span>
+              <span>Auto-Like</span>
               @if (count($activeScrollLike) > 0)
                 <span class="auto-active-pill">{{ count($activeScrollLike) }} aktif</span>
               @endif
@@ -743,7 +743,7 @@
         <button type="button" class="auto-preset-card js-open-preset {{ count($activeAutoGrowth) > 0 ? 'is-active' : '' }}" data-preset="auto_growth" {{ empty($igAccountsState) ? 'disabled' : '' }}>
           <div class="auto-preset-body">
             <div class="auto-preset-title">
-              <span>Auto-Follow &amp; Auto-Like Target Relevan (AI Filter)</span>
+              <span>Auto-Follow</span>
               @if (count($activeAutoGrowth) > 0)
                 <span class="auto-active-pill">{{ count($activeAutoGrowth) }} aktif</span>
               @endif
@@ -1387,7 +1387,7 @@
         },
         scroll_like: {
           eyebrow: 'Engagement & Warm-Up',
-          title: 'Scroll & Auto-Like (Beranda / Explore / Reels / Hashtag)',
+          title: 'Auto-Like',
           type: 'scroll_like',
           triggerHeading: 'Scroll feed atau hashtag otomatis secara berkala',
           triggerSub: 'Pilih sumber Beranda, Explore, Reels, atau #Hashtag di bawah. Berjalan terjadwal dengan batas per jam, jeda acak, & jam aktif WIB.',
@@ -1402,7 +1402,7 @@
         },
         auto_growth: {
           eyebrow: 'AI Growth Engine & Auto-Grouping',
-          title: 'Auto-Follow & Auto-Like Target Relevan',
+          title: 'Auto-Follow',
           type: 'auto_growth',
           triggerHeading: 'Cari target sesuai keyword & filter relevansi AI',
           triggerSub: 'Kandidat yang lolos AI otomatis masuk Grup Target & di-Follow/Like bertahap sesuai jam aktif WIB.',
@@ -2109,8 +2109,8 @@
         const stopLabel = activeType === 'new_follower'
           ? 'Auto DM Follower Baru'
           : (activeType === 'scroll_like'
-            ? 'Scroll & Auto-Like'
-            : (activeType === 'auto_growth' ? 'Auto-Follow & Auto-Like (AI Filter)' : 'Auto Respon DM'));
+            ? 'Auto-Like'
+            : (activeType === 'auto_growth' ? 'Auto-Follow' : 'Auto Respon DM'));
 
         const c = await Swal.fire({
           icon: 'warning',
