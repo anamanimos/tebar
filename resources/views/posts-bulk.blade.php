@@ -147,7 +147,7 @@
       <div class="bulk-step-head">
         <div>
           <h2 class="section-title" style="font-size:15px;">1. Pilih Platform, Akun Tujuan &amp; Pembagian Merata</h2>
-          <p class="section-sub">Pilih platform yang dituju lalu centang akun pada platform tersebut. Konten akan dibagi merata (*round-robin*) ke akun terpilih.</p>
+          <p class="section-sub">Pilih platform yang dituju lalu centang akun pada platform tersebut. Setiap akun ditandai koneksinya (<strong>Tebar API</strong>, <strong>Aiograpi</strong>, atau <strong>GOWA</strong>) dan konten dibagi merata (<em>round-robin</em>) ke akun terpilih.</p>
         </div>
         <div style="display:flex;gap:10px;align-items:center;">
           <button type="button" class="filter-clear-link" id="btn-bulk-select-all">Pilih Semua</button>
@@ -561,8 +561,8 @@
           <button type="button" class="btn-secondary" id="btn-bulk-save-draft-step5" title="Simpan seluruh antrean &amp; konfigurasi bulk sebagai draft lokal di aplikasi">
             <span>Simpan Draft</span>
           </button>
-          <button type="button" class="btn-primary" id="btn-bulk-publish-all" disabled>
-            <span>Jadwalkan Semua ke Tebar</span>
+          <button type="button" class="btn-primary" id="btn-bulk-publish-all" disabled title="Jadwalkan atau kirim semua item siap sesuai koneksi masing-masing akun (Tebar API / Aiograpi / GOWA)">
+            <span>Jadwalkan Semua</span>
           </button>
         </div>
       </div>

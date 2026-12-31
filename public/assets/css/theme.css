@@ -5632,6 +5632,58 @@ a {
   color: #b45309;
 }
 
+.akun-conn-pill.is-tebar {
+  border-color: #bfdbfe;
+  background: #eff6ff;
+  color: #1d4ed8;
+}
+
+.akun-conn-pill.is-aiograpi {
+  border-color: #e9d5ff;
+  background: #faf5ff;
+  color: #7e22ce;
+}
+
+.akun-conn-pill.is-gowa {
+  border-color: #a7f3d0;
+  background: #ecfdf5;
+  color: #047857;
+}
+
+.bulk-acc-pill {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+}
+
+.bulk-acc-pill-main {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  cursor: pointer;
+}
+
+.bulk-acc-pill-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding-left: 23px;
+}
+
+.bulk-acc-route-select {
+  height: 22px;
+  padding: 0 6px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: #ffffff;
+  color: var(--heading);
+  font-size: 10.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
 .ig-auth-tabs {
   display: flex;
   align-items: center;

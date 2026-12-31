@@ -2,6 +2,13 @@
 
 namespace Tests\Feature;
 
+use App\Models\InstagramConnection;
+use App\Models\RecurringPostSchedule;
+use App\Models\Setting;
+use App\Models\User;
+use App\Models\WhatsappConnection;
+use App\Models\Workspace;
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
@@ -11,11 +18,14 @@ use ZipArchive;
 
 class TebarBulkPostTest extends TestCase
 {
+    use RefreshDatabase;
+
     protected function setUp(): void
     {
         parent::setUp();
         Cache::flush();
         Storage::fake('local');
+        $this->actingAs(User::factory()->admin()->create());
     }
 
     public function test_posts_page_has_bulk_button_and_bulk_page_renders(): void
@@ -63,7 +73,11 @@ class TebarBulkPostTest extends TestCase
             ->assertSee('Beda platform gambar sama')
             ->assertSee('Beda platform beda gambar')
             ->assertSee('id="btn-bulk-generate"', false)
-            ->assertSee('Generate Semua');
+            ->assertSee('Generate Semua')
+            ->assertSee('Tebar API')
+            ->assertSee('Aiograpi')
+            ->assertSee('GOWA')
+            ->assertSee('Jadwalkan Semua');
     }
 
     public function test_excel_and_csv_parser_endpoints_extract_columns_and_rows(): void
@@ -598,5 +612,175 @@ class TebarBulkPostTest extends TestCase
 
         @unlink($zip1->getPathname());
         @unlink($zip2->getPathname());
+    }
+
+    public function test_bulk_publish_item_routes_across_tebar_aiograpi_and_gowa_connections(): void
+    {
+        $user = User::factory()->admin()->create();
+        $ws = Workspace::query()->create(['id' => 'ws-bulk-route', 'name' => 'Bulk WS', 'owner_id' => $user->id]);
+
+        Setting::setMany([
+            'whatsapp.gowa.base_url' => 'https://gowa.test',
+            'instagram.aiograpi.base_url' => 'https://aiograpi.test',
+            'instagram.aiograpi.api_key' => 'aio-bulk-key',
+        ], 0);
+
+        $igConn = InstagramConnection::query()->create([
+            'user_id' => $user->id,
+            'workspace_id' => $ws->id,
+            'session_name' => 'ig_bulk_direct',
+            'username' => 'toko_ig_direct',
+            'status' => 'active',
+        ]);
+
+        $waConn = WhatsappConnection::query()->create([
+            'user_id' => $user->id,
+            'workspace_id' => $ws->id,
+            'device_id' => 'dev-bulk-wa',
+            'display_name' => 'WA Promo Bulk',
+            'phone' => '6281234567890',
+            'status' => 'active',
+        ]);
+
+        config([
+            'services.tebar.base_url' => 'https://api.tebar.app/v1',
+            'services.tebar.api_key' => 'tb_live_bulk_route',
+            'services.tebar.profile_id' => $ws->id,
+        ]);
+
+        Http::fake([
+            'https://api.tebar.app/v1/accounts' => Http::response([
+                'data' => [
+                    [
+                        'id' => 'acc-fb-bulk',
+                        'profile_id' => $ws->id,
+                        'platform' => 'facebook',
+                        'username' => 'toko.fb',
+                        'display_name' => 'Toko FB',
+                        'status' => 'active',
+                        'connected_at' => '2026-10-01T00:00:00Z',
+                    ],
+                ],
+            ], 200),
+            'https://api.tebar.app/v1/media/upload*' => Http::response(['id' => 'media-tebar-99'], 201),
+            'https://api.tebar.app/v1/posts*' => Http::response(['id' => 'post-tebar-99'], 201),
+            'https://aiograpi.test/api/upload/*' => Http::response([
+                'ok' => true,
+                'result' => [
+                    'id' => 'pk-aio-888',
+                    'code' => 'Cxyz888',
+                ],
+            ], 200),
+            'https://gowa.test/send/image' => Http::response([
+                'results' => ['message_id' => 'gowa-msg-777'],
+            ], 200),
+        ]);
+
+        $this->actingAs($user);
+        $this->session(['tebar_profile_id' => $ws->id]);
+
+        $refFile = UploadedFile::fake()->image('bulk-multi.png', 100, 100);
+        $assetRes = $this->postJson('/api/bulk-posts/upload-assets', [
+            'reference_image' => $refFile,
+        ])->assertOk();
+
+        $assetId = (string) $assetRes->json('asset_id');
+        $refStored = (string) $assetRes->json('reference_file');
+
+        $genRes = $this->postJson('/api/bulk-posts/generate-item', [
+            'asset_id' => $assetId,
+            'reference_file' => $refStored,
+            'index' => 1,
+            'platform' => 'default',
+            'variables' => ['kata_kunci' => 'Seragam', 'kota' => 'Malang'],
+            'caption_prompt' => 'Promo {kata_kunci} di {kota}',
+            'filename_prompt' => 'promo-{kata_kunci}-{kota}-{index}',
+            'image_mode' => 'option_a',
+            'use_ai_text' => false,
+            'use_ai_image' => false,
+        ])->assertOk();
+
+        $generatedFile = (string) $genRes->json('generated_file');
+
+        // 1. Future schedule with MIXED targets: Tebar (FB) + Aiograpi (IG) + GOWA (WA)
+        $futureWib = now()->setTimezone('Asia/Jakarta')->addHours(2)->format('Y-m-d\TH:i');
+        $this->postJson('/api/bulk-posts/publish-item', [
+            'asset_id' => $assetId,
+            'generated_file' => $generatedFile,
+            'filename' => 'promo-seragam-malang-01.png',
+            'caption' => 'Promo Seragam Malang Multi Koneksi!',
+            'targets' => [
+                ['account_id' => 'acc-fb-bulk', 'platform' => 'facebook', 'publish_via' => 'tebar'],
+                ['account_id' => 'ig_priv:'.$igConn->id, 'platform' => 'instagram', 'publish_via' => 'aiograpi'],
+                ['account_id' => 'wa:'.$waConn->id, 'platform' => 'whatsapp', 'publish_via' => 'gowa'],
+            ],
+            'scheduled_at' => $futureWib,
+        ])->assertCreated()
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('tebar_dispatched', true)
+            ->assertJsonPath('direct_dispatched', true)
+            ->assertJsonPath('targets_count', 3);
+
+        // Tebar REST API receives ONLY Facebook target (never ig_priv: or wa:)
+        Http::assertSent(fn ($req) => $req->method() === 'POST'
+            && str_ends_with($req->url(), '/v1/posts')
+            && count($req['targets']) === 1
+            && $req['targets'][0]['account_id'] === 'acc-fb-bulk');
+
+        // One-time schedule created for Aiograpi IG + GOWA WA
+        $sched = RecurringPostSchedule::query()->latest('id')->first();
+        $this->assertNotNull($sched);
+        $this->assertSame(1, $sched->max_runs);
+        $this->assertSame(0, $sched->runs_count);
+        $this->assertCount(2, $sched->targets);
+
+        // 2. Aiograpi-only target WITHOUT any Tebar API key (must succeed without touching api.tebar.app)
+        config(['services.tebar.api_key' => null]);
+
+        $this->postJson('/api/bulk-posts/publish-item', [
+            'asset_id' => $assetId,
+            'generated_file' => $generatedFile,
+            'filename' => 'promo-ig-aiograpi-only.png',
+            'caption' => 'Post langsung ke Aiograpi tanpa Tebar API Key!',
+            'targets' => [
+                ['account_id' => 'ig_priv:'.$igConn->id, 'platform' => 'instagram', 'publish_via' => 'aiograpi'],
+            ],
+            'scheduled_at' => null,
+        ])->assertCreated()
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('tebar_dispatched', false)
+            ->assertJsonPath('direct_dispatched', true)
+            ->assertJsonPath('aiograpi_results.0.ok', true);
+
+        Http::assertSent(fn ($req) => str_starts_with($req->url(), 'https://aiograpi.test/api/upload/'));
+
+        // 3. Dual-connection Instagram (has tebar_account_id) with publish_via='aiograpi' + GOWA immediate dispatch
+        $dualIg = InstagramConnection::query()->create([
+            'user_id' => $user->id,
+            'workspace_id' => $ws->id,
+            'tebar_account_id' => 'acc-ig-dual-1',
+            'session_name' => 'ig_dual_bulk',
+            'username' => 'toko_dual_ig',
+            'status' => 'active',
+        ]);
+
+        $this->postJson('/api/bulk-posts/publish-item', [
+            'asset_id' => $assetId,
+            'generated_file' => $generatedFile,
+            'filename' => 'promo-dual-gowa.png',
+            'caption' => 'Kirim serentak via Aiograpi & GOWA WA Status!',
+            'targets' => [
+                ['account_id' => 'acc-ig-dual-1', 'platform' => 'instagram', 'publish_via' => 'aiograpi'],
+                ['account_id' => 'wa:'.$waConn->id, 'platform' => 'whatsapp', 'publish_via' => 'gowa'],
+            ],
+            'scheduled_at' => null,
+        ])->assertCreated()
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('tebar_dispatched', false)
+            ->assertJsonPath('direct_dispatched', true)
+            ->assertJsonPath('aiograpi_results.0.ok', true)
+            ->assertJsonPath('gowa_results.0.ok', true);
+
+        Http::assertSent(fn ($req) => $req->url() === 'https://gowa.test/send/image');
     }
 }

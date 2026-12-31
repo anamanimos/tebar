@@ -38,18 +38,21 @@ class BulkAiService
             $provider = 'openai';
         }
 
+        $openaiOv = is_array($override['openai'] ?? null) ? $override['openai'] : [];
+        $cloudflareOv = is_array($override['cloudflare'] ?? null) ? $override['cloudflare'] : [];
+
         $openai = [
-            'base_url' => rtrim(trim((string) ($override['openai_base_url'] ?? ($stored['ai.openai.base_url'] ?? config('services.ai.openai.base_url', 'https://api.openai.com/v1')))), '/'),
-            'api_key' => trim((string) ($override['openai_api_key'] ?? ($stored['ai.openai.api_key'] ?? config('services.ai.openai.api_key', '')))),
-            'text_model' => trim((string) ($override['openai_text_model'] ?? ($stored['ai.openai.text_model'] ?? config('services.ai.openai.text_model', 'gpt-4o-mini')))),
-            'image_model' => trim((string) ($override['openai_image_model'] ?? ($stored['ai.openai.image_model'] ?? config('services.ai.openai.image_model', 'gpt-image-1')))),
+            'base_url' => rtrim(trim((string) ($override['openai_base_url'] ?? ($openaiOv['base_url'] ?? ($stored['ai.openai.base_url'] ?? config('services.ai.openai.base_url', 'https://api.openai.com/v1'))))), '/'),
+            'api_key' => trim((string) ($override['openai_api_key'] ?? ($openaiOv['api_key'] ?? ($stored['ai.openai.api_key'] ?? config('services.ai.openai.api_key', ''))))),
+            'text_model' => trim((string) ($override['openai_text_model'] ?? ($openaiOv['text_model'] ?? ($stored['ai.openai.text_model'] ?? config('services.ai.openai.text_model', 'gpt-4o-mini'))))),
+            'image_model' => trim((string) ($override['openai_image_model'] ?? ($openaiOv['image_model'] ?? ($stored['ai.openai.image_model'] ?? config('services.ai.openai.image_model', 'gpt-image-1'))))),
         ];
 
         $cloudflare = [
-            'account_id' => trim((string) ($override['cloudflare_account_id'] ?? ($stored['ai.cloudflare.account_id'] ?? config('services.ai.cloudflare.account_id', '')))),
-            'api_token' => trim((string) ($override['cloudflare_api_token'] ?? ($stored['ai.cloudflare.api_token'] ?? config('services.ai.cloudflare.api_token', '')))),
-            'text_model' => ltrim(trim((string) ($override['cloudflare_text_model'] ?? ($stored['ai.cloudflare.text_model'] ?? config('services.ai.cloudflare.text_model', '@cf/meta/llama-3.3-70b-instruct-fp8-fast')))), '/'),
-            'image_model' => ltrim(trim((string) ($override['cloudflare_image_model'] ?? ($stored['ai.cloudflare.image_model'] ?? config('services.ai.cloudflare.image_model', '@cf/runwayml/stable-diffusion-v1-5-img2img')))), '/'),
+            'account_id' => trim((string) ($override['cloudflare_account_id'] ?? ($cloudflareOv['account_id'] ?? ($stored['ai.cloudflare.account_id'] ?? config('services.ai.cloudflare.account_id', ''))))),
+            'api_token' => trim((string) ($override['cloudflare_api_token'] ?? ($cloudflareOv['api_token'] ?? ($stored['ai.cloudflare.api_token'] ?? config('services.ai.cloudflare.api_token', ''))))),
+            'text_model' => ltrim(trim((string) ($override['cloudflare_text_model'] ?? ($cloudflareOv['text_model'] ?? ($stored['ai.cloudflare.text_model'] ?? config('services.ai.cloudflare.text_model', '@cf/meta/llama-3.3-70b-instruct-fp8-fast'))))), '/'),
+            'image_model' => ltrim(trim((string) ($override['cloudflare_image_model'] ?? ($cloudflareOv['image_model'] ?? ($stored['ai.cloudflare.image_model'] ?? config('services.ai.cloudflare.image_model', '@cf/runwayml/stable-diffusion-v1-5-img2img'))))), '/'),
         ];
 
         return [
@@ -300,7 +303,11 @@ class BulkAiService
     public function resolveExecutionChain(string $capability = 'text', ?int $userId = null, array $override = []): array
     {
         $uid = $userId ?? (isset($override['user_id']) && is_numeric($override['user_id']) ? (int) $override['user_id'] : (auth()->check() ? (int) auth()->id() : null));
-        $hasExplicitOverride = ! empty($override['openai_api_key']) || ! empty($override['cloudflare_api_token']) || ! empty($override['provider']);
+        $hasExplicitOverride = ! empty($override['openai_api_key'])
+            || ! empty($override['cloudflare_api_token'])
+            || ! empty($override['openai']['api_key'])
+            || ! empty($override['cloudflare']['api_token'])
+            || ! empty($override['provider']);
         $role = strtolower(trim((string) ($override['role'] ?? ($capability === 'image' ? 'image' : 'text'))));
         if (! in_array($role, ['agent', 'text', 'image'], true)) {
             $role = $capability === 'image' ? 'image' : 'text';

@@ -6,6 +6,7 @@ use App\Models\LocalDraft;
 use App\Models\MediaAsset;
 use App\Models\Setting;
 use App\Services\BulkAiService;
+use App\Services\RecurringPostService;
 use App\Services\SpreadsheetReaderService;
 use App\Services\TebarAccountService;
 use App\Services\TebarPostService;
@@ -28,6 +29,7 @@ class BulkPostController extends Controller
         private readonly TebarPostService $postService,
         private readonly SpreadsheetReaderService $spreadsheetReader,
         private readonly BulkAiService $bulkAiService,
+        private readonly RecurringPostService $recurringPostService,
     ) {}
 
     /**
@@ -708,8 +710,7 @@ class BulkPostController extends Controller
     }
 
     /**
-     * Upload renamed bulk image to Tebar /v1/media/upload and schedule/publish post via POST /v1/posts.
-     * Supports publishing 1 generated image & caption to either 1 target or multiple platform targets at once.
+     * Dispatch/schedule a prepared bulk item across Tebar API, Aiograpi Instagram, and GOWA WhatsApp according to each account connection.
      */
     public function publishItem(Request $request): JsonResponse
     {
@@ -725,10 +726,12 @@ class BulkPostController extends Controller
             'targets' => ['required_without:account_id', 'nullable', 'array', 'min:1'],
             'targets.*.account_id' => ['required', 'string', 'max:120'],
             'targets.*.platform' => ['required', 'string', 'max:40'],
+            'targets.*.publish_via' => ['nullable', 'string', 'in:tebar,aiograpi,gowa'],
             'targets.*.platform_label' => ['nullable', 'string', 'max:60'],
             'targets.*.account_name' => ['nullable', 'string', 'max:120'],
             'targets.*.title' => ['nullable', 'string', 'max:150'],
             'targets.*.content' => ['nullable', 'string', 'max:5000'],
+            'targets.*.options' => ['nullable', 'array'],
             'account_name' => ['nullable', 'string', 'max:120'],
             'keyword' => ['nullable', 'string', 'max:180'],
             'scheduled_at' => ['nullable', 'string', 'max:40'],
@@ -751,60 +754,6 @@ class BulkPostController extends Controller
 
         [$sessionKey, $sessionProfile] = $this->sessionCredentials($request);
 
-        $upload = $this->postService->uploadMedia($renamed, $bytes, $sessionKey, $sessionProfile);
-        if (! $upload['ok']) {
-            return response()->json([
-                'ok' => false,
-                'error' => $upload['error'] ?? ['message' => 'Gagal upload media ke Tebar.'],
-            ], $upload['status'] >= 400 ? $upload['status'] : 422);
-        }
-
-        $mediaId = (string) ($upload['body']['data']['id'] ?? $upload['body']['id'] ?? '');
-        if ($mediaId === '') {
-            return response()->json([
-                'ok' => false,
-                'error' => ['message' => 'ID media tidak dikembalikan oleh API Tebar.'],
-            ], 422);
-        }
-
-        $rawTargets = ! empty($validated['targets'])
-            ? $validated['targets']
-            : [[
-                'account_id' => (string) $validated['account_id'],
-                'platform' => (string) $validated['platform'],
-                'account_name' => $validated['account_name'] ?? null,
-            ]];
-
-        $targets = [];
-        $hasMultiTargets = count($rawTargets) > 1;
-        foreach ($rawTargets as $rawTarget) {
-            $targets[] = $this->buildPlatformTarget(
-                (string) $rawTarget['account_id'],
-                (string) $rawTarget['platform'],
-                $rawTarget['title'] ?? ($validated['title'] ?? null),
-                $validated['caption'],
-                $rawTarget['content'] ?? null,
-                $hasMultiTargets
-            );
-        }
-
-        $postRes = $this->postService->createPost([
-            'content' => $validated['caption'],
-            'media_ids' => [$mediaId],
-            'targets' => $targets,
-            'scheduled_at' => $validated['scheduled_at'] ?: null,
-        ], $sessionKey, $sessionProfile);
-
-        if (! $postRes['ok']) {
-            return response()->json([
-                'ok' => false,
-                'error' => $postRes['error'] ?? ['message' => 'Gagal membuat jadwal post di Tebar.'],
-            ], $postRes['status'] >= 400 ? $postRes['status'] : 422);
-        }
-
-        $postData = $postRes['body']['data'] ?? $postRes['body'];
-        $postId = is_array($postData) ? (string) ($postData['id'] ?? '') : '';
-
         $assetRecord = ! empty($validated['media_asset_id'])
             ? MediaAsset::query()->find((int) $validated['media_asset_id'])
             : null;
@@ -819,35 +768,273 @@ class BulkPostController extends Controller
                 'original_name' => $storedFile,
                 'renamed_name' => $renamed,
                 'source_type' => str_starts_with($storedFile, 'manual_') ? 'manual_single' : 'ai_generated',
-                'tebar_media_id' => $mediaId,
             ], $bytes);
+        } elseif ($renamed !== '') {
+            $assetRecord->update(['renamed_name' => $renamed]);
         }
-        if ($assetRecord) {
-            $usageEntries = [];
-            foreach ($rawTargets as $rawT) {
-                $usageEntries[] = [
-                    'context' => 'bulk_scheduled',
-                    'platform' => strtolower((string) $rawT['platform']),
-                    'platform_label' => (string) ($rawT['platform_label'] ?? ucfirst((string) $rawT['platform'])),
-                    'account_id' => (string) $rawT['account_id'],
-                    'account_name' => (string) ($rawT['account_name'] ?? $rawT['account_id']),
-                    'keyword' => (string) ($validated['keyword'] ?? ''),
-                    'scheduled_at' => $validated['scheduled_at'] ?: null,
-                    'tebar_post_id' => $postId !== '' ? $postId : null,
-                    'renamed_name' => $renamed,
-                    'caption_excerpt' => Str::limit($validated['caption'], 90),
-                ];
+
+        $rawTargets = ! empty($validated['targets'])
+            ? $validated['targets']
+            : [[
+                'account_id' => (string) $validated['account_id'],
+                'platform' => (string) $validated['platform'],
+                'account_name' => $validated['account_name'] ?? null,
+            ]];
+
+        $accsPayload = $this->accountService->listAccounts($sessionKey, $sessionProfile, false);
+        $accountMap = [];
+        foreach ((array) ($accsPayload['accounts'] ?? []) as $acc) {
+            $accountMap[(string) ($acc['id'] ?? '')] = $acc;
+        }
+
+        $hasMultiTargets = count($rawTargets) > 1;
+        $tebarTargets = [];
+        $tebarRawTargets = [];
+        $directTargets = [];
+        $directAiograpiTargets = [];
+        $directRawTargets = [];
+
+        foreach ($rawTargets as $rawTarget) {
+            $aid = trim((string) ($rawTarget['account_id'] ?? ''));
+            if ($aid === '') {
+                continue;
             }
-            $assetRecord->appendUsages($usageEntries, $renamed, $mediaId);
+            $accInfo = $accountMap[$aid] ?? null;
+            $provider = (string) ($accInfo['provider'] ?? '');
+            $via = strtolower(trim((string) ($rawTarget['publish_via'] ?? '')));
+
+            if ($via === '' && $provider === 'dual_instagram') {
+                $tebarRawStatus = (string) ($accInfo['raw_status'] ?? 'active');
+                $aiStatus = (string) ($accInfo['aiograpi_status'] ?? '');
+                $via = ($tebarRawStatus !== 'active' && $aiStatus === 'active') ? 'aiograpi' : 'tebar';
+            }
+
+            $isGowa = str_starts_with($aid, 'wa:')
+                || str_starts_with($aid, 'wa_nl:')
+                || in_array($provider, ['gowa_whatsapp', 'gowa_whatsapp_newsletter'], true)
+                || $via === 'gowa';
+
+            $isAiograpi = ! $isGowa && (
+                str_starts_with($aid, 'ig_priv:')
+                || $provider === 'aiograpi_instagram'
+                || $via === 'aiograpi'
+            );
+
+            $builtTarget = $this->buildPlatformTarget(
+                $aid,
+                (string) $rawTarget['platform'],
+                $rawTarget['title'] ?? ($validated['title'] ?? null),
+                $validated['caption'],
+                $rawTarget['content'] ?? null,
+                $hasMultiTargets
+            );
+
+            if (! empty($rawTarget['options']) && is_array($rawTarget['options'])) {
+                $builtTarget['options'] = array_merge($builtTarget['options'] ?? [], $rawTarget['options']);
+            }
+
+            if ($isGowa || $isAiograpi) {
+                if ($isAiograpi) {
+                    $builtTarget['publish_via'] = 'aiograpi';
+                    $directAiograpiTargets[] = $builtTarget;
+                } else {
+                    $builtTarget['publish_via'] = 'gowa';
+                }
+                $directTargets[] = $builtTarget;
+                $directRawTargets[] = array_merge($rawTarget, ['_route' => $isAiograpi ? 'aiograpi' : 'gowa']);
+            } else {
+                $tebarTargets[] = $builtTarget;
+                $tebarRawTargets[] = $rawTarget;
+            }
+        }
+
+        $mediaAssetIds = $assetRecord ? [$assetRecord->id] : [];
+        if ($directAiograpiTargets !== []) {
+            if ($aiErr = $this->recurringPostService->validateAiograpiTargets([
+                'media_asset_ids' => $mediaAssetIds,
+                'media_ids' => [],
+            ], $directAiograpiTargets)) {
+                return response()->json([
+                    'ok' => false,
+                    'error' => ['message' => $aiErr],
+                ], 422);
+            }
+        }
+
+        $scheduledAt = trim((string) ($validated['scheduled_at'] ?? ''));
+        $tebarOk = false;
+        $directOk = false;
+        $mediaId = '';
+        $postData = null;
+        $scheduleData = null;
+        $aiograpiResults = [];
+        $gowaResults = [];
+        $messages = [];
+        $partialErrors = [];
+        $primaryErrorStatus = 422;
+
+        // 1. Dispatch Tebar REST API targets (only upload media to Tebar if Tebar targets exist)
+        if ($tebarTargets !== []) {
+            $upload = $this->postService->uploadMedia($renamed, $bytes, $sessionKey, $sessionProfile);
+            if (! $upload['ok']) {
+                $errMsg = (string) ($upload['error']['message'] ?? 'Gagal upload media ke Tebar.');
+                $partialErrors[] = 'Tebar API: '.$errMsg;
+                $primaryErrorStatus = $upload['status'] >= 400 ? (int) $upload['status'] : 422;
+            } else {
+                $mediaId = (string) ($upload['body']['data']['id'] ?? $upload['body']['id'] ?? '');
+                if ($mediaId === '') {
+                    $partialErrors[] = 'Tebar API: ID media tidak dikembalikan oleh API Tebar.';
+                } else {
+                    $postRes = $this->postService->createPost([
+                        'content' => $validated['caption'],
+                        'media_ids' => [$mediaId],
+                        'targets' => $tebarTargets,
+                        'scheduled_at' => $scheduledAt !== '' ? $scheduledAt : null,
+                    ], $sessionKey, $sessionProfile);
+
+                    if (! $postRes['ok']) {
+                        $errMsg = (string) ($postRes['error']['message'] ?? 'Gagal membuat jadwal post di Tebar.');
+                        $partialErrors[] = 'Tebar API: '.$errMsg;
+                        $primaryErrorStatus = $postRes['status'] >= 400 ? (int) $postRes['status'] : 422;
+                    } else {
+                        $tebarOk = true;
+                        $postData = $postRes['body']['data'] ?? $postRes['body'];
+                        $postId = is_array($postData) ? (string) ($postData['id'] ?? '') : '';
+                        $messages[] = 'Tebar API berhasil dijadwalkan.';
+
+                        if ($assetRecord) {
+                            $usageEntries = [];
+                            foreach ($tebarRawTargets as $rawT) {
+                                $usageEntries[] = [
+                                    'context' => 'bulk_scheduled',
+                                    'platform' => strtolower((string) $rawT['platform']),
+                                    'platform_label' => (string) ($rawT['platform_label'] ?? ucfirst((string) $rawT['platform'])),
+                                    'account_id' => (string) $rawT['account_id'],
+                                    'account_name' => (string) ($rawT['account_name'] ?? $rawT['account_id']),
+                                    'keyword' => (string) ($validated['keyword'] ?? ''),
+                                    'scheduled_at' => $scheduledAt !== '' ? $scheduledAt : null,
+                                    'tebar_post_id' => $postId !== '' ? $postId : null,
+                                    'renamed_name' => $renamed,
+                                    'caption_excerpt' => Str::limit($validated['caption'], 90),
+                                ];
+                            }
+                            $assetRecord->appendUsages($usageEntries, $renamed, $mediaId);
+                        }
+                    }
+                }
+            }
+        }
+
+        // 2. Dispatch or schedule direct targets (Aiograpi Instagram & GOWA WhatsApp Status/Newsletter)
+        if ($directTargets !== []) {
+            $directPayload = [
+                'content' => $validated['caption'],
+                'targets' => $directTargets,
+                'media_ids' => [],
+                'media_asset_ids' => $mediaAssetIds,
+                'media_urls' => [],
+            ];
+
+            if ($scheduledAt !== '') {
+                $schedRes = $this->recurringPostService->createOneTimeSchedule(
+                    $directPayload,
+                    $scheduledAt,
+                    $request->user(),
+                    $sessionKey,
+                    (string) ($sessionProfile ?? '')
+                );
+
+                if (! $schedRes['ok']) {
+                    $partialErrors[] = (string) ($schedRes['error'] ?? 'Gagal menjadwalkan target langsung (Aiograpi/GOWA).');
+                } else {
+                    $schedule = $schedRes['schedule'];
+                    $scheduleData = $this->recurringPostService->serializeSchedule($schedule);
+                    $runRes = $schedRes['run_result'] ?? null;
+
+                    if (is_array($runRes)) {
+                        $aiograpiResults = is_array($runRes['aiograpi_results'] ?? null) ? $runRes['aiograpi_results'] : [];
+                        $gowaResults = is_array($runRes['gowa_results'] ?? null) ? $runRes['gowa_results'] : [];
+                        if (is_array($runRes['partial_errors'] ?? null)) {
+                            $partialErrors = array_merge($partialErrors, $runRes['partial_errors']);
+                        }
+                        if (! empty($runRes['ok'])) {
+                            $directOk = true;
+                            $messages = array_merge($messages, is_array($runRes['messages'] ?? null) ? $runRes['messages'] : []);
+                        } else {
+                            $partialErrors[] = (string) ($runRes['error_message'] ?? 'Eksekusi langsung ke Aiograpi/GOWA gagal.');
+                        }
+                    } else {
+                        $directOk = true;
+                        $messages[] = 'Target Aiograpi/WhatsApp dijadwalkan untuk '.($schedule->start_at?->setTimezone('Asia/Jakarta')->format('d M Y H:i').' WIB');
+
+                        if ($assetRecord) {
+                            $directUsages = [];
+                            foreach ($directRawTargets as $rawD) {
+                                $routeTag = $rawD['_route'] === 'aiograpi' ? 'Instagram (Aiograpi)' : ((string) ($rawD['platform_label'] ?? 'WhatsApp (GOWA)'));
+                                $directUsages[] = [
+                                    'context' => 'bulk_scheduled',
+                                    'platform' => strtolower((string) $rawD['platform']),
+                                    'platform_label' => $routeTag,
+                                    'account_id' => (string) $rawD['account_id'],
+                                    'account_name' => (string) ($rawD['account_name'] ?? $rawD['account_id']),
+                                    'keyword' => (string) ($validated['keyword'] ?? ''),
+                                    'scheduled_at' => $scheduledAt,
+                                    'tebar_post_id' => 'sched:'.$schedule->id,
+                                    'renamed_name' => $renamed,
+                                    'caption_excerpt' => Str::limit($validated['caption'], 90),
+                                ];
+                            }
+                            $assetRecord->appendUsages($directUsages, $renamed);
+                        }
+                    }
+                }
+            } else {
+                $dispatchRes = $this->recurringPostService->dispatchPayload(
+                    $directPayload,
+                    $accountMap,
+                    $sessionKey,
+                    $sessionProfile,
+                    $request->user()
+                );
+
+                $aiograpiResults = $dispatchRes['aiograpi_results'];
+                $gowaResults = $dispatchRes['gowa_results'];
+                if ($dispatchRes['partial_errors'] !== []) {
+                    $partialErrors = array_merge($partialErrors, $dispatchRes['partial_errors']);
+                }
+                if ($dispatchRes['ok']) {
+                    $directOk = true;
+                    $messages = array_merge($messages, $dispatchRes['messages']);
+                } else {
+                    $partialErrors[] = $dispatchRes['error_message'];
+                }
+            }
+        }
+
+        if (! $tebarOk && ! $directOk) {
+            return response()->json([
+                'ok' => false,
+                'error' => ['message' => implode(' | ', array_unique($partialErrors)) ?: 'Gagal menjadwalkan konten.'],
+                'partial_errors' => array_values(array_unique($partialErrors)),
+                'aiograpi_results' => $aiograpiResults,
+                'gowa_results' => $gowaResults,
+            ], $primaryErrorStatus);
         }
 
         return response()->json([
             'ok' => true,
-            'media_id' => $mediaId,
+            'media_id' => $mediaId !== '' ? $mediaId : null,
             'media_asset_id' => $assetRecord?->id,
             'uploaded_name' => $renamed,
-            'targets_count' => count($targets),
+            'targets_count' => count($tebarTargets) + count($directTargets),
+            'tebar_dispatched' => $tebarOk,
+            'direct_dispatched' => $directOk,
             'post' => $postData,
+            'schedule' => $scheduleData,
+            'aiograpi_results' => $aiograpiResults,
+            'gowa_results' => $gowaResults,
+            'partial_errors' => array_values(array_unique($partialErrors)),
+            'message' => implode(' ', array_unique($messages)),
         ], 201);
     }
 

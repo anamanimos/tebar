@@ -4956,25 +4956,43 @@
 
     const selectedPlatforms = new Set();
     const selectedAccountIds = new Set();
+    const selectedAccountRoutes = new Map();
     const expandedRows = new Set();
     let currentStep = 1;
     const totalSteps = 5;
+    let scheduleDirty = false;
+    let lastScheduleSignature = "";
 
     const STEP_HINTS = {
       1: "Pilih platform & akun tujuan agar pembagian konten dihitung otomatis.",
       2: "Atur data kata kunci kolom & variasi spintax judul, deskripsi, dan hashtag.",
       3: "Upload gambar acuan, pilih Opsi A/B, dan tentukan format nama file.",
       4: "Tentukan jam mulai terbit dan interval waktu antar postingan.",
-      5: "Pilih Generate per baris (satuan) atau klik Generate Semua, lalu jadwalkan ke Tebar."
+      5: "Pilih Generate per baris (satuan) atau klik Generate Semua, lalu jadwalkan sesuai koneksi akun."
     };
 
-    function syncPreviewQueueOnEnter() {
+    function getScheduleSignature() {
+      return [
+        startAtEl?.value || "",
+        intervalValEl?.value || "1",
+        intervalMaxEl?.value || intervalValEl?.value || "1",
+        intervalUnitEl?.value || "hours",
+        scheduleScopeEl?.value || "per_platform",
+        distModeEl?.value || "round_robin_per_platform",
+        platformImageModeEl?.value || "same"
+      ].join("|");
+    }
+
+    function syncPreviewQueueOnEnter(prevStep = 1) {
       const planned = buildPlannedAssignments();
       if (planned.length === 0) return;
+      const sig = getScheduleSignature();
+      const scheduleChanged = scheduleDirty || prevStep === 4 || (lastScheduleSignature !== "" && sig !== lastScheduleSignature);
+
       if (batchItems.length === 0 || batchItems.every((it) => it.status === "pending")) {
         const editedByUid = new Map(
           batchItems
-            .filter((it) => it._editedTitle || it._editedCaption || it._editedFilename)
+            .filter((it) => it._editedTitle || it._editedCaption || it._editedFilename || it._editedSched)
             .map((it) => [it.uid, it])
         );
         batchItems = planned.map((item) => {
@@ -4992,13 +5010,22 @@
             item.filename = prev.filename;
             item._editedFilename = true;
           }
+          if (prev._editedSched && !scheduleChanged) {
+            item.scheduled_at = prev.scheduled_at;
+            item._editedSched = true;
+          }
           return item;
         });
+        lastScheduleSignature = sig;
+        scheduleDirty = false;
         renderBatchPreviewTable();
+      } else if (scheduleChanged) {
+        rescheduleBatchItemsFrom(startAtEl?.value || "");
       }
     }
 
     function goToBulkStep(step, skipSync = false) {
+      const prevStep = currentStep;
       currentStep = Math.max(1, Math.min(totalSteps, Number(step) || 1));
       root.querySelectorAll("[data-bulk-step-panel]").forEach((panel) => {
         const panelStep = Number(panel.getAttribute("data-bulk-step-panel"));
@@ -5022,7 +5049,7 @@
         nextBtn.textContent = `Lanjut ke Langkah ${currentStep + 1} →`;
       }
       if (currentStep === 5 && !skipSync) {
-        syncPreviewQueueOnEnter();
+        syncPreviewQueueOnEnter(prevStep);
       }
       document.getElementById("bulk-wizard-main")?.scrollIntoView({ behavior: "smooth", block: "start" });
     }
@@ -5090,6 +5117,67 @@
       startAtEl.value = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}T${pad(now.getHours())}:${pad(now.getMinutes())}`;
     }
 
+    function resolveBulkAccountMeta(acc) {
+      const idStr = String(acc?.id || "");
+      const provider = String(acc?.provider || "");
+      const isGowa = idStr.startsWith("wa:")
+        || idStr.startsWith("wa_nl:")
+        || provider === "gowa_whatsapp"
+        || provider === "gowa_whatsapp_newsletter";
+
+      if (isGowa) {
+        const isNl = idStr.startsWith("wa_nl:") || provider === "gowa_whatsapp_newsletter";
+        return {
+          tags: [{ key: "gowa", label: isNl ? "GOWA Channel" : "GOWA WA", status: acc?.status === "active" ? "active" : "expired" }],
+          defaultRoute: "gowa",
+          isDual: false
+        };
+      }
+
+      const rawConns = Array.isArray(acc?.connections) ? acc.connections : [];
+      const hasTebar = Boolean(acc?.has_tebar_connection) || rawConns.some((c) => c.key === "tebar");
+      const hasAiograpi = Boolean(acc?.has_aiograpi_connection) || idStr.startsWith("ig_priv:") || provider === "aiograpi_instagram" || rawConns.some((c) => c.key === "aiograpi");
+      const isDual = hasTebar && hasAiograpi;
+
+      let tags = rawConns.length > 0 ? rawConns : [];
+      if (tags.length === 0) {
+        if (hasAiograpi) {
+          tags = [{ key: "aiograpi", label: "Aiograpi", status: acc?.status === "active" ? "active" : "expired" }];
+        } else {
+          tags = [{ key: "tebar", label: "Tebar API", status: acc?.status === "active" ? "active" : "expired" }];
+        }
+      }
+
+      let defaultRoute = "tebar";
+      if (!hasTebar && hasAiograpi) {
+        defaultRoute = "aiograpi";
+      } else if (isDual && acc?.raw_status && acc.raw_status !== "active" && acc?.aiograpi_status === "active") {
+        defaultRoute = "aiograpi";
+      }
+
+      return { tags, defaultRoute, isDual };
+    }
+
+    function getBulkAccountRoute(acc) {
+      if (!acc) return "tebar";
+      const meta = resolveBulkAccountMeta(acc);
+      if (meta.isDual) {
+        const chosen = selectedAccountRoutes.get(acc.id);
+        if (chosen === "tebar" || chosen === "aiograpi") return chosen;
+      }
+      return meta.defaultRoute;
+    }
+
+    function renderConnectionPillBadge(tag, activeRoute = null, showState = true) {
+      const key = String(tag?.key || "tebar").toLowerCase();
+      const clsType = key === "aiograpi" ? "is-aiograpi" : (key === "gowa" ? "is-gowa" : "is-tebar");
+      const isWarn = tag?.status && tag.status !== "active";
+      const label = tag?.label || (key === "aiograpi" ? "Aiograpi" : (key === "gowa" ? "GOWA" : "Tebar API"));
+      const isChosen = activeRoute && activeRoute === key;
+      const suffix = showState && isWarn ? " (Reauth)" : (isChosen ? " ✓" : "");
+      return `<span class="akun-conn-pill ${clsType} ${isWarn ? "is-warn" : ""}" style="margin:0;">${escapeHtml(label + suffix)}</span>`;
+    }
+
     const platformMap = new Map();
     availAccounts.forEach((acc) => {
       if (!platformMap.has(acc.platform)) {
@@ -5097,6 +5185,8 @@
         selectedPlatforms.add(acc.platform);
       }
       if (!acc.is_expired) selectedAccountIds.add(acc.id);
+      const meta = resolveBulkAccountMeta(acc);
+      selectedAccountRoutes.set(acc.id, meta.defaultRoute);
     });
 
     function showBulkError(msg) {
@@ -5154,20 +5244,37 @@
           accountsGridEl.innerHTML = visibleAccounts
             .map((acc) => {
               const checked = selectedAccountIds.has(acc.id);
+              const meta = resolveBulkAccountMeta(acc);
+              const activeRoute = getBulkAccountRoute(acc);
+              const pillsHtml = meta.tags
+                .map((tag) => renderConnectionPillBadge(tag, meta.isDual ? activeRoute : null, true))
+                .join("");
+              const routeSelectorHtml = meta.isDual
+                ? `<select class="bulk-acc-route-select" data-bulk-route="${escapeHtml(acc.id)}" title="Pilih jalur posting untuk akun dual-koneksi ini">
+                    <option value="tebar" ${activeRoute === "tebar" ? "selected" : ""}>Kirim: Tebar API</option>
+                    <option value="aiograpi" ${activeRoute === "aiograpi" ? "selected" : ""}>Kirim: Aiograpi</option>
+                  </select>`
+                : "";
               return `
-                <label class="target-account-pill ${checked ? "checked" : ""}">
-                  <input type="checkbox" value="${escapeHtml(acc.id)}" ${checked ? "checked" : ""} />
-                  <div class="akun-avatar-wrap" style="width:32px;height:32px;">
-                    <div class="akun-avatar" style="width:32px;height:32px;">
-                      <img src="${escapeHtml(acc.avatar_url)}" alt="${escapeHtml(acc.display_name)}" onerror="this.onerror=null;this.src='${escapeHtml(acc.fallback_avatar)}';" />
+                <div class="target-account-pill bulk-acc-pill ${checked ? "checked" : ""}">
+                  <label class="bulk-acc-pill-main">
+                    <input type="checkbox" value="${escapeHtml(acc.id)}" ${checked ? "checked" : ""} />
+                    <div class="akun-avatar-wrap" style="width:32px;height:32px;">
+                      <div class="akun-avatar" style="width:32px;height:32px;">
+                        <img src="${escapeHtml(acc.avatar_url)}" alt="${escapeHtml(acc.display_name)}" onerror="this.onerror=null;this.src='${escapeHtml(acc.fallback_avatar)}';" />
+                      </div>
+                      <span class="avatar-platform-badge ${escapeHtml(acc.platform_css)}" style="width:16px;height:16px;">${platformIcon(acc.platform)}</span>
                     </div>
-                    <span class="avatar-platform-badge ${escapeHtml(acc.platform_css)}" style="width:16px;height:16px;">${platformIcon(acc.platform)}</span>
+                    <div style="min-width:0;flex:1;">
+                      <div style="font-size:12.5px;font-weight:600;color:var(--foreground);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(acc.display_name)}</div>
+                      <div style="font-family:var(--font-mono);font-size:11px;color:var(--muted-text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(acc.username)} &middot; ${escapeHtml(acc.platform_label)}</div>
+                    </div>
+                  </label>
+                  <div class="bulk-acc-pill-foot">
+                    <div class="akun-conn-pills" style="margin-top:0;">${pillsHtml}</div>
+                    ${routeSelectorHtml}
                   </div>
-                  <div style="min-width:0;flex:1;">
-                    <div style="font-size:12.5px;font-weight:600;color:var(--foreground);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(acc.display_name)}</div>
-                    <div style="font-family:var(--font-mono);font-size:11px;color:var(--muted-text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(acc.username)} &middot; ${escapeHtml(acc.platform_label)}</div>
-                  </div>
-                </label>`;
+                </div>`;
             })
             .join("");
 
@@ -5177,6 +5284,16 @@
               else selectedAccountIds.delete(cb.value);
               cb.closest(".target-account-pill")?.classList.toggle("checked", cb.checked);
               updateDistributionSummary();
+            });
+          });
+
+          accountsGridEl.querySelectorAll("[data-bulk-route]").forEach((sel) => {
+            sel.addEventListener("click", (e) => e.stopPropagation());
+            sel.addEventListener("change", () => {
+              const accId = sel.getAttribute("data-bulk-route");
+              if (!accId) return;
+              selectedAccountRoutes.set(accId, sel.value);
+              renderPlatformAndAccounts();
             });
           });
         }
@@ -5682,12 +5799,22 @@
           distSummaryEl.textContent = "Pilih minimal 1 akun tujuan untuk menghitung pembagian konten merata.";
         } else {
           const platText = Object.entries(byPlat).map(([k, v]) => `${k} (${v} akun)`).join(", ");
+          const routeCounts = { tebar: 0, aiograpi: 0, gowa: 0 };
+          accs.forEach((a) => {
+            const r = getBulkAccountRoute(a);
+            routeCounts[r] = (routeCounts[r] || 0) + 1;
+          });
+          const routeParts = [];
+          if (routeCounts.tebar > 0) routeParts.push(`${routeCounts.tebar} Tebar API`);
+          if (routeCounts.aiograpi > 0) routeParts.push(`${routeCounts.aiograpi} Aiograpi`);
+          if (routeCounts.gowa > 0) routeParts.push(`${routeCounts.gowa} GOWA`);
+          const routeNote = routeParts.length > 0 ? `<div style="margin-top:3px;font-size:11.5px;color:var(--muted-text);">Arah koneksi: ${escapeHtml(routeParts.join(" · "))}</div>` : "";
           if (perPlatDiff) {
-            distSummaryEl.innerHTML = `<strong>Beda platform beda gambar:</strong> ${totalContents} gambar &amp; caption unik (${rowCount} data × ${platKeys.length} platform) ke: ${escapeHtml(platText)}.`;
+            distSummaryEl.innerHTML = `<strong>Beda platform beda gambar:</strong> ${totalContents} gambar &amp; caption unik (${rowCount} data × ${platKeys.length} platform) ke: ${escapeHtml(platText)}.${routeNote}`;
           } else if (distMode === "round_robin_per_platform") {
-            distSummaryEl.innerHTML = `<strong>Beda platform gambar sama:</strong> ${totalContents} gambar &amp; caption digenerate, tiap konten dipublish ke <strong>${platKeys.length} platform</strong> (${totalPublishTargets} target): ${escapeHtml(platText)}.`;
+            distSummaryEl.innerHTML = `<strong>Beda platform gambar sama:</strong> ${totalContents} gambar &amp; caption digenerate, tiap konten dipublish ke <strong>${platKeys.length} platform</strong> (${totalPublishTargets} target): ${escapeHtml(platText)}.${routeNote}`;
           } else {
-            distSummaryEl.innerHTML = `<strong>${totalContents} gambar &amp; caption</strong> dibagi merata 1 per 1 (round-robin global) ke: ${escapeHtml(platText)}.`;
+            distSummaryEl.innerHTML = `<strong>${totalContents} gambar &amp; caption</strong> dibagi merata 1 per 1 (round-robin global) ke: ${escapeHtml(platText)}.${routeNote}`;
           }
         }
       }
@@ -5961,14 +6088,18 @@
         const slots = buildScheduleSlotArray(activeStart, Math.max(1, maxSlot), minVal, maxVal, unit);
         pendingItems.forEach((it) => {
           it.scheduled_at = slots[slotIndexForItem.get(it) || 0] || activeStart;
+          it._editedSched = false;
         });
       } else {
         const slots = buildScheduleSlotArray(activeStart, pendingItems.length, minVal, maxVal, unit);
         pendingItems.forEach((it, idx) => {
           it.scheduled_at = slots[idx] || activeStart;
+          it._editedSched = false;
         });
       }
 
+      lastScheduleSignature = getScheduleSignature();
+      scheduleDirty = false;
       updateDistributionSummary();
       renderBatchPreviewTable();
     }
@@ -6244,6 +6375,12 @@
           const isOpen = expandedRows.has(it.uid);
           const accsList = Array.isArray(it.accounts) && it.accounts.length > 0 ? it.accounts : [it.account];
           const acc = accsList[0];
+          const singleRoute = getBulkAccountRoute(acc);
+          const singleRouteBadge = renderConnectionPillBadge({
+            key: singleRoute,
+            label: singleRoute === "aiograpi" ? "Aiograpi" : (singleRoute === "gowa" ? "GOWA" : "Tebar API"),
+            status: "active"
+          }, null, false);
           const targetsHtml = accsList.length === 1
             ? `<div class="akun-cell">
                 <div class="akun-avatar-wrap" style="width:30px;height:30px;">
@@ -6253,14 +6390,21 @@
                   <span class="avatar-platform-badge ${escapeHtml(acc.platform_css)}" style="width:14px;height:14px;">${platformIcon(acc.platform)}</span>
                 </div>
                 <div style="min-width:0;">
-                  <div style="font-size:12.5px;font-weight:600;color:var(--foreground);white-space:nowrap;">${escapeHtml(acc.display_name)}</div>
+                  <div style="font-size:12.5px;font-weight:600;color:var(--foreground);white-space:nowrap;display:flex;align-items:center;gap:5px;">
+                    <span>${escapeHtml(acc.display_name)}</span>
+                    ${singleRouteBadge}
+                  </div>
                   <div style="font-size:11px;color:var(--muted-text);">${escapeHtml(acc.platform_label)} · ${escapeHtml(acc.username)}</div>
                 </div>
               </div>`
             : `<div style="display:flex;flex-direction:column;gap:4px;">
                 <div style="font-size:11.5px;font-weight:600;color:var(--foreground);">${accsList.length} platform (1 konten serentak)</div>
                 <div style="display:flex;flex-wrap:wrap;gap:4px;">
-                  ${accsList.map((a) => `<span class="badge-type" style="font-size:10.5px;padding:1px 6px;">${escapeHtml(a.platform_label)}: ${escapeHtml(a.display_name)}</span>`).join("")}
+                  ${accsList.map((a) => {
+                    const rKey = getBulkAccountRoute(a);
+                    const rShort = rKey === "aiograpi" ? "Aiograpi" : (rKey === "gowa" ? "GOWA" : "Tebar");
+                    return `<span class="badge-type" style="font-size:10.5px;padding:1px 6px;">${escapeHtml(a.platform_label)}: ${escapeHtml(a.display_name)} <span style="opacity:0.75;">(${escapeHtml(rShort)})</span></span>`;
+                  }).join("")}
                 </div>
               </div>`;
           const shortCaption = it.caption ? (it.caption.length > 72 ? `${it.caption.slice(0, 72)}...` : it.caption) : "Menunggu generate...";
@@ -6388,7 +6532,10 @@
       previewTbody.querySelectorAll("[data-edit-sched]").forEach((inp) => {
         inp.addEventListener("input", () => {
           const item = batchItems.find((x) => x.uid === inp.getAttribute("data-edit-sched"));
-          if (item) item.scheduled_at = inp.value;
+          if (item) {
+            item.scheduled_at = inp.value;
+            item._editedSched = true;
+          }
         });
       });
 
@@ -6509,7 +6656,8 @@
         setProgress(true, `Mengunggah & menjadwalkan item #${item.index}...`, 0, 1);
         const ok = await publishSingleItem(item);
         setProgress(true, ok ? `Item #${item.index} berhasil dijadwalkan.` : `Gagal menjadwalkan item #${item.index}.`, 1, 1);
-        if (ok) showToast(`Item #${item.index} berhasil dijadwalkan ke Tebar.`);
+        if (ok) showToast(item.error ? `Item #${item.index} selesai dengan catatan: ${item.error}` : `Item #${item.index} berhasil dijadwalkan.`);
+        else if (item.error) showBulkError(`Item #${item.index}: ${item.error}`);
         isBusy = false;
         if (generateBtn) generateBtn.disabled = false;
         renderBatchPreviewTable();
@@ -6548,7 +6696,7 @@
         ${item.status === "ready" ? `
           <div class="bulk-action-divider"></div>
           <button type="button" class="bulk-action-item is-emerald" role="menuitem" data-menu-action="publish" ${isBusy ? "disabled" : ""}>
-            <span>Jadwalkan ke Tebar</span>
+            <span>Jadwalkan</span>
           </button>
         ` : ""}
       `;
@@ -6777,19 +6925,20 @@
       }
     });
 
-    distModeEl?.addEventListener("change", updateDistributionSummary);
-    platformImageModeEl?.addEventListener("change", updateDistributionSummary);
+    distModeEl?.addEventListener("change", () => { scheduleDirty = true; updateDistributionSummary(); });
+    platformImageModeEl?.addEventListener("change", () => { scheduleDirty = true; updateDistributionSummary(); });
     combineModeEl?.addEventListener("change", updateDistributionSummary);
-    startAtEl?.addEventListener("input", updateDistributionSummary);
+    startAtEl?.addEventListener("input", () => { scheduleDirty = true; updateDistributionSummary(); });
     intervalValEl?.addEventListener("input", () => {
+      scheduleDirty = true;
       if (intervalMaxEl && Number(intervalMaxEl.value || 1) < Number(intervalValEl.value || 1)) {
         intervalMaxEl.value = intervalValEl.value;
       }
       updateDistributionSummary();
     });
-    intervalMaxEl?.addEventListener("input", updateDistributionSummary);
-    intervalUnitEl?.addEventListener("change", updateDistributionSummary);
-    scheduleScopeEl?.addEventListener("change", updateDistributionSummary);
+    intervalMaxEl?.addEventListener("input", () => { scheduleDirty = true; updateDistributionSummary(); });
+    intervalUnitEl?.addEventListener("change", () => { scheduleDirty = true; updateDistributionSummary(); });
+    scheduleScopeEl?.addEventListener("change", () => { scheduleDirty = true; updateDistributionSummary(); });
     recalcScheduleBtn?.addEventListener("click", () => {
       if (batchItems.length === 0) {
         updateDistributionSummary();
@@ -7032,6 +7181,7 @@
             targets: itemAccs.map((a) => ({
               account_id: a.id,
               platform: a.platform,
+              publish_via: getBulkAccountRoute(a),
               platform_label: a.platform_label,
               account_name: a.display_name
             })),
@@ -7045,6 +7195,9 @@
           return false;
         }
         item.status = "published";
+        item.error = Array.isArray(data.partial_errors) && data.partial_errors.length > 0
+          ? data.partial_errors.join(" | ")
+          : "";
         return true;
       } catch (err) {
         item.status = "error";
@@ -7473,7 +7626,7 @@
       }
 
       setProgress(true, `Selesai: ${successCount}/${readyItems.length} post berhasil dijadwalkan.`, readyItems.length, readyItems.length);
-      showToast(`${successCount} post berhasil dijadwalkan ke Tebar.`);
+      showToast(`${successCount} post berhasil dijadwalkan sesuai koneksi akun.`);
       isBusy = false;
       if (generateBtn) generateBtn.disabled = false;
       renderBatchPreviewTable();
@@ -7517,6 +7670,13 @@
       (Array.isArray(p.selected_account_ids) ? p.selected_account_ids : []).forEach((aid) => {
         if (availAccounts.some((a) => a.id === aid)) selectedAccountIds.add(aid);
       });
+      if (p.selected_account_routes && typeof p.selected_account_routes === "object") {
+        Object.entries(p.selected_account_routes).forEach(([aid, rVal]) => {
+          if (rVal === "tebar" || rVal === "aiograpi" || rVal === "gowa") {
+            selectedAccountRoutes.set(aid, rVal);
+          }
+        });
+      }
 
       if (distModeEl && p.dist_mode) distModeEl.value = p.dist_mode;
       if (platformImageModeEl && p.platform_image_mode) platformImageModeEl.value = p.platform_image_mode;
@@ -7648,6 +7808,7 @@
           current_step: currentStep,
           selected_platforms: Array.from(selectedPlatforms),
           selected_account_ids: Array.from(selectedAccountIds),
+          selected_account_routes: Object.fromEntries(selectedAccountRoutes.entries()),
           dist_mode: distModeEl?.value || "round_robin_per_platform",
           platform_image_mode: platformImageModeEl?.value || "same",
           data_combine_mode: combineModeEl?.value || "cartesian",
