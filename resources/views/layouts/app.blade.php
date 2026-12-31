@@ -129,7 +129,7 @@
               </div>
             </div>
             @php
-              $interaksiActive = in_array($activeNav ?? '', ['automations', 'templates', 'agents', 'agents.knowledge', 'contacts'], true);
+              $interaksiActive = in_array($activeNav ?? '', ['automations', 'dm-automation', 'templates', 'agents', 'agents.knowledge', 'contacts'], true);
             @endphp
             <div class="sidebar-accordion" id="sidebar-interaksi-group">
               <button
@@ -149,12 +149,12 @@
                 @if(!$interaksiActive) hidden @endif
                 style="display:{{ $interaksiActive ? 'flex' : 'none' }};flex-direction:column;gap:2px;margin:2px 0 4px 16px;padding-left:10px;border-left:1px solid var(--border);"
               >
-                <a href="{{ route('automations.index') }}" class="sidebar-link {{ $activeNav === 'automations' ? 'active' : '' }}">
+                <a href="{{ route('automations.index') }}" class="sidebar-link {{ in_array($activeNav ?? '', ['automations', 'dm-automation'], true) ? 'active' : '' }}">
                   <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>
                   </svg>
                   <span>Automation</span>
-                  @if ($activeNav === 'automations')
+                  @if (in_array($activeNav ?? '', ['automations', 'dm-automation'], true))
                     <span class="sidebar-link-arrow">&rarr;</span>
                   @endif
                 </a>

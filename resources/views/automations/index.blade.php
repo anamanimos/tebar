@@ -459,13 +459,18 @@
     $activeNewFollower = array_values(array_filter($igAccountsState, fn ($a) => $a['new_follower']['is_enabled']));
     $activeScrollFeed = array_values(array_filter($igAccountsState, fn ($a) => $a['scroll_like']['is_enabled'] && $a['scroll_like']['scroll_source'] === 'feed'));
     $activeScrollExplore = array_values(array_filter($igAccountsState, fn ($a) => $a['scroll_like']['is_enabled'] && $a['scroll_like']['scroll_source'] !== 'feed'));
+
+    $dmSummary = $dmStatsData['summary'] ?? [];
+    $dmCampaigns = $dmStatsData['campaigns'] ?? [];
+    $dmGroups = $dmTargetGroups ?? [];
+    $dmSendersCount = (int) ($dmSendersCount ?? 0);
   @endphp
 
   <!-- Clean Page Header matching Reference Screenshot 1 -->
   <div class="section-header-bar" style="margin-bottom:14px;">
     <div>
       <h1 class="section-title" style="font-size:21px;margin:0;">Automations</h1>
-      <p class="section-sub" style="margin:3px 0 0;">Balas DM dan sambut follower baru secara otomatis per platform.</p>
+      <p class="section-sub" style="margin:3px 0 0;">Balas DM, sambut follower baru, warm-up, dan jalankan Campaign DM Automation.</p>
     </div>
 
     <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
@@ -482,6 +487,10 @@
     <button type="button" class="auto-platform-tab {{ $activePlatform === 'instagram' ? 'is-active' : '' }}" data-auto-platform="instagram">
       <span>Instagram (Aiograpi)</span>
       <span class="badge-type" style="font-size:11px;padding:1px 7px;">{{ count($igAccountsState) }} akun</span>
+    </button>
+    <button type="button" class="auto-platform-tab {{ $activePlatform === 'dm_automation' ? 'is-active' : '' }}" data-auto-platform="dm_automation">
+      <span>DM Automation</span>
+      <span class="badge-type" style="font-size:11px;padding:1px 7px;">{{ count($dmCampaigns) }} campaign</span>
     </button>
     <button type="button" class="auto-platform-tab {{ $activePlatform === 'whatsapp' ? 'is-active' : '' }}" data-auto-platform="whatsapp">
       <span>WhatsApp (GOWA)</span>
@@ -652,6 +661,42 @@
       </div>
     </div>
 
+    <!-- Group 4: DM Automation (Campaign Broadcast & Riset Grup Target) -->
+    <div style="margin-bottom:20px;">
+      <div class="auto-section-label">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
+        <span>DM Automation (Broadcast Campaign &amp; Riset Target)</span>
+      </div>
+
+      <div class="auto-cards-2col">
+        <button type="button" class="auto-preset-card {{ ($dmSummary['running_campaigns'] ?? 0) > 0 ? 'is-active' : '' }}" id="btn-open-dm-auto-tab">
+          <div class="auto-preset-body">
+            <div class="auto-preset-title">
+              <span>Kelola Campaign DM Automation</span>
+              @if (($dmSummary['running_campaigns'] ?? 0) > 0)
+                <span class="auto-active-pill">{{ $dmSummary['running_campaigns'] }} berjalan</span>
+              @endif
+            </div>
+            <div class="auto-preset-sub">{{ count($dmCampaigns) }} campaign &middot; {{ $dmSummary['total_sent'] ?? 0 }} DM terkirim &middot; batas aman per jam &amp; jeda acak</div>
+            <span class="auto-preset-bubble">&#9993; Buka dashboard campaign, progress, kirim manual, &amp; statistik DM</span>
+          </div>
+          <span style="color:var(--muted-text);font-size:16px;">&rsaquo;</span>
+        </button>
+
+        <a href="{{ route('dm.targets.index') }}" class="auto-preset-card" style="text-decoration:none;">
+          <div class="auto-preset-body">
+            <div class="auto-preset-title">
+              <span>Riset Keyword &amp; Grup Target DM</span>
+              <span class="badge-type" style="font-size:11px;padding:1px 7px;">{{ count($dmGroups) }} grup</span>
+            </div>
+            <div class="auto-preset-sub">Cari akun per keyword, lokasi, likers, komentar, atau Chrome Extension</div>
+            <span class="auto-preset-bubble">&#127919; Kurasi daftar target IG &amp; siap dipakai ke campaign</span>
+          </div>
+          <span style="color:var(--muted-text);font-size:16px;">&rsaquo;</span>
+        </a>
+      </div>
+    </div>
+
     <!-- Compact Log Section (Collapsible / Searchable) -->
     <div id="ig-auto-logs-section" @if($logs->isEmpty()) hidden @endif>
       <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:8px;flex-wrap:wrap;">
@@ -737,7 +782,148 @@
     </div>
   </div>
 
-  <!-- PLATFORM 2: WHATSAPP (GOWA) -->
+  <!-- PLATFORM 2: DM AUTOMATION (BROADCAST & TARGET GROUPS) -->
+  <div id="auto-panel-dm_automation" class="auto-panel" @if($activePlatform !== 'dm_automation') hidden @endif>
+    <div style="display:flex;align-items:flex-end;justify-content:space-between;gap:12px;margin-bottom:14px;flex-wrap:wrap;">
+      <div>
+        <h2 style="margin:0;font-size:15.5px;font-weight:700;color:var(--heading);">DM Automation (Instagram)</h2>
+        <p style="margin:2px 0 0;font-size:12.5px;color:var(--muted-text);">Riset &amp; kurasi grup target, jalankan campaign broadcast DM dengan batas per jam, follow, &amp; auto-like aman.</p>
+      </div>
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+        <a href="{{ route('dm.targets.index') }}" class="btn-secondary" style="height:33px;padding:0 12px;font-size:12px;text-decoration:none;">Grup Target ({{ count($dmGroups) }})</a>
+        <a href="{{ route('dm.results') }}" class="btn-secondary" style="height:33px;padding:0 12px;font-size:12px;text-decoration:none;">Data Hasil DM</a>
+        <a href="{{ route('dm.extension.download') }}" class="btn-secondary" style="height:33px;padding:0 12px;font-size:12px;text-decoration:none;">Ekstensi Chrome</a>
+        <a href="{{ route('dm.campaigns.create') }}" class="btn-primary" style="height:33px;padding:0 13px;font-size:12.5px;text-decoration:none;">+ Buat Campaign DM</a>
+      </div>
+    </div>
+
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin-bottom:14px;">
+      <div class="card" style="padding:13px 15px;background:var(--surface-blue-tint);border-color:var(--border-blue-tint);">
+        <div style="font-size:11px;font-weight:600;color:var(--muted-text);text-transform:uppercase;">DM Terkirim Total</div>
+        <strong style="display:block;font-size:20px;color:var(--heading);margin-top:3px;font-family:var(--font-mono);">{{ $dmSummary['total_sent'] ?? 0 }}</strong>
+        <span style="font-size:11.5px;color:var(--muted-text);">Success rate: <strong>{{ $dmSummary['success_rate'] ?? 0 }}%</strong></span>
+      </div>
+      <div class="card" style="padding:13px 15px;">
+        <div style="font-size:11px;font-weight:600;color:var(--muted-text);text-transform:uppercase;">Hari Ini / 1 Jam</div>
+        <strong style="display:block;font-size:20px;color:var(--heading);margin-top:3px;font-family:var(--font-mono);">{{ $dmSummary['sent_today'] ?? 0 }} <span style="font-size:12.5px;font-weight:500;color:var(--muted-text);">/ {{ $dmSummary['sent_last_hour'] ?? 0 }} jam ini</span></strong>
+        <span style="font-size:11.5px;color:var(--muted-text);">Akun Aiograpi aktif: {{ $dmSendersCount }}</span>
+      </div>
+      <div class="card" style="padding:13px 15px;">
+        <div style="font-size:11px;font-weight:600;color:var(--muted-text);text-transform:uppercase;">Dalam Antrean</div>
+        <strong style="display:block;font-size:20px;color:var(--heading);margin-top:3px;font-family:var(--font-mono);">{{ $dmSummary['queued'] ?? 0 }}</strong>
+        <span style="font-size:11.5px;color:var(--muted-text);">Campaign aktif: <strong>{{ $dmSummary['running_campaigns'] ?? 0 }}</strong></span>
+      </div>
+      <div class="card" style="padding:13px 15px;">
+        <div style="font-size:11px;font-weight:600;color:var(--muted-text);text-transform:uppercase;">Grup Target Siap</div>
+        <strong style="display:block;font-size:20px;color:var(--heading);margin-top:3px;font-family:var(--font-mono);">{{ count($dmGroups) }}</strong>
+        <a href="{{ route('dm.targets.index') }}" style="font-size:11.5px;color:var(--primary);text-decoration:none;font-weight:600;">Riset / Kelola Grup &rarr;</a>
+      </div>
+      <div class="card" style="padding:13px 15px;">
+        <div style="font-size:11px;font-weight:600;color:var(--muted-text);text-transform:uppercase;">Dilewati / Gagal</div>
+        <strong style="display:block;font-size:20px;color:var(--heading);margin-top:3px;font-family:var(--font-mono);">{{ $dmSummary['skipped'] ?? 0 }} <span style="font-size:12.5px;color:#b91c1c;">/ {{ $dmSummary['failed'] ?? 0 }} gagal</span></strong>
+        <a href="{{ route('dm.results') }}" style="font-size:11.5px;color:var(--primary);text-decoration:none;font-weight:600;">Lihat Data Hasil &rarr;</a>
+      </div>
+    </div>
+
+    <section class="card">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 16px;border-bottom:1px solid var(--border-subtle);flex-wrap:wrap;">
+        <strong style="font-size:14px;color:var(--heading);">Daftar Campaign DM Instagram</strong>
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          <select id="auto-dm-status-filter" class="field-control" style="height:32px;width:155px;font-size:12.5px;">
+            <option value="">Semua Status</option>
+            <option value="running">Berjalan</option>
+            <option value="draft">Draft</option>
+            <option value="paused">Dijeda</option>
+            <option value="error_paused">Auto-Pause</option>
+            <option value="completed">Selesai</option>
+          </select>
+          <label class="search-box" style="width:220px;">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+            <input type="search" id="auto-dm-search" placeholder="Cari campaign, grup, akun..." autocomplete="off" />
+          </label>
+        </div>
+      </div>
+
+      <div class="table-wrap">
+        <table class="hidro-table" id="auto-dm-table" @if(count($dmCampaigns) === 0) style="display:none;" @endif>
+          <thead>
+            <tr>
+              <th>Campaign &amp; Grup Target</th>
+              <th>Akun Pengirim (Aiograpi)</th>
+              <th>Aturan Keamanan</th>
+              <th>Progress</th>
+              <th>Status</th>
+              <th style="text-align:right;">Aksi</th>
+            </tr>
+          </thead>
+          <tbody id="auto-dm-tbody">
+            @foreach ($dmCampaigns as $c)
+              <tr
+                data-status="{{ $c['status'] }}"
+                data-search="{{ strtolower($c['name'].' '.($c['target_group_name'] ?? '').' '.$c['template_name'].' '.$c['sender_label']) }}"
+              >
+                <td>
+                  <a href="{{ $c['detail_url'] }}" style="font-weight:700;color:var(--heading);text-decoration:none;">{{ $c['name'] }}</a>
+                  <div style="font-size:11.5px;color:var(--muted-text);margin-top:2px;">
+                    @if (!empty($c['target_group_name']))
+                      Grup: <strong>{{ $c['target_group_name'] }}</strong> &middot;
+                    @endif
+                    {{ $c['template_name'] }}
+                  </div>
+                </td>
+                <td><span class="font-mono" style="font-size:12.5px;">{{ $c['sender_label'] }}</span></td>
+                <td style="font-size:12px;">
+                  <div>{{ $c['hourly_limit'] }}/jam &middot; {{ $c['daily_limit'] }}/hari</div>
+                  <div style="color:var(--muted-text);">Jeda {{ $c['delay_min_seconds'] }}&ndash;{{ $c['delay_max_seconds'] }} dtk</div>
+                </td>
+                <td style="min-width:165px;">
+                  <div style="display:flex;justify-content:space-between;font-size:11.5px;margin-bottom:4px;">
+                    <span><strong style="color:var(--heading);">{{ $c['sent_count'] }}</strong> / {{ $c['selected_count'] }} terkirim</span>
+                    <span style="color:var(--muted-text);">{{ $c['progress_pct'] }}%</span>
+                  </div>
+                  <div style="height:7px;border-radius:9999px;background:var(--surface-muted);overflow:hidden;">
+                    <div style="height:100%;border-radius:9999px;background:{{ $c['status'] === 'completed' ? 'var(--success-dot)' : 'var(--primary)' }};width:{{ $c['progress_pct'] }}%;"></div>
+                  </div>
+                </td>
+                <td>
+                  @if ($c['status'] === 'running')
+                    <span class="badge-status connected"><span class="dot"></span><span>Berjalan</span></span>
+                  @elseif ($c['status'] === 'completed')
+                    <span class="badge-status connected"><span class="dot"></span><span>Selesai</span></span>
+                  @elseif ($c['status'] === 'error_paused')
+                    <span class="badge-status offline"><span class="dot"></span><span>Auto-Pause</span></span>
+                  @else
+                    <span class="badge-type">{{ $c['status'] === 'paused' ? 'Dijeda' : 'Draft' }}</span>
+                  @endif
+                </td>
+                <td style="text-align:right;white-space:nowrap;">
+                  <div style="display:inline-flex;gap:6px;">
+                    <a href="{{ $c['detail_url'] }}" class="btn-secondary" style="height:28px;padding:0 10px;font-size:11.5px;text-decoration:none;display:inline-flex;align-items:center;">Detail Progress</a>
+                    @if ($c['status'] === 'running')
+                      <button type="button" class="btn-secondary js-auto-dm-act" data-id="{{ $c['id'] }}" data-act="pause" style="height:28px;padding:0 9px;font-size:11.5px;">Jeda</button>
+                    @elseif ($c['status'] !== 'completed')
+                      <button type="button" class="btn-primary js-auto-dm-act" data-id="{{ $c['id'] }}" data-act="start" style="height:28px;padding:0 9px;font-size:11.5px;">Jalankan</button>
+                    @endif
+                    <button type="button" class="btn-secondary js-auto-dm-del" data-id="{{ $c['id'] }}" data-name="{{ $c['name'] }}" style="height:28px;padding:0 9px;font-size:11.5px;color:#b91c1c;">Hapus</button>
+                  </div>
+                </td>
+              </tr>
+            @endforeach
+          </tbody>
+        </table>
+        <div class="empty-state" id="auto-dm-empty" @if(count($dmCampaigns) > 0) hidden @endif>
+          <strong>Belum ada campaign DM Automation</strong>
+          <span>Klik <a href="{{ route('dm.campaigns.create') }}" style="color:var(--primary);font-weight:600;">+ Buat Campaign DM</a> untuk mengirim DM otomatis ke Grup Target pilihan Anda.</span>
+        </div>
+      </div>
+      <div class="table-footer">
+        <span id="auto-dm-footer-count">{{ count($dmCampaigns) }} dari {{ count($dmCampaigns) }} campaign</span>
+        <span class="font-mono">Scheduler: tiap 1 menit</span>
+      </div>
+    </section>
+  </div>
+
+  <!-- PLATFORM 3: WHATSAPP (GOWA) -->
   <div id="auto-panel-whatsapp" class="auto-panel" @if($activePlatform !== 'whatsapp') hidden @endif>
     <section class="card" style="padding:18px 20px;">
       <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:14px;">
@@ -1167,15 +1353,86 @@
       }
 
       // 1. Platform Tabs & Logs toggle
+      const switchAutoTab = (p) => {
+        document.querySelectorAll('[data-auto-platform]').forEach((b) => b.classList.toggle('is-active', b.dataset.autoPlatform === p));
+        document.querySelectorAll('.auto-panel').forEach((panel) => {
+          panel.hidden = panel.id !== `auto-panel-${p}`;
+        });
+      };
+
       document.querySelectorAll('[data-auto-platform]').forEach((tab) => {
-        tab.addEventListener('click', () => {
-          const p = tab.dataset.autoPlatform;
-          document.querySelectorAll('[data-auto-platform]').forEach((b) => b.classList.toggle('is-active', b.dataset.autoPlatform === p));
-          document.querySelectorAll('.auto-panel').forEach((panel) => {
-            panel.hidden = panel.id !== `auto-panel-${p}`;
+        tab.addEventListener('click', () => switchAutoTab(tab.dataset.autoPlatform));
+      });
+
+      document.getElementById('btn-open-dm-auto-tab')?.addEventListener('click', () => {
+        switchAutoTab('dm_automation');
+      });
+
+      // DM Automation filter & campaign actions inside /automations
+      (() => {
+        const dmRows = Array.from(document.querySelectorAll('#auto-dm-tbody tr'));
+        const dmSearch = document.getElementById('auto-dm-search');
+        const dmStatus = document.getElementById('auto-dm-status-filter');
+        const dmTable = document.getElementById('auto-dm-table');
+        const dmEmpty = document.getElementById('auto-dm-empty');
+        const dmFooter = document.getElementById('auto-dm-footer-count');
+        const dmBase = @json(url('/api/dm-automation/campaigns'));
+
+        const applyDmFilter = () => {
+          const q = String(dmSearch?.value || '').trim().toLowerCase();
+          const st = String(dmStatus?.value || '').trim();
+          let vis = 0;
+          dmRows.forEach((tr) => {
+            const ok = (!q || (tr.dataset.search || '').includes(q)) && (!st || tr.dataset.status === st);
+            tr.style.display = ok ? '' : 'none';
+            if (ok) vis++;
+          });
+          if (dmTable) dmTable.style.display = vis === 0 ? 'none' : '';
+          if (dmEmpty) dmEmpty.hidden = vis > 0;
+          if (dmFooter) dmFooter.textContent = `${vis} dari ${dmRows.length} campaign`;
+        };
+        dmSearch?.addEventListener('input', applyDmFilter);
+        dmStatus?.addEventListener('change', applyDmFilter);
+
+        document.querySelectorAll('.js-auto-dm-act').forEach((btn) => {
+          btn.addEventListener('click', async () => {
+            btn.disabled = true;
+            const r = await fetch(`${dmBase}/${btn.dataset.id}/status`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-CSRF-TOKEN': csrf },
+              body: JSON.stringify({ action: btn.dataset.act }),
+            });
+            if (r.ok) {
+              window.location.href = @json(route('automations.index', ['platform' => 'dm_automation']));
+            } else {
+              const d = await r.json().catch(() => ({}));
+              Swal.fire({ icon: 'error', title: 'Gagal', text: d.message || 'Gagal memperbarui status.', buttonsStyling: false, customClass: swalClass });
+              btn.disabled = false;
+            }
           });
         });
-      });
+
+        document.querySelectorAll('.js-auto-dm-del').forEach((btn) => {
+          btn.addEventListener('click', async () => {
+            const c = await Swal.fire({
+              icon: 'warning',
+              title: 'Hapus Campaign?',
+              text: `Campaign "${btn.dataset.name}" dan riwayat targetnya akan dihapus permanen.`,
+              showCancelButton: true,
+              confirmButtonText: 'Ya, Hapus',
+              cancelButtonText: 'Batal',
+              buttonsStyling: false,
+              customClass: swalClass,
+            });
+            if (!c.isConfirmed) return;
+            const r = await fetch(`${dmBase}/${btn.dataset.id}`, {
+              method: 'DELETE',
+              headers: { Accept: 'application/json', 'X-CSRF-TOKEN': csrf },
+            });
+            if (r.ok) window.location.href = @json(route('automations.index', ['platform' => 'dm_automation']));
+          });
+        });
+      })();
 
       document.getElementById('btn-toggle-logs-drawer')?.addEventListener('click', () => {
         const sec = document.getElementById('ig-auto-logs-section');

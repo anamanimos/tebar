@@ -9,6 +9,7 @@ use App\Models\InstagramConnection;
 use App\Models\WaTemplate;
 use App\Models\WhatsappConnection;
 use App\Services\IgAutomationService;
+use App\Services\IgDmAutomationService;
 use App\Services\TebarAccountService;
 use App\Services\WorkspaceContextResolver;
 use Illuminate\Http\JsonResponse;
@@ -20,6 +21,7 @@ class AutomationController extends Controller
 {
     public function __construct(
         private readonly IgAutomationService $igAutomationService,
+        private readonly IgDmAutomationService $dmService,
         private readonly TebarAccountService $accountService,
         private readonly WorkspaceContextResolver $workspaceResolver,
     ) {}
@@ -116,6 +118,10 @@ class AutomationController extends Controller
             }
         }
 
+        $dmStatsData = $this->dmService->getWorkspaceStats($user, $workspaceId);
+        $dmTargetGroups = $this->dmService->listTargetGroups($user, $workspaceId);
+        $dmSendersCount = $this->dmService->listEligibleAiograpiSenders($user, $workspaceId)->count();
+
         return view('automations.index', [
             'activeNav' => 'automations',
             'payload' => $this->accountsPayload($request),
@@ -129,6 +135,9 @@ class AutomationController extends Controller
             'logs' => $logs,
             'scrollLikeStats' => $scrollLikeStats,
             'webhookUrl' => route('webhooks.aiograpi'),
+            'dmStatsData' => $dmStatsData,
+            'dmTargetGroups' => $dmTargetGroups,
+            'dmSendersCount' => $dmSendersCount,
         ]);
     }
 
