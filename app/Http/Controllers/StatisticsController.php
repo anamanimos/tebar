@@ -25,22 +25,27 @@ class StatisticsController extends Controller
         $user = $request->user();
         $workspaceId = $this->activeWorkspaceId($request);
         $accounts = $this->accessibleAccounts($user, $workspaceId);
-        $selectedAccount = $this->resolveSelectedAccount($accounts, $request->query('account_id'));
+        $isAll = (string) $request->query('account_id', '') === 'all' && $accounts->count() > 0;
+        $selectedAccount = $isAll ? null : $this->resolveSelectedAccount($accounts, $request->query('account_id'));
 
         $filters = $this->extractFilters($request);
-        $stats = $this->statisticsService->buildDashboardData($selectedAccount, $filters);
+        $stats = $isAll
+            ? $this->statisticsService->buildDashboardDataForConnections($accounts, $filters)
+            : $this->statisticsService->buildDashboardData($selectedAccount, $filters);
 
         $accountList = $accounts->map(function (InstagramConnection $c): array {
-            $handle = '@'.($c->username ?: $c->session_name);
+            $uname = $c->username ?: $c->session_name;
+            $handle = '@'.$uname;
 
             return [
                 'id' => $c->id,
-                'username' => $c->username ?: $c->session_name,
+                'username' => $uname,
                 'handle' => $handle,
                 'display_name' => $c->display_name ?: $handle,
+                'initial' => mb_strtoupper(mb_substr(ltrim($uname, '@') ?: 'IG', 0, 2)),
                 'status' => $c->status,
                 'avatar_proxy' => $c->avatar_url
-                    ? route('api.dm.avatar', ['u' => $c->avatar_url, 'n' => $c->username ?: 'IG'])
+                    ? route('api.dm.avatar', ['u' => $c->avatar_url, 'n' => $uname])
                     : null,
             ];
         })->values()->all();
@@ -49,7 +54,8 @@ class StatisticsController extends Controller
             'activeNav' => 'statistics',
             'payload' => $this->accountsPayload($request),
             'igAccounts' => $accountList,
-            'selectedAccountId' => $selectedAccount?->id,
+            'selectedAccountId' => $isAll ? 'all' : $selectedAccount?->id,
+            'isAllAccounts' => $isAll,
             'selectedAccount' => $selectedAccount ? collect($accountList)->firstWhere('id', $selectedAccount->id) : null,
             'stats' => $stats,
         ]);
@@ -60,13 +66,16 @@ class StatisticsController extends Controller
         $user = $request->user();
         $workspaceId = $this->activeWorkspaceId($request);
         $accounts = $this->accessibleAccounts($user, $workspaceId);
-        $selectedAccount = $this->resolveSelectedAccount($accounts, $request->query('account_id'));
+        $isAll = (string) $request->query('account_id', '') === 'all' && $accounts->count() > 0;
+        $selectedAccount = $isAll ? null : $this->resolveSelectedAccount($accounts, $request->query('account_id'));
 
-        $stats = $this->statisticsService->buildDashboardData($selectedAccount, $this->extractFilters($request));
+        $stats = $isAll
+            ? $this->statisticsService->buildDashboardDataForConnections($accounts, $this->extractFilters($request))
+            : $this->statisticsService->buildDashboardData($selectedAccount, $this->extractFilters($request));
 
         return response()->json([
             'ok' => true,
-            'selected_account_id' => $selectedAccount?->id,
+            'selected_account_id' => $isAll ? 'all' : $selectedAccount?->id,
             'stats' => $stats,
         ]);
     }
@@ -74,7 +83,7 @@ class StatisticsController extends Controller
     public function sync(Request $request): JsonResponse
     {
         $validated = $request->validate([
-            'account_id' => ['required', 'integer'],
+            'account_id' => ['required'],
             'range' => ['nullable', 'string', 'in:7d,30d,90d,custom'],
             'start_date' => ['nullable', 'date'],
             'end_date' => ['nullable', 'date'],
@@ -82,9 +91,55 @@ class StatisticsController extends Controller
 
         $user = $request->user();
         $workspaceId = $this->activeWorkspaceId($request);
-        $conn = $this->findAuthorizedConnection($user, $workspaceId, (int) $validated['account_id']);
-
         $range = (string) ($validated['range'] ?? '30d');
+        $rawAccId = (string) $validated['account_id'];
+
+        if ($rawAccId === 'all') {
+            $accounts = $this->accessibleAccounts($user, $workspaceId);
+            if ($accounts->isEmpty()) {
+                return response()->json(['ok' => false, 'message' => 'Tidak ada akun Instagram di workspace ini.'], 422);
+            }
+
+            $syncedCount = 0;
+            $totalPosts = 0;
+            $errors = [];
+
+            foreach ($accounts as $conn) {
+                if ($conn->status !== 'active') {
+                    continue;
+                }
+                try {
+                    $res = $this->statisticsService->syncConnection($conn, $range, true, true);
+                    $syncedCount++;
+                    $totalPosts += (int) ($res['synced_posts'] ?? 0);
+                } catch (Throwable $e) {
+                    $errors[] = '@'.($conn->username ?: $conn->session_name).': '.$e->getMessage();
+                }
+            }
+
+            if ($syncedCount === 0 && $errors !== []) {
+                return response()->json(['ok' => false, 'message' => implode(' | ', $errors)], 422);
+            }
+
+            $stats = $this->statisticsService->buildDashboardDataForConnections($accounts->fresh(), [
+                'range' => $range,
+                'start_date' => $validated['start_date'] ?? null,
+                'end_date' => $validated['end_date'] ?? null,
+            ]);
+
+            $msg = "Statistik {$syncedCount} akun diperbarui ({$totalPosts} post dipindai).";
+            if ($errors !== []) {
+                $msg .= ' Dilewati: '.count($errors).' akun.';
+            }
+
+            return response()->json([
+                'ok' => true,
+                'message' => $msg,
+                'stats' => $stats,
+            ]);
+        }
+
+        $conn = $this->findAuthorizedConnection($user, $workspaceId, (int) $rawAccId);
 
         try {
             $syncRes = $this->statisticsService->syncConnection($conn, $range, true, true);

@@ -346,12 +346,24 @@ class IgStatisticsService
     }
 
     /**
-     * Build full statistics view/JSON payload from local DB snapshots and cached active stories.
+     * Build full statistics view/JSON payload for a single Instagram connection.
      *
      * @param  array<string, mixed>  $filters
      * @return array<string, mixed>
      */
     public function buildDashboardData(?InstagramConnection $conn, array $filters = []): array
+    {
+        return $this->buildDashboardDataForConnections($conn ? collect([$conn]) : collect(), $filters);
+    }
+
+    /**
+     * Build unified statistics payload for one or multiple Instagram connections ("Semua akun").
+     *
+     * @param  Collection<int, InstagramConnection>  $connections
+     * @param  array<string, mixed>  $filters
+     * @return array<string, mixed>
+     */
+    public function buildDashboardDataForConnections(Collection $connections, array $filters = []): array
     {
         $range = in_array($filters['range'] ?? '30d', ['7d', '30d', '90d', 'custom'], true)
             ? (string) $filters['range']
@@ -378,10 +390,11 @@ class IgStatisticsService
         }
         $page = max(1, (int) ($filters['page'] ?? 1));
 
-        if (! $conn || ! IgAccountSnapshot::tableReady()) {
+        if ($connections->isEmpty() || ! IgAccountSnapshot::tableReady()) {
             return [
                 'has_account' => false,
                 'has_data' => false,
+                'is_all_accounts' => false,
                 'range' => $range,
                 'start_date' => $periodStartWib->toDateString(),
                 'end_date' => $periodEndWib->toDateString(),
@@ -398,23 +411,31 @@ class IgStatisticsService
             ];
         }
 
-        $latestSnapshot = IgAccountSnapshot::query()
-            ->where('instagram_connection_id', $conn->id)
+        $isAllMode = $connections->count() > 1;
+        $connIds = $connections->pluck('id')->map(fn ($id) => (int) $id)->all();
+        $connMap = $connections->keyBy('id');
+
+        $allSnapshotsDesc = IgAccountSnapshot::query()
+            ->whereIn('instagram_connection_id', $connIds)
             ->orderByDesc('snapshot_date')
-            ->first();
+            ->get();
+
+        $latestByConn = $allSnapshotsDesc->unique('instagram_connection_id');
+        $latestSnapshot = $latestByConn->sortByDesc(fn (IgAccountSnapshot $s) => $s->captured_at?->timestamp ?? 0)->first();
 
         $snapshotsInRange = IgAccountSnapshot::query()
-            ->where('instagram_connection_id', $conn->id)
+            ->whereIn('instagram_connection_id', $connIds)
             ->whereBetween('snapshot_date', [$periodStartWib->toDateString(), $periodEndWib->toDateString()])
             ->orderBy('snapshot_date')
-            ->get()
-            ->keyBy(fn (IgAccountSnapshot $s) => substr((string) $s->snapshot_date, 0, 10));
+            ->get();
 
-        $prevSnapshot = IgAccountSnapshot::query()
-            ->where('instagram_connection_id', $conn->id)
+        $prevSnapshotsByConn = IgAccountSnapshot::query()
+            ->whereIn('instagram_connection_id', $connIds)
             ->where('snapshot_date', '<', $periodStartWib->toDateString())
             ->orderByDesc('snapshot_date')
-            ->first();
+            ->get()
+            ->unique('instagram_connection_id')
+            ->keyBy('instagram_connection_id');
 
         $periodStartUtc = $periodStartWib->copy()->setTimezone(config('app.timezone', 'UTC'));
         $periodEndUtc = $periodEndWib->copy()->setTimezone(config('app.timezone', 'UTC'));
@@ -422,26 +443,38 @@ class IgStatisticsService
         $prevEndUtc = $prevEndWib->copy()->setTimezone(config('app.timezone', 'UTC'));
 
         $postsCurrent = IgMediaSnapshot::query()
-            ->where('instagram_connection_id', $conn->id)
+            ->whereIn('instagram_connection_id', $connIds)
             ->whereBetween('taken_at', [$periodStartUtc, $periodEndUtc])
             ->orderByDesc('taken_at')
             ->get();
 
         $postsPrev = IgMediaSnapshot::query()
-            ->where('instagram_connection_id', $conn->id)
+            ->whereIn('instagram_connection_id', $connIds)
             ->whereBetween('taken_at', [$prevStartUtc, $prevEndUtc])
             ->get();
 
         $allKnownPostsCount = IgMediaSnapshot::query()
-            ->where('instagram_connection_id', $conn->id)
+            ->whereIn('instagram_connection_id', $connIds)
             ->count();
 
-        $hasData = $latestSnapshot !== null || $allKnownPostsCount > 0;
+        $hasData = $latestByConn->isNotEmpty() || $allKnownPostsCount > 0;
 
-        $followerCount = $latestSnapshot?->follower_count ?? 0;
-        $firstSnapInWindow = $snapshotsInRange->first() ?? $prevSnapshot;
-        $followerDelta = ($latestSnapshot && $firstSnapInWindow)
-            ? ($latestSnapshot->follower_count - $firstSnapInWindow->follower_count)
+        $followerCount = (int) $latestByConn->sum('follower_count');
+
+        $baselineFollowerSum = 0;
+        $hasBaselineFollowers = false;
+        foreach ($latestByConn as $cidSnap) {
+            $cid = (int) $cidSnap->instagram_connection_id;
+            $firstInWin = $snapshotsInRange->where('instagram_connection_id', $cid)->first();
+            $prevForCid = $prevSnapshotsByConn->get($cid);
+            $baseSnap = $firstInWin ?? $prevForCid;
+            if ($baseSnap !== null) {
+                $baselineFollowerSum += (int) $baseSnap->follower_count;
+                $hasBaselineFollowers = true;
+            }
+        }
+        $followerDelta = ($latestByConn->isNotEmpty() && $hasBaselineFollowers)
+            ? ($followerCount - $baselineFollowerSum)
             : null;
 
         $currPostCount = $postsCurrent->count();
@@ -449,12 +482,19 @@ class IgStatisticsService
 
         $currLikes = (int) $postsCurrent->sum('like_count');
         $currComments = (int) $postsCurrent->sum('comment_count');
+
+        $sumNullableSnapshot = static function (Collection $snaps, string $field): ?int {
+            $withVal = $snaps->filter(fn ($s) => $s->{$field} !== null);
+
+            return $withVal->isNotEmpty() ? (int) $withVal->sum($field) : null;
+        };
+
         $currSaves = $postsCurrent->whereNotNull('save_count')->isNotEmpty()
             ? (int) $postsCurrent->sum('save_count')
-            : $latestSnapshot?->saves_count;
+            : $sumNullableSnapshot($latestByConn, 'saves_count');
         $currShares = $postsCurrent->whereNotNull('share_count')->isNotEmpty()
             ? (int) $postsCurrent->sum('share_count')
-            : $latestSnapshot?->shares_count;
+            : $sumNullableSnapshot($latestByConn, 'shares_count');
 
         $currInteractions = $currLikes + $currComments + (int) ($currSaves ?? 0) + (int) ($currShares ?? 0);
         $prevInteractions = (int) $postsPrev->sum(fn (IgMediaSnapshot $p) => $p->totalInteractions());
@@ -462,18 +502,18 @@ class IgStatisticsService
         $currImpressionsFromPosts = $postsCurrent->whereNotNull('impression_count')->isNotEmpty()
             ? (int) $postsCurrent->sum('impression_count')
             : null;
-        $currViews = $currImpressionsFromPosts ?? ($latestSnapshot?->impressions_count ?? (int) $postsCurrent->sum('view_count'));
+        $currViews = $currImpressionsFromPosts ?? ($sumNullableSnapshot($latestByConn, 'impressions_count') ?? (int) $postsCurrent->sum('view_count'));
         $prevViews = $postsPrev->whereNotNull('impression_count')->isNotEmpty()
             ? (int) $postsPrev->sum('impression_count')
             : (int) $postsPrev->sum('view_count');
 
         $currReach = $postsCurrent->whereNotNull('reach_count')->isNotEmpty()
             ? (int) $postsCurrent->sum('reach_count')
-            : $latestSnapshot?->reach_count;
+            : $sumNullableSnapshot($latestByConn, 'reach_count');
 
         $currProfileViews = $postsCurrent->whereNotNull('profile_view_count')->isNotEmpty()
             ? (int) $postsCurrent->sum('profile_view_count')
-            : $latestSnapshot?->profile_views;
+            : $sumNullableSnapshot($latestByConn, 'profile_views');
 
         $currFollowsFromPosts = $postsCurrent->whereNotNull('follow_count')->isNotEmpty()
             ? (int) $postsCurrent->sum('follow_count')
@@ -487,19 +527,19 @@ class IgStatisticsService
             ? round(($prevInteractions / max(1, $prevPostCount) / $followerCount) * 100, 2)
             : null;
 
-        $isBusiness = (bool) ($latestSnapshot?->is_business ?? false);
-        $hasInsightsNumbers = $isBusiness && ($currReach !== null || $currSaves !== null || $currShares !== null || $latestSnapshot?->audience_payload !== null);
+        $isBusiness = $latestByConn->contains(fn (IgAccountSnapshot $s) => (bool) $s->is_business);
+        $hasInsightsNumbers = $isBusiness && ($currReach !== null || $currSaves !== null || $currShares !== null || $latestByConn->contains(fn ($s) => $s->audience_payload !== null));
 
         // Top banners
         $topPost = $postsCurrent->sortByDesc(fn (IgMediaSnapshot $p) => $p->totalInteractions())->first()
-            ?? IgMediaSnapshot::query()->where('instagram_connection_id', $conn->id)->orderByDesc('like_count')->first();
+            ?? IgMediaSnapshot::query()->whereIn('instagram_connection_id', $connIds)->orderByDesc('like_count')->first();
 
-        $bestHourWib = $this->computeBestHourWib($postsCurrent->isNotEmpty() ? $postsCurrent : IgMediaSnapshot::query()->where('instagram_connection_id', $conn->id)->get())
+        $bestHourWib = $this->computeBestHourWib($postsCurrent->isNotEmpty() ? $postsCurrent : IgMediaSnapshot::query()->whereIn('instagram_connection_id', $connIds)->get())
             ?? $latestSnapshot?->best_hour_wib;
 
         $unansweredCount = $postsCurrent->isNotEmpty()
             ? (int) $postsCurrent->sum('unanswered_comments')
-            : (int) ($latestSnapshot?->unanswered_comments_count ?? 0);
+            : (int) $latestByConn->sum('unanswered_comments_count');
 
         $viewsDeltaPct = $this->percentChange($currViews, $prevViews);
         $postsDeltaPct = $this->percentChange($currPostCount, $prevPostCount);
@@ -518,30 +558,44 @@ class IgStatisticsService
             $postsByDay[$dKey] = ($postsByDay[$dKey] ?? 0) + 1;
         }
 
+        $snapsByDateAndConn = [];
+        foreach ($snapshotsInRange as $s) {
+            $dStr = substr((string) $s->snapshot_date, 0, 10);
+            $snapsByDateAndConn[$dStr][(int) $s->instagram_connection_id] = (int) $s->follower_count;
+        }
+
+        $runningFollowersByConn = [];
+        foreach ($connIds as $cid) {
+            $prevForCid = $prevSnapshotsByConn->get($cid);
+            if ($prevForCid !== null) {
+                $runningFollowersByConn[$cid] = (int) $prevForCid->follower_count;
+            }
+        }
+
         $chartDates = [];
         $chartLabels = [];
         $chartPosts = [];
         $chartFollowers = [];
-        $lastKnownFollowers = $prevSnapshot?->follower_count;
 
         $cursor = $periodStartWib->copy()->startOfDay();
         $endCursor = $periodEndWib->copy()->startOfDay();
         while ($cursor->lte($endCursor)) {
             $dStr = $cursor->toDateString();
-            $snap = $snapshotsInRange->get($dStr);
-            if ($snap !== null) {
-                $lastKnownFollowers = $snap->follower_count;
+            if (isset($snapsByDateAndConn[$dStr])) {
+                foreach ($snapsByDateAndConn[$dStr] as $cid => $fc) {
+                    $runningFollowersByConn[$cid] = $fc;
+                }
             }
             $chartDates[] = $dStr;
             $chartLabels[] = $cursor->translatedFormat('j M');
             $chartPosts[] = (int) ($postsByDay[$dStr] ?? 0);
-            $chartFollowers[] = $lastKnownFollowers;
+            $chartFollowers[] = $runningFollowersByConn !== [] ? array_sum($runningFollowersByConn) : null;
             $cursor->addDay();
         }
 
         // Performa per post query (supports search, sort, pagination)
         $postsQuery = IgMediaSnapshot::query()
-            ->where('instagram_connection_id', $conn->id)
+            ->whereIn('instagram_connection_id', $connIds)
             ->whereBetween('taken_at', [$periodStartUtc, $periodEndUtc]);
 
         if ($search !== '') {
@@ -562,7 +616,9 @@ class IgStatisticsService
         $pagedPosts = $postsQuery
             ->forPage($page, $perPage)
             ->get()
-            ->map(function (IgMediaSnapshot $p) use ($conn): array {
+            ->map(function (IgMediaSnapshot $p) use ($connMap): array {
+                $ownerConn = $connMap->get($p->instagram_connection_id);
+                $ownerUsername = $ownerConn ? ($ownerConn->username ?: $ownerConn->session_name) : 'IG';
                 $takenWib = $p->taken_at?->copy()->setTimezone(self::TZ_WIB);
                 $viewsVal = $p->impression_count ?? $p->view_count;
                 $typeLabel = match (true) {
@@ -574,12 +630,13 @@ class IgStatisticsService
 
                 return [
                     'media_pk' => $p->media_pk,
+                    'account_handle' => '@'.$ownerUsername,
                     'caption' => trim((string) $p->caption) !== '' ? trim((string) $p->caption) : '(Tanpa caption)',
                     'caption_short' => Str::limit(trim((string) $p->caption) !== '' ? trim((string) $p->caption) : '(Tanpa caption)', 95),
                     'taken_at_wib' => $takenWib ? $takenWib->translatedFormat('j M Y, H.i') : '-',
                     'type_label' => $typeLabel,
                     'thumbnail_proxy' => $p->thumbnail_url
-                        ? route('api.dm.avatar', ['u' => $p->thumbnail_url, 'n' => $conn->username ?: 'IG'])
+                        ? route('api.dm.avatar', ['u' => $p->thumbnail_url, 'n' => $ownerUsername])
                         : null,
                     'outlier_score' => round((float) $p->outlier_score, 1),
                     'interactions' => $p->totalInteractions(),
@@ -599,32 +656,52 @@ class IgStatisticsService
 
         // Active Stories from cache (15 min TTL; populated on Sync)
         $stories = [];
-        if ($conn->ig_user_id) {
-            $stories = Cache::get($this->storiesCacheKey($conn->id), []);
-            if (! is_array($stories)) {
-                $stories = [];
+        foreach ($connections as $cItem) {
+            if (! $cItem->ig_user_id) {
+                continue;
+            }
+            $cachedStories = Cache::get($this->storiesCacheKey($cItem->id), []);
+            if (! is_array($cachedStories)) {
+                continue;
+            }
+            foreach ($cachedStories as $st) {
+                if (! is_array($st)) {
+                    continue;
+                }
+                $st['account_id'] = $cItem->id;
+                $st['account_handle'] = '@'.($cItem->username ?: $cItem->session_name);
+                $stories[] = $st;
             }
         }
 
-        // Audience breakdown (from latest snapshot that has audience_payload)
-        $audienceSnap = $latestSnapshot?->audience_payload
-            ? $latestSnapshot
-            : IgAccountSnapshot::query()
-                ->where('instagram_connection_id', $conn->id)
-                ->whereNotNull('audience_payload')
-                ->orderByDesc('snapshot_date')
-                ->first();
-
-        $audience = $audienceSnap?->audience_payload
-            ? array_merge(['available' => true], $audienceSnap->audience_payload)
-            : [
+        // Audience breakdown
+        if ($isAllMode) {
+            $audience = [
                 'available' => false,
-                'reason' => $latestSnapshot?->insights_error ?: 'Khusus akun Bisnis/Kreator. Klik Perbarui untuk memeriksa dukungan Insights pada akun ini.',
+                'reason' => 'Pilih satu akun Instagram spesifik pada dropdown untuk melihat rincian demografi Audiens (Negara, Kota, Umur, Gender).',
             ];
+        } else {
+            $singleConn = $connections->first();
+            $audienceSnap = $latestSnapshot?->audience_payload
+                ? $latestSnapshot
+                : IgAccountSnapshot::query()
+                    ->where('instagram_connection_id', $singleConn->id)
+                    ->whereNotNull('audience_payload')
+                    ->orderByDesc('snapshot_date')
+                    ->first();
+
+            $audience = $audienceSnap?->audience_payload
+                ? array_merge(['available' => true], $audienceSnap->audience_payload)
+                : [
+                    'available' => false,
+                    'reason' => $latestSnapshot?->insights_error ?: 'Khusus akun Bisnis/Kreator. Klik Perbarui untuk memeriksa dukungan Insights pada akun ini.',
+                ];
+        }
 
         return [
             'has_account' => true,
             'has_data' => $hasData,
+            'is_all_accounts' => $isAllMode,
             'is_business' => $isBusiness,
             'has_insights' => $hasInsightsNumbers,
             'range' => $range,
@@ -648,7 +725,7 @@ class IgStatisticsService
             'summary' => [
                 'posts' => $currPostCount,
                 'posts_delta_pct' => $postsDeltaPct,
-                'posts_total_all' => max($latestSnapshot?->media_count ?? 0, $allKnownPostsCount),
+                'posts_total_all' => max((int) $latestByConn->sum('media_count'), $allKnownPostsCount),
                 'followers' => $followerCount,
                 'followers_delta' => $followerDelta,
                 'views' => $currViews,
@@ -665,7 +742,7 @@ class IgStatisticsService
                 'saves' => $currSaves,
                 'shares' => $currShares,
                 'profile_clicks' => $currProfileViews,
-                'bio_link_clicks' => $latestSnapshot?->bio_link_clicks,
+                'bio_link_clicks' => $sumNullableSnapshot($latestByConn, 'bio_link_clicks'),
                 'new_followers' => $newFollowersMetric,
             ],
             'chart' => [

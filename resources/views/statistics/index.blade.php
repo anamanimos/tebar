@@ -320,44 +320,394 @@
       border-radius: 999px;
       background: var(--primary);
     }
+
+    /* Account Switcher Dropdown (matching reference screenshot) */
+    .stats-account-switcher {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+    }
+    .stats-acc-trigger {
+      display: inline-flex;
+      align-items: center;
+      gap: 12px;
+      padding: 4px 8px 4px 4px;
+      border: 1px solid transparent;
+      border-radius: 12px;
+      background: transparent;
+      cursor: pointer;
+      text-align: left;
+      transition: background 140ms ease, border-color 140ms ease;
+    }
+    .stats-acc-trigger:hover,
+    .stats-acc-trigger[aria-expanded="true"] {
+      background: var(--surface-subtle);
+      border-color: var(--border-subtle);
+    }
+    .stats-acc-avatar-wrap {
+      position: relative;
+      width: 40px;
+      height: 40px;
+      flex-shrink: 0;
+    }
+    .stats-acc-avatar {
+      width: 100%;
+      height: 100%;
+      border-radius: 999px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--heading);
+    }
+    .stats-acc-avatar img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+    .stats-acc-ig-badge {
+      position: absolute;
+      right: -2px;
+      bottom: -2px;
+      width: 16px;
+      height: 16px;
+      border-radius: 5px;
+      background: linear-gradient(135deg, #f58529 0%, #dd2a7b 50%, #8134af 100%);
+      border: 1.5px solid #ffffff;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      color: #ffffff;
+    }
+    .stats-acc-title-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .stats-acc-title {
+      margin: 0;
+      font-size: 19px;
+      font-weight: 700;
+      letter-spacing: -0.4px;
+      color: var(--heading);
+      line-height: 1.15;
+    }
+    .stats-acc-chevron {
+      width: 24px;
+      height: 24px;
+      border-radius: 7px;
+      background: var(--surface-muted);
+      color: var(--body);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      transition: transform 150ms ease, background 150ms ease;
+    }
+    .stats-acc-trigger[aria-expanded="true"] .stats-acc-chevron {
+      transform: rotate(180deg);
+      background: var(--surface-blue-tint);
+      color: var(--primary);
+    }
+    .stats-acc-sub {
+      margin-top: 2px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      color: var(--muted-text);
+    }
+    .stats-acc-popover {
+      position: absolute;
+      top: calc(100% + 8px);
+      left: 0;
+      width: 318px;
+      max-width: calc(100vw - 32px);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      box-shadow: 0 18px 42px rgba(15, 23, 42, 0.14), 0 2px 6px rgba(15, 23, 42, 0.05);
+      padding: 10px;
+      z-index: 70;
+      display: none;
+    }
+    .stats-acc-popover.is-open {
+      display: block;
+    }
+    .stats-acc-search-wrap {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      height: 36px;
+      padding: 0 11px;
+      border-radius: 10px;
+      border: 1.5px solid var(--border);
+      background: var(--surface);
+      margin-bottom: 6px;
+      transition: border-color 140ms ease, box-shadow 140ms ease;
+    }
+    .stats-acc-search-wrap:focus-within {
+      border-color: var(--primary);
+      box-shadow: 0 0 0 3px rgba(29, 78, 216, 0.14);
+    }
+    .stats-acc-search-wrap input {
+      border: none;
+      outline: none;
+      width: 100%;
+      font-size: 13px;
+      color: var(--heading);
+      background: transparent;
+    }
+    .stats-acc-search-wrap input::placeholder {
+      color: var(--subtle-text);
+    }
+    .stats-acc-all-row {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 9px 10px;
+      border: none;
+      border-bottom: 1px solid var(--border-subtle);
+      background: transparent;
+      cursor: pointer;
+      border-radius: 8px;
+      margin-bottom: 4px;
+      font-size: 13.5px;
+      font-weight: 600;
+      color: var(--heading);
+      transition: background 120ms ease;
+    }
+    .stats-acc-all-row:hover {
+      background: var(--surface-subtle);
+    }
+    .stats-acc-checkbox {
+      width: 18px;
+      height: 18px;
+      border-radius: 5px;
+      border: 1.5px solid #cbd5e1;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      background: #ffffff;
+    }
+    .stats-acc-checkbox.is-checked {
+      background: var(--primary);
+      border-color: var(--primary);
+      color: #ffffff;
+    }
+    .stats-acc-list {
+      max-height: 296px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .stats-acc-item {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 7px 10px;
+      border: none;
+      border-radius: 9px;
+      background: transparent;
+      cursor: pointer;
+      text-align: left;
+      transition: background 120ms ease;
+    }
+    .stats-acc-item:hover {
+      background: var(--surface-subtle);
+    }
+    .stats-acc-item.is-selected {
+      background: var(--surface-blue-tint);
+    }
+    .stats-acc-item-avatar-wrap {
+      position: relative;
+      width: 30px;
+      height: 30px;
+      flex-shrink: 0;
+    }
+    .stats-acc-item-avatar {
+      width: 100%;
+      height: 100%;
+      border-radius: 999px;
+      background: var(--surface-muted);
+      border: 1px solid var(--border);
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--heading);
+    }
+    .stats-acc-item-avatar img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+    .stats-acc-item-ig-badge {
+      position: absolute;
+      right: -2px;
+      bottom: -2px;
+      width: 13px;
+      height: 13px;
+      border-radius: 4px;
+      background: linear-gradient(135deg, #f58529 0%, #dd2a7b 50%, #8134af 100%);
+      border: 1.5px solid #ffffff;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      color: #ffffff;
+    }
+    .stats-acc-item-name {
+      flex: 1;
+      min-width: 0;
+      font-size: 13.5px;
+      font-weight: 500;
+      color: var(--heading);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .stats-acc-item.is-selected .stats-acc-item-name {
+      font-weight: 700;
+      color: var(--primary);
+    }
   </style>
 
-  <!-- Standard Header Bar -->
-  <div class="section-header-bar">
-    <div class="section-heading-group">
-      <div class="section-icon-tile">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="16"/></svg>
-      </div>
-      <div>
-        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-          <h1 class="section-title" style="font-size:18px;">Statistik Instagram</h1>
-          @if ($selectedAccount)
-            <span class="badge-status {{ $selectedAccount['status'] === 'active' ? 'connected' : 'warning' }}">
-              <span class="dot"></span>
-              <span>{{ $selectedAccount['handle'] }}</span>
-            </span>
-            @if ($hasData)
-              <span class="badge-type">{{ $isBusiness ? 'Bisnis / Kreator' : 'Akun Personal' }}</span>
+  <!-- Standard Header Bar with Custom Account Switcher Dropdown -->
+  <div class="section-header-bar" style="overflow:visible;">
+    @if (count($igAccounts) > 0)
+      <div class="stats-account-switcher" id="stats-account-switcher">
+        <button
+          type="button"
+          class="stats-acc-trigger"
+          id="btn-stats-acc-trigger"
+          aria-haspopup="listbox"
+          aria-expanded="false"
+        >
+          <div class="stats-acc-avatar-wrap">
+            <div class="stats-acc-avatar">
+              @if ($isAllAccounts)
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="color:var(--primary);"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/></svg>
+              @elseif (!empty($selectedAccount['avatar_proxy']))
+                <img src="{{ $selectedAccount['avatar_proxy'] }}" alt="{{ $selectedAccount['username'] }}" />
+              @else
+                <span>{{ $selectedAccount['initial'] ?? 'IG' }}</span>
+              @endif
+            </div>
+            @if (!$isAllAccounts)
+              <span class="stats-acc-ig-badge" aria-hidden="true">
+                <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><rect x="2" y="2" width="20" height="20" rx="5"/><circle cx="12" cy="12" r="4"/></svg>
+              </span>
             @endif
-          @endif
+          </div>
+
+          <div>
+            <div class="stats-acc-title-row">
+              <h1 class="stats-acc-title">
+                {{ $isAllAccounts ? 'Semua akun' : ($selectedAccount['username'] ?? 'Statistik Instagram') }}
+              </h1>
+              <span class="stats-acc-chevron" aria-hidden="true">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+              </span>
+              @if ($hasData)
+                <span class="badge-type">{{ $isAllAccounts ? count($igAccounts).' Akun' : ($isBusiness ? 'Bisnis / Kreator' : 'Akun Personal') }}</span>
+              @endif
+            </div>
+            <div class="stats-acc-sub">
+              <span>Statistik Instagram</span>
+              @if (!$isAllAccounts && $selectedAccount && $selectedAccount['status'] !== 'active')
+                <span class="badge-status warning" style="padding:1px 7px;font-size:11px;">
+                  <span class="dot"></span>
+                  <span>{{ ucfirst($selectedAccount['status']) }}</span>
+                </span>
+              @endif
+            </div>
+          </div>
+        </button>
+
+        <!-- Popover Dropdown Menu -->
+        <div class="stats-acc-popover" id="stats-acc-popover" role="listbox" aria-label="Pilih akun Instagram">
+          <div class="stats-acc-search-wrap">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="color:var(--subtle-text);flex-shrink:0;"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+            <input type="search" id="stats-acc-search-input" placeholder="Cari akun" autocomplete="off" />
+          </div>
+
+          <button type="button" class="stats-acc-all-row js-acc-option" data-account-id="all">
+            <span style="display:inline-flex;align-items:center;gap:9px;">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" style="color:var(--muted-text);"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/></svg>
+              <span>Semua akun</span>
+            </span>
+            <span class="stats-acc-checkbox {{ $isAllAccounts ? 'is-checked' : '' }}" aria-hidden="true">
+              @if ($isAllAccounts)
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+              @endif
+            </span>
+          </button>
+
+          <div class="stats-acc-list" id="stats-acc-list">
+            @foreach ($igAccounts as $acc)
+              @php
+                $isRowSel = !$isAllAccounts && (int) $selectedAccountId === (int) $acc['id'];
+              @endphp
+              <button
+                type="button"
+                class="stats-acc-item js-acc-option {{ $isRowSel ? 'is-selected' : '' }}"
+                data-account-id="{{ $acc['id'] }}"
+                data-search="{{ strtolower($acc['username'].' '.$acc['display_name']) }}"
+                role="option"
+                aria-selected="{{ $isRowSel ? 'true' : 'false' }}"
+              >
+                <div class="stats-acc-item-avatar-wrap">
+                  <div class="stats-acc-item-avatar">
+                    @if (!empty($acc['avatar_proxy']))
+                      <img src="{{ $acc['avatar_proxy'] }}" alt="{{ $acc['username'] }}" loading="lazy" />
+                    @else
+                      <span>{{ $acc['initial'] }}</span>
+                    @endif
+                  </div>
+                  <span class="stats-acc-item-ig-badge" aria-hidden="true">
+                    <svg width="8" height="8" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.7"><rect x="2" y="2" width="20" height="20" rx="5"/><circle cx="12" cy="12" r="4"/></svg>
+                  </span>
+                </div>
+                <span class="stats-acc-item-name">{{ $acc['username'] }}</span>
+                @if ($acc['status'] !== 'active')
+                  <span style="width:7px;height:7px;border-radius:99px;background:#f59e0b;flex-shrink:0;" title="{{ ucfirst($acc['status']) }}"></span>
+                @elseif ($isRowSel)
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" style="color:var(--primary);flex-shrink:0;"><polyline points="20 6 9 17 4 12"/></svg>
+                @endif
+              </button>
+            @endforeach
+            <div id="stats-acc-no-match" style="display:none;padding:12px;text-align:center;font-size:12px;color:var(--muted-text);">
+              Akun tidak ditemukan
+            </div>
+          </div>
         </div>
-        <p class="section-sub">
-          Pantau pertumbuhan followers, performa post, story aktif, dan metrik Insights via Aiograpi.
-        </p>
       </div>
-    </div>
+    @else
+      <div class="section-heading-group">
+        <div class="section-icon-tile">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="16"/></svg>
+        </div>
+        <div>
+          <h1 class="section-title" style="font-size:18px;">Statistik Instagram</h1>
+          <p class="section-sub">Pantau pertumbuhan followers, performa post, story aktif, dan metrik Insights via Aiograpi.</p>
+        </div>
+      </div>
+    @endif
 
     <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-      @if (count($igAccounts) > 0)
-        <select id="stats-account-select" class="field-control" style="min-width:210px;height:34px;font-size:13px;" aria-label="Pilih akun Instagram">
-          @foreach ($igAccounts as $acc)
-            <option value="{{ $acc['id'] }}" {{ (int) $selectedAccountId === (int) $acc['id'] ? 'selected' : '' }}>
-              {{ $acc['handle'] }} ({{ $acc['status'] === 'active' ? 'Aktif' : ucfirst($acc['status']) }})
-            </option>
-          @endforeach
-        </select>
-      @endif
-
       <button type="button" class="btn-primary js-sync-stats" id="btn-sync-stats" style="height:34px;padding:0 14px;font-size:12.5px;gap:6px;" @if(!$selectedAccountId) disabled @endif>
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg>
         <span id="btn-sync-label">Perbarui</span>
@@ -634,6 +984,9 @@
                       </div>
                       <div style="font-size:11.5px;color:var(--muted-text);margin-top:2px;">
                         {{ $post['taken_at_wib'] }} &middot; {{ $post['type_label'] }}
+                        @if ($isAllAccounts && !empty($post['account_handle']))
+                          &middot; <strong style="color:var(--heading);">{{ $post['account_handle'] }}</strong>
+                        @endif
                         @if ((int) ($post['unanswered_comments'] ?? 0) > 0)
                           &middot; <span style="color:#b45309;font-weight:600;">{{ $post['unanswered_comments'] }} blm dibalas</span>
                         @endif
@@ -723,8 +1076,13 @@
               </div>
               <div class="stats-story-meta">
                 <div><strong style="font-family:var(--font-mono);color:var(--heading);">{{ number_format((int) ($st['viewer_count'] ?? 0), 0, ',', '.') }}</strong> tayangan</div>
-                <div style="font-size:11px;color:var(--muted-text);">{{ $st['taken_at_wib'] }}</div>
-                <button type="button" class="btn-secondary js-story-viewers" data-story-pk="{{ $st['story_pk'] }}" style="height:26px;font-size:11.5px;margin-top:4px;width:100%;">
+                <div style="font-size:11px;color:var(--muted-text);">
+                  {{ $st['taken_at_wib'] }}
+                  @if ($isAllAccounts && !empty($st['account_handle']))
+                    &middot; {{ $st['account_handle'] }}
+                  @endif
+                </div>
+                <button type="button" class="btn-secondary js-story-viewers" data-story-pk="{{ $st['story_pk'] }}" data-account-id="{{ $st['account_id'] ?? $selectedAccountId }}" style="height:26px;font-size:11.5px;margin-top:4px;width:100%;">
                   Lihat Penonton
                 </button>
               </div>
@@ -896,8 +1254,57 @@
         window.location.href = baseUrl + (params.toString() ? '?' + params.toString() : '');
       }
 
-      document.getElementById('stats-account-select')?.addEventListener('change', (e) => {
-        navigateWithState({ account_id: e.target.value, page: 1 });
+      // Custom Account Switcher Popover
+      const accSwitcher = document.getElementById('stats-account-switcher');
+      const accTrigger = document.getElementById('btn-stats-acc-trigger');
+      const accPopover = document.getElementById('stats-acc-popover');
+      const accSearchInput = document.getElementById('stats-acc-search-input');
+      const accNoMatch = document.getElementById('stats-acc-no-match');
+
+      const closeAccPopover = () => {
+        accPopover?.classList.remove('is-open');
+        accTrigger?.setAttribute('aria-expanded', 'false');
+      };
+
+      accTrigger?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const willOpen = !accPopover?.classList.contains('is-open');
+        if (willOpen) {
+          accPopover?.classList.add('is-open');
+          accTrigger.setAttribute('aria-expanded', 'true');
+          setTimeout(() => accSearchInput?.focus(), 40);
+        } else {
+          closeAccPopover();
+        }
+      });
+
+      document.addEventListener('click', (e) => {
+        if (accSwitcher && !accSwitcher.contains(e.target)) {
+          closeAccPopover();
+        }
+      });
+
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') closeAccPopover();
+      });
+
+      accSearchInput?.addEventListener('input', (e) => {
+        const term = String(e.target.value || '').trim().toLowerCase();
+        let visible = 0;
+        document.querySelectorAll('#stats-acc-list .js-acc-option').forEach((btn) => {
+          const hay = btn.dataset.search || '';
+          const show = term === '' || hay.includes(term);
+          btn.style.display = show ? 'flex' : 'none';
+          if (show) visible++;
+        });
+        if (accNoMatch) accNoMatch.style.display = visible === 0 ? 'block' : 'none';
+      });
+
+      document.querySelectorAll('.js-acc-option').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          closeAccPopover();
+          navigateWithState({ account_id: btn.dataset.accountId || '', page: 1 });
+        });
       });
 
       document.querySelectorAll('.js-range-btn').forEach((btn) => {
@@ -1001,11 +1408,12 @@
       document.querySelectorAll('.js-story-viewers').forEach((btn) => {
         btn.addEventListener('click', async () => {
           const pk = btn.dataset.storyPk;
-          if (!pk || !selectedAccountId || !viewersBody) return;
+          const accId = btn.dataset.accountId || selectedAccountId;
+          if (!pk || !accId || accId === 'all' || !viewersBody) return;
           viewersBody.innerHTML = '<div style="padding:16px;text-align:center;color:var(--muted-text);font-size:13px;">Memuat penonton story...</div>';
           viewersModal?.classList.add('open');
           try {
-            const url = `/api/statistics/stories/${encodeURIComponent(pk)}/viewers?account_id=${encodeURIComponent(selectedAccountId)}`;
+            const url = `/api/statistics/stories/${encodeURIComponent(pk)}/viewers?account_id=${encodeURIComponent(accId)}`;
             const res = await fetch(url, { headers: { 'Accept': 'application/json' } });
             const data = await res.json();
             if (!res.ok || !data.ok) throw new Error(data.message || 'Gagal memuat penonton.');

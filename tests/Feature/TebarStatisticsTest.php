@@ -98,11 +98,13 @@ class TebarStatisticsTest extends TestCase
             ->get(route('statistics.index'))
             ->assertOk()
             ->assertSee('Statistik Instagram')
-            ->assertSee('@seragammalang')
+            ->assertSee('seragammalang')
+            ->assertSee('Semua akun')
+            ->assertSee('Cari akun')
             ->assertSee('476')
             ->assertSee('Seragam bukan sekadar pakaian')
             ->assertSee('14.00–16.00 WIB')
-            ->assertDontSee('@otheraccount');
+            ->assertDontSee('otheraccount');
 
         // Attempt syncing other workspace's IG connection must return 403
         $this->actingAs($user)
@@ -375,5 +377,76 @@ class TebarStatisticsTest extends TestCase
         $this->artisan('ig-statistics:snapshot')
             ->expectsOutputToContain('skipped=1')
             ->assertExitCode(0);
+    }
+
+    public function test_all_accounts_mode_aggregates_workspace_ig_connections(): void
+    {
+        $user = User::factory()->create(['role' => User::ROLE_USER]);
+        $ws = Workspace::query()->create([
+            'id' => 'ws-stats-all',
+            'name' => 'Grup Seragam',
+            'owner_id' => $user->id,
+        ]);
+
+        $ig1 = InstagramConnection::query()->create([
+            'user_id' => $user->id,
+            'workspace_id' => $ws->id,
+            'session_name' => 'acc_one',
+            'ig_user_id' => '1001',
+            'username' => 'akunpertama',
+            'status' => 'active',
+        ]);
+        $ig2 = InstagramConnection::query()->create([
+            'user_id' => $user->id,
+            'workspace_id' => $ws->id,
+            'session_name' => 'acc_two',
+            'ig_user_id' => '1002',
+            'username' => 'akunkedua',
+            'status' => 'active',
+        ]);
+
+        $today = now('Asia/Jakarta')->toDateString();
+        IgAccountSnapshot::query()->create([
+            'instagram_connection_id' => $ig1->id,
+            'workspace_id' => $ws->id,
+            'snapshot_date' => $today,
+            'captured_at' => now(),
+            'follower_count' => 300,
+        ]);
+        IgAccountSnapshot::query()->create([
+            'instagram_connection_id' => $ig2->id,
+            'workspace_id' => $ws->id,
+            'snapshot_date' => $today,
+            'captured_at' => now(),
+            'follower_count' => 250,
+        ]);
+
+        IgMediaSnapshot::query()->create([
+            'instagram_connection_id' => $ig1->id,
+            'workspace_id' => $ws->id,
+            'media_pk' => '111',
+            'taken_at' => now()->subDay(),
+            'like_count' => 20,
+            'comment_count' => 5,
+            'caption' => 'Post satu',
+        ]);
+        IgMediaSnapshot::query()->create([
+            'instagram_connection_id' => $ig2->id,
+            'workspace_id' => $ws->id,
+            'media_pk' => '222',
+            'taken_at' => now()->subDay(),
+            'like_count' => 30,
+            'comment_count' => 5,
+            'caption' => 'Post dua',
+        ]);
+
+        $this->actingAs($user)
+            ->withSession(['tebar_profile_id' => $ws->id])
+            ->get(route('statistics.index', ['account_id' => 'all']))
+            ->assertOk()
+            ->assertSee('Semua akun')
+            ->assertSee('550')
+            ->assertSee('@akunpertama')
+            ->assertSee('@akunkedua');
     }
 }
