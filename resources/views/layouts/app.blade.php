@@ -14,7 +14,7 @@
   @php
     $authUser = auth()->user();
     $isAdminUser = (bool) ($authUser?->isAdmin());
-    $accountsList = $payload['accounts'] ?? [];
+    $accountsList = $sidebarAccounts ?? ($payload['accounts'] ?? []);
     $totalCount = count($accountsList);
     $sourceMode = $payload['source'] ?? 'unconfigured';
     $liveLabel = $sourceMode === 'live'
@@ -63,15 +63,6 @@
               <span>Beranda</span>
               @if ($activeNav === 'home')
                 <span class="sidebar-link-arrow">&rarr;</span>
-              @endif
-            </a>
-            <a href="{{ route('akun.index') }}/" class="sidebar-link {{ $activeNav === 'akun' ? 'active' : '' }}">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
-              <span>Akun</span>
-              @if ($activeNav === 'akun')
-                <span class="sidebar-link-arrow">&rarr;</span>
-              @elseif ($totalCount > 0 && !in_array($activeNav, ['posts', 'workspace'], true))
-                <span class="sidebar-link-badge" data-total-accounts>{{ $totalCount }}</span>
               @endif
             </a>
             <a href="{{ route('posts.index') }}/" class="sidebar-link {{ $activeNav === 'posts' ? 'active' : '' }}">
@@ -205,6 +196,108 @@
               <span class="sidebar-link-arrow">&rarr;</span>
             @endif
           </a>
+        </div>
+
+        <div class="sidebar-accounts-section" id="sidebar-accounts-section">
+          <div class="sidebar-accounts-head">
+            <span class="sidebar-accounts-title">Akun</span>
+            <div class="sidebar-accounts-actions">
+              <a
+                href="{{ route('akun.index') }}/"
+                class="sidebar-accounts-action-btn {{ $activeNav === 'akun' ? 'is-active' : '' }}"
+                id="btn-sidebar-account-settings"
+                title="Pengaturan Akun"
+                aria-label="Pengaturan Akun"
+              >
+                <svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+              </a>
+              <a
+                href="{{ route('akun.index', ['connect' => 1]) }}"
+                class="sidebar-accounts-action-btn"
+                id="btn-sidebar-add-connection"
+                data-sidebar-connect="1"
+                title="Tambah Koneksi"
+                aria-label="Tambah Koneksi"
+              >
+                <svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+              </a>
+            </div>
+          </div>
+
+          <div class="sidebar-accounts-list" id="sidebar-accounts-list">
+            @forelse ($accountsList as $acc)
+              @php
+                $platKey = strtolower((string) ($acc['platform'] ?? 'default'));
+                $rawHandle = ltrim(trim((string) ($acc['username'] ?? '')), '@');
+                $accLabel = ($rawHandle !== '' && $rawHandle !== '—')
+                    ? $rawHandle
+                    : trim((string) ($acc['display_name'] ?? 'Akun'));
+                $isInactive = ($acc['status'] ?? 'active') !== 'active';
+              @endphp
+              <a
+                href="{{ route('akun.index') }}/"
+                class="sidebar-account-item {{ $isInactive ? 'is-inactive' : '' }}"
+                title="{{ $accLabel }} &middot; {{ $acc['platform_label'] ?? ucfirst($platKey) }} ({{ $acc['status_label'] ?? 'Terhubung' }})"
+              >
+                <span class="sidebar-acc-avatar-wrap">
+                  <img
+                    src="{{ $acc['avatar_url'] ?? ($acc['fallback_avatar'] ?? '') }}"
+                    alt="{{ $accLabel }}"
+                    class="sidebar-acc-avatar"
+                    @if (!empty($acc['fallback_avatar']))
+                      onerror="this.onerror=null;this.src='{{ $acc['fallback_avatar'] }}';"
+                    @endif
+                  />
+                  <span class="sidebar-acc-plat-badge plat-{{ $platKey }}">
+                    @include('partials.platform-icon', ['platform' => $platKey, 'size' => 8])
+                  </span>
+                </span>
+                <span class="sidebar-acc-name">{{ $accLabel }}</span>
+                @if ($isInactive)
+                  <span class="sidebar-acc-status-dot" title="{{ $acc['status_label'] ?? 'Perlu perhatian' }}"></span>
+                @endif
+              </a>
+            @empty
+              <a href="{{ route('akun.index', ['connect' => 1]) }}" class="sidebar-accounts-empty" data-sidebar-connect="1">
+                Belum ada akun terhubung
+              </a>
+            @endforelse
+          </div>
+
+          <div class="sidebar-accounts-connect">
+            <div class="sidebar-accounts-connect-label">Hubungkan akun lain</div>
+            <div class="sidebar-accounts-connect-row">
+              @php
+                $quickConnectPlatforms = [
+                  ['key' => 'threads', 'label' => 'Hubungkan Threads'],
+                  ['key' => 'facebook', 'label' => 'Hubungkan Facebook'],
+                  ['key' => 'tiktok', 'label' => 'Hubungkan TikTok'],
+                  ['key' => 'instagram', 'label' => 'Hubungkan Instagram'],
+                  ['key' => 'whatsapp', 'label' => 'Hubungkan WhatsApp'],
+                ];
+              @endphp
+              @foreach ($quickConnectPlatforms as $qp)
+                <a
+                  href="{{ route('akun.index', ['connect' => $qp['key']]) }}"
+                  class="sidebar-connect-plat-btn plat-{{ $qp['key'] }}"
+                  data-sidebar-connect="{{ $qp['key'] }}"
+                  title="{{ $qp['label'] }}"
+                  aria-label="{{ $qp['label'] }}"
+                >
+                  @include('partials.platform-icon', ['platform' => $qp['key'], 'size' => 13])
+                </a>
+              @endforeach
+              <a
+                href="{{ route('akun.index', ['connect' => 1]) }}"
+                class="sidebar-connect-plat-btn is-plus"
+                data-sidebar-connect="1"
+                title="Tambah Koneksi Lainnya"
+                aria-label="Tambah Koneksi Lainnya"
+              >
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+              </a>
+            </div>
+          </div>
         </div>
       </nav>
 

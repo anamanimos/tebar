@@ -346,6 +346,195 @@ a {
   color: var(--muted-text);
 }
 
+.sidebar-accounts-section {
+  margin-top: 2px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.sidebar-accounts-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 0 4px 0 10px;
+}
+
+.sidebar-accounts-title {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted-text);
+  letter-spacing: 0.15px;
+}
+
+.sidebar-accounts-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.sidebar-accounts-action-btn {
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted-text);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+
+.sidebar-accounts-action-btn:hover,
+.sidebar-accounts-action-btn.is-active {
+  background: #ffffff;
+  border-color: var(--border);
+  color: var(--primary);
+}
+
+.sidebar-accounts-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 230px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.sidebar-account-item {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 5px 8px;
+  border-radius: 8px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--body);
+  min-width: 0;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+
+.sidebar-account-item:hover {
+  background: rgba(255, 255, 255, 0.85);
+  color: var(--foreground);
+}
+
+.sidebar-account-item.is-inactive {
+  opacity: 0.72;
+}
+
+.sidebar-acc-avatar-wrap {
+  position: relative;
+  width: 26px;
+  height: 26px;
+  flex-shrink: 0;
+}
+
+.sidebar-acc-avatar {
+  width: 26px;
+  height: 26px;
+  border-radius: 9999px;
+  object-fit: cover;
+  display: block;
+  border: 1px solid var(--border);
+  background: #ffffff;
+}
+
+.sidebar-acc-plat-badge {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  width: 14px;
+  height: 14px;
+  border-radius: 9999px;
+  border: 1.5px solid var(--sidebar-bg);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #ffffff;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.16);
+}
+
+.sidebar-acc-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sidebar-acc-status-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 9999px;
+  background: var(--warning-dot);
+  flex-shrink: 0;
+}
+
+.sidebar-accounts-empty {
+  padding: 6px 10px;
+  border-radius: 8px;
+  font-size: 12px;
+  color: var(--muted-text);
+  border: 1px dashed var(--border);
+  text-align: center;
+}
+
+.sidebar-accounts-empty:hover {
+  border-color: var(--primary);
+  color: var(--primary);
+}
+
+.sidebar-accounts-connect {
+  padding: 2px 6px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.sidebar-accounts-connect-label {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--muted-text);
+}
+
+.sidebar-accounts-connect-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.sidebar-connect-plat-btn {
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #ffffff;
+  flex-shrink: 0;
+  transition: transform 120ms ease, opacity 120ms ease;
+}
+
+.sidebar-connect-plat-btn:hover {
+  transform: translateY(-1px);
+  opacity: 0.92;
+}
+
+.sidebar-connect-plat-btn.is-plus {
+  background: #e2e8f0;
+  color: var(--heading);
+}
+
+.sidebar-connect-plat-btn.is-plus:hover {
+  background: #cbd5e1;
+}
+
 /* ---------- Main Workspace Column ---------- */
 .app-workspace {
   position: relative;
@@ -1345,6 +1534,7 @@ a {
 .plat-telegram { background: #0284c7; }
 .plat-discord { background: #4f46e5; }
 .plat-pinterest { background: #bd081c; }
+.plat-whatsapp { background: #16a34a; }
 .plat-default { background: #334155; }
 
 /* API Source / Error Notice Banner */

@@ -3,6 +3,7 @@
 namespace App\Providers;
 
 use App\Services\AiograpiService;
+use App\Services\TebarAccountService;
 use App\Services\TebarWorkspaceService;
 use App\Services\WorkspaceContextResolver;
 use Illuminate\Support\Facades\Auth;
@@ -66,6 +67,24 @@ class AppServiceProvider extends ServiceProvider
             ]);
 
             $view->with('igApiStatus', app(AiograpiService::class)->topbarHealthStatus());
+
+            $viewData = $view->getData();
+            if (isset($viewData['payload']['accounts']) && is_array($viewData['payload']['accounts'])) {
+                $sidebarAccounts = $viewData['payload']['accounts'];
+            } else {
+                try {
+                    $sidebarPayload = app(TebarAccountService::class)->listAccounts(
+                        $overrideKey,
+                        $activeWorkspace ? (string) $activeWorkspace['id'] : ($activeId !== '' ? $activeId : null),
+                        false
+                    );
+                    $sidebarAccounts = is_array($sidebarPayload['accounts'] ?? null) ? $sidebarPayload['accounts'] : [];
+                } catch (\Throwable) {
+                    $sidebarAccounts = [];
+                }
+            }
+
+            $view->with('sidebarAccounts', array_values($sidebarAccounts));
         });
     }
 }

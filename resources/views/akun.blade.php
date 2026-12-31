@@ -214,6 +214,12 @@
 
       <!-- Step 1: Pilih Platform / Opsi Link -->
       <div class="modal-body" id="connect-step-1" style="gap:14px;">
+        <div id="connect-external-platform-note" style="display:none;padding:10px 12px;border-radius:10px;background:#eff6ff;border:1px solid #bfdbfe;color:#1e3a8a;font-size:12px;line-height:1.5;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+          <span>
+            Untuk menghubungkan akun <strong id="connect-external-platform-name">Tebar</strong>, otorisasikan lewat dashboard Tebar Cloud lalu klik Muat Ulang di halaman ini.
+          </span>
+          <a href="https://publish.tebar.app" target="_blank" rel="noopener noreferrer" class="btn-primary" style="height:28px;padding:0 10px;font-size:11.5px;white-space:nowrap;">Buka Tebar &rarr;</a>
+        </div>
         <div style="display:grid;grid-template-columns:repeat(auto-fill, minmax(135px, 1fr));gap:10px;">
           <button type="button" id="btn-choose-wa-direct" style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:18px 12px;border:1px solid var(--border);border-radius:12px;background:var(--surface, #fff);cursor:pointer;text-align:center;">
             <img src="{{ asset('assets/images/whatsapp-logo.avif') }}" alt="WhatsApp" style="width:38px;height:38px;border-radius:9999px;object-fit:cover;box-shadow:0 2px 6px rgba(0,0,0,0.08);" />
@@ -1719,6 +1725,38 @@
         if (dualPairBtn) dualPairBtn.disabled = tebarIg.length === 0;
         dualModal?.classList.add('open');
       };
+
+      const extNoteEl = document.getElementById('connect-external-platform-note');
+      const extNameEl = document.getElementById('connect-external-platform-name');
+      const extPlatformLabels = { threads: 'Threads', facebook: 'Facebook', tiktok: 'TikTok' };
+
+      function openConnectTarget(target) {
+        const key = String(target || '').toLowerCase().trim();
+        if (extNoteEl) {
+          extNoteEl.style.display = extPlatformLabels[key] ? 'flex' : 'none';
+          if (extNameEl && extPlatformLabels[key]) {
+            extNameEl.textContent = extPlatformLabels[key];
+          }
+        }
+        document.getElementById('btn-open-connect-modal')?.click();
+        if (key === 'instagram') {
+          document.getElementById('btn-choose-ig-aiograpi')?.click();
+        } else if (key === 'whatsapp') {
+          document.getElementById('btn-choose-wa-direct')?.click();
+        }
+      }
+
+      document.querySelectorAll('[data-sidebar-connect]').forEach((el) => {
+        el.addEventListener('click', (e) => {
+          e.preventDefault();
+          openConnectTarget(el.getAttribute('data-sidebar-connect'));
+        });
+      });
+
+      const initialConnect = new URLSearchParams(window.location.search).get('connect');
+      if (initialConnect) {
+        openConnectTarget(initialConnect);
+      }
     })();
   </script>
 @endsection
