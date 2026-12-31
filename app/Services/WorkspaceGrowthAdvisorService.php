@@ -55,23 +55,33 @@ class WorkspaceGrowthAdvisorService
      */
     public function generateSuggestions(WorkspaceBusinessProfile $profile, ?int $userId = null): array
     {
-        $allowedSources = array_keys(IgDmAutomationService::TARGET_SEARCH_SOURCES);
+        $keywordSources = ['search_users', 'hashtag_recent', 'hashtag_top', 'media_search'];
         $uid = $userId ?? $profile->user_id;
 
         $systemPrompt = implode("\n", [
-            'Kamu adalah konsultan growth Instagram B2B/B2C yang fokus pada keamanan akun dan akurasi prospek.',
-            'Output WAJIB berupa JSON valid saja tanpa markdown ``` dan tanpa teks pengantar/penutup.',
-            'Skema JSON persis: {"summary":"string singkat 1 kalimat","ai_filter_prompt":"kriteria singkat akun relevan vs ditolak","blacklist_keywords":["kata1","kata2"],"suggestions":[{"keyword":"tanpa simbol # jika bukan hashtag","source":"salah satu dari: '.implode(', ', $allowedSources).'","recommended_action":"follow|like|follow_and_like","rationale":"alasan singkat max 10 kata"}]}',
-            'Hasilkan 5 sampai 6 saran keyword konkret Indonesia/lokal yang menyasar calon pembeli (bukan kompetitor).',
+            'Kamu adalah ahli riset prospek Instagram (B2B/B2C). Tugasmu menentukan KATA KUNCI PENCARIAN AKUN CALON PEMBELI di Instagram (bukan kata kunci produk si penjual!).',
+            'ATURAN WAJIB:',
+            '1. keyword WAJIB menggambarkan NAMA/IDENTITAS/ORGANISASI/KOMUNITAS/KEGIATAN si CALON PEMBELI (berdasarkan Target Audiens Ideal & Lokasi Fokus), DILARANG KERAS memakai kata produk atau usaha milik sendiri (seperti nama produk, "jual", "toko", "konveksi", "vendor", "pembelian", "jasa") karena itu justru menjaring KOMPETITOR di Instagram!',
+            '2. source HANYA boleh salah satu dari 4 sumber berbasis keyword ini: search_users, hashtag_recent, hashtag_top, media_search. JANGAN gunakan location_top, post_likers, atau user_following.',
+            '3. Format per source:',
+            '   - search_users: kata/frasa nama akun target/lembaga/komunitas + kota (contoh: "sman malang", "osis sma", "smkn malang", "bem malang", "event organizer malang", "komunitas malang").',
+            '   - hashtag_recent / hashtag_top: WAJIB 1 kata hashtag tanpa spasi & tanpa simbol # tentang komunitas/acara calon pembeli (contoh: "osissma", "eventmalang", "acarakampus", "pramukamalang", "lombasma").',
+            '   - media_search: frasa aktivitas/event calon pembeli di postingan (contoh: "pentas seni sma", "panitia acara", "gathering perusahaan").',
+            '4. Contoh SALAH vs BENAR (misal bisnis Konveksi Seragam dengan target Sekolah & Panitia Event):',
+            '   - SALAH (JANGAN DITIRU): "seragam sekolah", "seragam kerja", "pembelian seragam", "konveksi baju", "event organizer" sebagai hashtag ber-spasi.',
+            '   - BENAR (TIRU POLA INI): "sman malang" (search_users), "osis sma malang" (search_users), "osismalang" (hashtag_recent), "eventmalang" (hashtag_top), "acarakampus" (hashtag_recent), "panitia event" (media_search).',
+            '5. Output WAJIB berupa JSON valid SAJA tanpa markdown ``` dan tanpa teks lain:',
+            '{"summary":"string singkat strategi","ai_filter_prompt":"kriteria akun calon pembeli relevan vs akun penjual/kompetitor yang harus ditolak","blacklist_keywords":["kata1","kata2"],"suggestions":[{"keyword":"kata kunci target","source":"search_users|hashtag_recent|hashtag_top|media_search","recommended_action":"follow|like|follow_and_like","rationale":"alasan singkat max 10 kata"}]}',
+            'Hasilkan 6 saran paling akurat dan relevan untuk menemukan akun calon pembeli di Instagram.',
         ]);
 
         $userPrompt = implode("\n", array_filter([
-            'Nama Bisnis: '.($profile->business_name ?: '-'),
-            'Industri: '.($profile->industry ?: '-'),
-            'Deskripsi Produk/Jasa: '.Str::limit((string) ($profile->business_description ?: '-'), 700),
-            'Target Audiens Ideal: '.($profile->ideal_audience ?: '-'),
+            'Nama Bisnis Penjual: '.($profile->business_name ?: '-'),
+            'Industri Penjual (HINDARI dicari sebagai keyword!): '.($profile->industry ?: '-'),
+            'Deskripsi Produk Penjual: '.Str::limit((string) ($profile->business_description ?: '-'), 650),
+            'Target Audiens Ideal (INI YANG DICARI AKUNNYA): '.($profile->ideal_audience ?: '-'),
             'Yang Harus Dihindari (Kompetitor/Spam): '.($profile->avoid_audience ?: '-'),
-            'Lokasi Fokus: '.($profile->target_locations ?: 'Indonesia'),
+            'Lokasi Fokus: '.($profile->target_locations ?: '(Deteksi kota/wilayah bila ada di Nama Bisnis, jika tidak ada fokus Indonesia)'),
             'Gaya Bahasa Brand: '.($profile->brand_tone ?: 'Ramah & profesional'),
         ]));
 
@@ -101,30 +111,66 @@ class WorkspaceGrowthAdvisorService
         }
         $blacklist = array_values(array_unique(array_slice($blacklist, 0, 25)));
 
-        $suggestions = [];
+        $forbiddenTerms = $this->extractSellerForbiddenTerms($profile, $blacklist);
+
+        $allParsed = [];
+        $cleanFiltered = [];
+        $seen = [];
+
         foreach ((array) ($decoded['suggestions'] ?? []) as $item) {
             if (! is_array($item)) {
                 continue;
             }
             $kw = ltrim(trim((string) ($item['keyword'] ?? '')), '#@ ');
-            $src = trim((string) ($item['source'] ?? 'hashtag_recent'));
-            if (! in_array($src, $allowedSources, true)) {
-                $src = 'hashtag_recent';
+            $src = trim((string) ($item['source'] ?? 'search_users'));
+            if (! in_array($src, $keywordSources, true)) {
+                $src = str_contains($kw, ' ') ? 'search_users' : 'hashtag_recent';
             }
             if ($kw === '') {
                 continue;
             }
+
+            // Instagram hashtags cannot contain spaces or punctuation
+            if (in_array($src, ['hashtag_recent', 'hashtag_top'], true)) {
+                $kw = preg_replace('/[^a-zA-Z0-9_]+/u', '', mb_strtolower($kw)) ?? '';
+                if ($kw === '') {
+                    continue;
+                }
+            }
+
+            $dedupKey = mb_strtolower($kw).'|'.$src;
+            if (isset($seen[$dedupKey])) {
+                continue;
+            }
+            $seen[$dedupKey] = true;
+
             $action = trim((string) ($item['recommended_action'] ?? 'follow_and_like'));
             if (! in_array($action, ['follow', 'like', 'follow_and_like'], true)) {
                 $action = 'follow_and_like';
             }
-            $suggestions[] = [
+
+            $entry = [
                 'keyword' => Str::limit($kw, 120, ''),
                 'source' => $src,
                 'recommended_action' => $action,
                 'rationale' => Str::limit(trim((string) ($item['rationale'] ?? 'Target potensial sesuai profil bisnis')), 180, ''),
             ];
+            $allParsed[] = $entry;
+
+            $lowerKw = mb_strtolower($kw);
+            $hitsForbidden = false;
+            foreach ($forbiddenTerms as $badTerm) {
+                if ($badTerm !== '' && mb_stripos($lowerKw, $badTerm) !== false) {
+                    $hitsForbidden = true;
+                    break;
+                }
+            }
+            if (! $hitsForbidden) {
+                $cleanFiltered[] = $entry;
+            }
         }
+
+        $suggestions = $cleanFiltered !== [] ? $cleanFiltered : $allParsed;
 
         if ($suggestions === []) {
             throw new RuntimeException('AI tidak mengembalikan daftar kata kunci yang valid.');
@@ -145,6 +191,42 @@ class WorkspaceGrowthAdvisorService
             'blacklist_keywords' => $blacklist,
             'suggestions' => $suggestions,
         ];
+    }
+
+    /**
+     * Build terms belonging to the seller/competitors that should NOT be used as buyer-discovery keywords.
+     *
+     * @param  array<int, string>  $aiBlacklist
+     * @return array<int, string>
+     */
+    private function extractSellerForbiddenTerms(WorkspaceBusinessProfile $profile, array $aiBlacklist = []): array
+    {
+        $audienceAndLoc = mb_strtolower(trim(($profile->ideal_audience ?? '').' '.($profile->target_locations ?? '')));
+        $genericSellerVerbs = ['pembelian', 'beli ', 'jual', 'toko ', 'konveksi', 'vendor', 'grosir', 'reseller', 'makelar'];
+
+        $rawAvoid = array_merge(
+            preg_split('/[\s,;|\/]+/u', mb_strtolower((string) ($profile->avoid_audience ?? ''))) ?: [],
+            preg_split('/[\s,;|\/]+/u', mb_strtolower((string) ($profile->industry ?? ''))) ?: [],
+            $aiBlacklist
+        );
+
+        $terms = $genericSellerVerbs;
+        foreach ($rawAvoid as $tok) {
+            $t = trim((string) $tok);
+            if (mb_strlen($t) < 4) {
+                continue;
+            }
+            if (in_array($t, ['yang', 'dan', 'atau', 'untuk', 'dengan', 'sesama', 'lain', 'custom'], true)) {
+                continue;
+            }
+            // Don't block a term if user explicitly named it in ideal_audience / target_locations
+            if ($audienceAndLoc !== '' && mb_stripos($audienceAndLoc, $t) !== false) {
+                continue;
+            }
+            $terms[] = $t;
+        }
+
+        return array_values(array_unique($terms));
     }
 
     /**

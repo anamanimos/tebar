@@ -755,21 +755,24 @@ class TebarAutomationsTest extends TestCase
             'https://api.cloudflare.com/client/v4/accounts/cf-acc-123/ai/run/@cf/meta/llama-3.3-70b-instruct-fp8-fast' => Http::response([
                 'success' => true,
                 'result' => [
-                    'response' => '{"summary":"Sasar sekolah dan event","ai_filter_prompt":"Akun sekolah","blacklist_keywords":["konveksi"],"suggestions":[{"keyword":"seragamsekolah","source":"search_users","recommended_action":"follow","rationale":"Akun sekolah"},{"keyword":"eventmalang","source":"hashtag_recent","recommended_action":"like","rationale":"Panitia event"},{"keyword":"cut_off","source',
+                    'response' => '{"summary":"Sasar sekolah dan event","ai_filter_prompt":"Akun sekolah","blacklist_keywords":["konveksi"],"suggestions":[{"keyword":"sman malang","source":"search_users","recommended_action":"follow","rationale":"Akun sekolah"},{"keyword":"seragam sekolah","source":"search_users","recommended_action":"follow","rationale":"Kompetitor penjual seragam"},{"keyword":"eventmalang","source":"hashtag_recent","recommended_action":"like","rationale":"Panitia event"},{"keyword":"cut_off","source',
                 ],
             ], 200),
         ]);
 
         $this->postJson('/api/automations/workspace-profile', [
             'business_name' => 'Seragam Malang',
-            'industry' => 'Konveksi',
+            'industry' => 'Toko dan Konveksi Seragam',
             'business_description' => 'Produksi seragam sekolah dan kantor.',
             'ideal_audience' => 'Sekolah dan panitia event',
+            'avoid_audience' => 'Sesama konveksi, toko kain',
             'generate_ai' => true,
         ])->assertOk()
             ->assertJsonPath('ok', true)
             ->assertJsonPath('ai_suggestion.summary', 'Sasar sekolah dan event')
-            ->assertJsonCount(2, 'ai_suggestion.suggestions');
+            ->assertJsonCount(2, 'ai_suggestion.suggestions')
+            ->assertJsonPath('ai_suggestion.suggestions.0.keyword', 'sman malang')
+            ->assertJsonPath('ai_suggestion.suggestions.1.keyword', 'eventmalang');
 
         Http::assertSent(fn ($req) => str_contains($req->url(), 'api.cloudflare.com')
             && (int) ($req['max_tokens'] ?? 0) >= 1800);
