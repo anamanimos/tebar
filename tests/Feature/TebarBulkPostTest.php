@@ -63,6 +63,9 @@ class TebarBulkPostTest extends TestCase
             ->assertSee('id="btn-bulk-upload-images"', false)
             ->assertSee('Upload Gambar Bulk')
             ->assertSee('id="btn-bulk-pick-gallery"', false)
+            ->assertSee('id="btn-bulk-google-canvas"', false)
+            ->assertSee('Tambahkan Gambar lewat Google Canvas')
+            ->assertSee('id="bulk-google-canvas-modal"', false)
             ->assertSee('id="gallery-picker-modal"', false)
             ->assertSee('https://share.gemini.google/tRpSL2MK0UQl')
             ->assertSee('id="bulk-gemini-needed-count"', false)
@@ -879,5 +882,168 @@ class TebarBulkPostTest extends TestCase
 
         $draftId = $draftRes->json('draft.id');
         $this->deleteJson('/api/drafts/'.$draftId)->assertOk();
+    }
+
+    public function test_bulk_google_canvas_link_lists_missing_images_and_auto_saves_to_gallery_and_draft(): void
+    {
+        $im = imagecreatetruecolor(60, 60);
+        ob_start();
+        imagepng($im);
+        $pngBytes = (string) ob_get_clean();
+        imagedestroy($im);
+        $pngDataUri = 'data:image/png;base64,'.base64_encode($pngBytes);
+
+        // Upload a reference image for the bulk batch
+        $refFile = UploadedFile::fake()->image('acuan.png', 60, 60);
+        $assetRes = $this->postJson('/api/bulk-posts/upload-assets', [
+            'reference_image' => $refFile,
+        ])->assertOk();
+
+        // Save bulk draft with 3 items: #1 already has image, #2 & #3 do not have images yet
+        $draftRes = $this->postJson('/api/drafts', [
+            'kind' => 'bulk',
+            'items_count' => 3,
+            'payload' => [
+                'image_prompt' => 'Buat poster cerah untuk {kata_kunci}',
+                'fixed_rules' => 'Pertahankan WA 081234567890',
+                'uploaded_asset_info' => [
+                    'asset_id' => $assetRes->json('asset_id'),
+                    'reference_file' => $assetRes->json('reference_file'),
+                    'reference_url' => $assetRes->json('reference_url'),
+                ],
+                'batch_items' => [
+                    [
+                        'uid' => 'item-1',
+                        'index' => 1,
+                        'variables' => ['kata_kunci' => 'Jersey Futsal'],
+                        'account' => ['id' => 'acc-1', 'platform' => 'instagram', 'platform_label' => 'Instagram', 'display_name' => 'Akun A'],
+                        'title' => 'Jersey Futsal',
+                        'caption' => 'Promo Jersey Futsal',
+                        'filename' => 'jersey-futsal-01.png',
+                        'manual_file' => 'existing-1.png',
+                        'generated_file' => 'existing-1.png',
+                        'status' => 'ready',
+                    ],
+                    [
+                        'uid' => 'item-2',
+                        'index' => 2,
+                        'variables' => ['kata_kunci' => 'Seragam Kantor'],
+                        'account' => ['id' => 'acc-1', 'platform' => 'instagram', 'platform_label' => 'Instagram', 'display_name' => 'Akun A'],
+                        'title' => 'Seragam Kantor',
+                        'caption' => 'Promo Seragam Kantor',
+                        'filename' => 'seragam-kantor-02.png',
+                        'manual_file' => '',
+                        'generated_file' => '',
+                        'status' => 'pending',
+                    ],
+                    [
+                        'uid' => 'item-3',
+                        'index' => 3,
+                        'variables' => ['kata_kunci' => 'Kaos Polo'],
+                        'account' => ['id' => 'acc-2', 'platform' => 'threads', 'platform_label' => 'Threads', 'display_name' => 'Akun B'],
+                        'title' => 'Kaos Polo',
+                        'caption' => 'Promo Kaos Polo',
+                        'filename' => 'kaos-polo-03.png',
+                        'manual_file' => '',
+                        'generated_file' => '',
+                        'status' => 'pending',
+                    ],
+                ],
+            ],
+        ])->assertCreated();
+
+        $draftId = (int) $draftRes->json('draft.id');
+
+        // 1. Authenticated user requests share link for this draft
+        $linkRes = $this->postJson('/api/bulk-posts/canvas-link', ['draft_id' => $draftId])
+            ->assertOk()
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('draft_id', $draftId)
+            ->assertJsonPath('total_items', 3)
+            ->assertJsonPath('missing_count', 2)
+            ->assertJsonPath('ready_count', 1);
+
+        $token = (string) $linkRes->json('token');
+        $this->assertStringStartsWith('cbd_'.$draftId.'_', $token);
+
+        // 2. Simulate external Google Canvas app (logged out + CORS) fetching items lacking images
+        auth()->logout();
+        $this->options('/api/ext/bulk-canvas/'.$token)
+            ->assertStatus(204)
+            ->assertHeader('Access-Control-Allow-Origin', '*');
+
+        $this->get('/api/ext/bulk-canvas/'.$token)
+            ->assertOk()
+            ->assertHeader('Access-Control-Allow-Origin', '*')
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('missing_count', 2)
+            ->assertJsonPath('ready_count', 1)
+            ->assertJsonCount(2, 'items')
+            ->assertJsonPath('items.0.uid', 'item-2')
+            ->assertJsonPath('items.1.uid', 'item-3');
+
+        $this->get('/api/ext/bulk-canvas/'.$token.'/reference')
+            ->assertOk()
+            ->assertHeader('Access-Control-Allow-Origin', '*');
+
+        // 3. Google Canvas incrementally uploads image #1 (JSON base64 for item-2) & #2 (multipart for index 3)
+        $up1 = $this->postJson('/api/ext/bulk-canvas/'.$token, [
+            'item_uid' => 'item-2',
+            'image_base64' => $pngDataUri,
+        ])->assertCreated()
+            ->assertHeader('Access-Control-Allow-Origin', '*')
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('item.item_uid', 'item-2')
+            ->assertJsonPath('item.filename', 'seragam-kantor-02.png')
+            ->assertJsonPath('missing_count', 1)
+            ->assertJsonPath('ready_count', 2);
+
+        $asset2Id = (int) $up1->json('media_asset_id');
+        $this->assertDatabaseHas('media_assets', [
+            'id' => $asset2Id,
+            'source_type' => 'gemini_canvas',
+            'renamed_name' => 'seragam-kantor-02.png',
+        ]);
+
+        $file3 = UploadedFile::fake()->image('kaos-canvas.png', 60, 60);
+        $up2 = $this->post('/api/ext/bulk-canvas/'.$token, [
+            'index' => 3,
+            'image' => $file3,
+        ], ['Accept' => 'application/json'])
+            ->assertCreated()
+            ->assertHeader('Access-Control-Allow-Origin', '*')
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('item.index', 3)
+            ->assertJsonPath('item.filename', 'kaos-polo-03.png')
+            ->assertJsonPath('missing_count', 0)
+            ->assertJsonPath('ready_count', 3);
+
+        // External GET now reports 0 missing items
+        $this->get('/api/ext/bulk-canvas/'.$token)
+            ->assertOk()
+            ->assertJsonPath('missing_count', 0)
+            ->assertJsonCount(0, 'items');
+
+        // Re-authenticate to verify Gallery & Draft sync
+        $this->actingAs(User::query()->first());
+        $this->getJson('/api/gallery?source=gemini_canvas')
+            ->assertOk()
+            ->assertJsonPath('stats.total', 3)
+            ->assertJsonPath('items.0.source_label', 'Gemini Canvas');
+
+        $this->getJson('/api/drafts/'.$draftId)
+            ->assertOk()
+            ->assertJsonPath('draft.payload.batch_items.1.status', 'ready')
+            ->assertJsonPath('draft.payload.batch_items.2.status', 'ready');
+
+        // Regenerating link invalidates previous token cleanly
+        $regen = $this->postJson('/api/bulk-posts/canvas-link', [
+            'draft_id' => $draftId,
+            'regenerate' => true,
+        ])->assertOk();
+        $newToken = (string) $regen->json('token');
+        $this->assertNotSame($token, $newToken);
+        $this->get('/api/ext/bulk-canvas/'.$token)->assertStatus(404);
+        $this->get('/api/ext/bulk-canvas/'.$newToken)->assertOk();
     }
 }

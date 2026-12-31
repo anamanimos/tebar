@@ -5698,6 +5698,7 @@
     const prepareBtn = document.getElementById("btn-bulk-prepare");
     const uploadBulkImagesBtn = document.getElementById("btn-bulk-upload-images");
     const pickBulkGalleryBtn = document.getElementById("btn-bulk-pick-gallery");
+    const googleCanvasBtn = document.getElementById("btn-bulk-google-canvas");
     const manualSingleInput = document.getElementById("bulk-manual-single-input");
     const manualBulkInput = document.getElementById("bulk-manual-bulk-input");
     const publishAllBtn = document.getElementById("btn-bulk-publish-all");
@@ -8661,7 +8662,8 @@
 
     async function saveBulkDraft(opts = {}) {
       const silent = Boolean(opts && opts.silent);
-      if (!silent && isBusy) return;
+      const ensureRef = Boolean(opts && opts.ensureRef);
+      if (!silent && isBusy) return null;
       if (saveDraftInFlight) return saveDraftInFlight;
       if (!silent) showBulkError("");
 
@@ -8675,7 +8677,7 @@
       const runner = (async () => {
         try {
           // Persist local reference image into bulk_assets if chosen in browser and not uploaded yet
-          if (!silent && refFileObj && !uploadedAssetInfo) {
+          if ((!silent || ensureRef) && refFileObj && !uploadedAssetInfo) {
             const fd = new FormData();
             fd.append("reference_image", refFileObj);
             if (overlayFileObj) fd.append("overlay_image", overlayFileObj);
@@ -8744,7 +8746,7 @@
           const data = await res.json();
           if (!res.ok || !data.ok) {
             if (!silent) showBulkError(data?.message || "Gagal menyimpan draft bulk lokal.");
-            return;
+            return null;
           }
           setActiveBulkDraftId(data.draft?.id || null);
           await bulkDraftsModal.refreshCount();
@@ -8755,8 +8757,10 @@
             autosaveIndicatorEl.textContent = `Draft #${data.draft?.id || currentBulkDraftId} · Tersimpan ${hhmm} WIB`;
           }
           if (!silent) showToast("Draft bulk post tersimpan di aplikasi.");
+          return data.draft?.id || currentBulkDraftId || null;
         } catch (err) {
           if (!silent) showBulkError(`Gagal menyimpan draft bulk: ${err.message}`);
+          return null;
         } finally {
           toggleBtns(false);
         }
@@ -8764,11 +8768,178 @@
 
       saveDraftInFlight = runner;
       try {
-        await runner;
+        return await runner;
       } finally {
         saveDraftInFlight = null;
       }
     }
+
+    const canvasModal = document.getElementById("bulk-google-canvas-modal");
+    const canvasShareUrlEl = document.getElementById("bulk-canvas-share-url");
+    const canvasDraftPillEl = document.getElementById("bulk-canvas-draft-pill");
+    const canvasCountsTextEl = document.getElementById("bulk-canvas-counts-text");
+    const canvasPromptTextEl = document.getElementById("bulk-canvas-prompt-text");
+    const canvasSyncStatusEl = document.getElementById("bulk-canvas-sync-status");
+    let canvasPollTimer = null;
+
+    function buildGoogleCanvasPrompt(canvasUrl) {
+      return [
+        "Tambahkan fitur integrasi TEBAR Bulk Post lewat Link Draft ini di aplikasi Google Canvas:",
+        `1. Sediakan input Link Draft TEBAR (nilai default: ${canvasUrl}) dan tombol \"Muat Post Belum Bergambar\".`,
+        "2. Saat tombol diklik, panggil fetch(linkUrl) (method GET, Accept: application/json) untuk mengambil daftar post pada response.items (hanya post yang belum memiliki gambar) serta response.reference_image_url (opsional jika tersedia).",
+        "3. Tampilkan daftar response.items beserta keyword, judul/caption, dan response.missing_count. Generate gambar secara bertahap satu per satu untuk setiap item di response.items memakai item.suggested_prompt (dan reference_image_url jika ada).",
+        "4. Begitu 1 gambar selesai digenerate, langsung kirim ke endpoint yang sama:",
+        "   POST <linkUrl> (Content-Type: application/json)",
+        "   Body JSON: { \"item_uid\": item.uid, \"index\": item.index, \"filename\": item.filename, \"image_base64\": dataUrl }",
+        "   Server TEBAR otomatis menyimpan gambar ke Galeri & mengubah status item di draft menjadi Siap."
+      ].join("\n");
+    }
+
+    function updateCanvasModalCountsUI() {
+      const total = batchItems.length;
+      const missing = batchItems.filter((it) => it.status !== "published" && !hasAssignedImage(it)).length;
+      const ready = batchItems.filter((it) => it.status === "ready").length;
+      if (canvasDraftPillEl) {
+        canvasDraftPillEl.textContent = currentBulkDraftId ? `Draft #${currentBulkDraftId}` : "Draft #-";
+      }
+      if (canvasCountsTextEl) {
+        canvasCountsTextEl.textContent = `${missing} dari ${total} post belum memiliki gambar (${ready} siap jadwal)`;
+      }
+    }
+
+    async function syncBatchImagesFromDraft(showFeedback = false) {
+      if (!currentBulkDraftId) return 0;
+      const draftBase = (window.__TEBAR_DRAFTS_API__ || "/api/drafts").replace(/\/$/, "");
+      try {
+        const res = await fetch(`${draftBase}/${currentBulkDraftId}`, { headers: { Accept: "application/json" } });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.ok || !data.draft?.payload) return 0;
+        const serverItems = Array.isArray(data.draft.payload.batch_items) ? data.draft.payload.batch_items : [];
+        const byUid = new Map(serverItems.map((it) => [String(it.uid || ""), it]));
+        let updatedCount = 0;
+
+        batchItems.forEach((localIt) => {
+          const remote = byUid.get(String(localIt.uid || ""));
+          if (!remote) return;
+          const remoteFile = remote.generated_file || remote.manual_file || "";
+          const localFile = localIt.generated_file || localIt.manual_file || "";
+          if (remoteFile !== "" && (remoteFile !== localFile || localIt.status !== remote.status)) {
+            localIt.asset_id = remote.asset_id || localIt.asset_id;
+            localIt.manual_file = remote.manual_file || remoteFile;
+            localIt.generated_file = remote.generated_file || remoteFile;
+            localIt.media_asset_id = remote.media_asset_id || localIt.media_asset_id;
+            localIt.preview_url = remote.preview_url || localIt.preview_url;
+            if (remote.filename && !localIt._editedFilename) localIt.filename = remote.filename;
+            localIt.status = remote.status === "published" ? "published" : "ready";
+            localIt.error = "";
+            updatedCount++;
+          }
+        });
+
+        if (updatedCount > 0) {
+          renderBatchPreviewTable();
+        }
+        updateCanvasModalCountsUI();
+        if (canvasSyncStatusEl) {
+          const hhmm = new Date().toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit", second: "2-digit", timeZone: "Asia/Jakarta" });
+          canvasSyncStatusEl.textContent = updatedCount > 0
+            ? `${updatedCount} gambar baru disinkronkan (${hhmm} WIB)`
+            : `Terakhir dicek ${hhmm} WIB · Auto-cek tiap 5 dtk`;
+        }
+        if (showFeedback) {
+          showToast(updatedCount > 0
+            ? `${updatedCount} gambar baru dari Google Canvas berhasil disinkronkan ke tabel.`
+            : "Belum ada gambar baru dari Google Canvas.");
+        }
+        return updatedCount;
+      } catch {
+        return 0;
+      }
+    }
+
+    function stopCanvasPolling() {
+      if (canvasPollTimer) {
+        clearInterval(canvasPollTimer);
+        canvasPollTimer = null;
+      }
+    }
+
+    function closeGoogleCanvasModal() {
+      stopCanvasPolling();
+      canvasModal?.classList.remove("open");
+    }
+
+    async function requestAndShowCanvasLink(regenerate = false) {
+      if (isBusy) return;
+      showBulkError("");
+      if (!ensureBulkQueueReadyForMedia()) return;
+
+      if (googleCanvasBtn) googleCanvasBtn.disabled = true;
+      try {
+        const draftId = await saveBulkDraft({ silent: true, ensureRef: true });
+        if (!draftId) {
+          showBulkError("Gagal menyimpan draft Bulk Post sebelum membuat link Google Canvas.");
+          return;
+        }
+
+        const res = await fetch(window.__TEBAR_BULK_CANVAS_LINK_URL__ || "/api/bulk-posts/canvas-link", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Accept: "application/json",
+            "X-CSRF-TOKEN": csrfToken()
+          },
+          body: JSON.stringify({ draft_id: draftId, regenerate })
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.ok || !data.canvas_url) {
+          showBulkError(data?.message || data?.error?.message || "Gagal membuat link Google Canvas.");
+          return;
+        }
+
+        if (canvasShareUrlEl) canvasShareUrlEl.value = data.canvas_url;
+        if (canvasPromptTextEl) canvasPromptTextEl.value = buildGoogleCanvasPrompt(data.canvas_url);
+        updateCanvasModalCountsUI();
+        if (canvasSyncStatusEl) canvasSyncStatusEl.textContent = "Draft tersimpan · Auto-cek gambar baru aktif setiap 5 dtk";
+        canvasModal?.classList.add("open");
+
+        stopCanvasPolling();
+        canvasPollTimer = setInterval(() => {
+          if (canvasModal?.classList.contains("open")) {
+            syncBatchImagesFromDraft(false);
+          } else {
+            stopCanvasPolling();
+          }
+        }, 5000);
+
+        showToast(regenerate ? "Link baru Google Canvas dibuat." : "Draft tersimpan & link Google Canvas siap disalin.");
+      } catch (err) {
+        showBulkError(`Gagal menyiapkan link Google Canvas: ${err.message}`);
+      } finally {
+        if (googleCanvasBtn) googleCanvasBtn.disabled = false;
+      }
+    }
+
+    googleCanvasBtn?.addEventListener("click", () => requestAndShowCanvasLink(false));
+    document.getElementById("btn-bulk-canvas-regen")?.addEventListener("click", () => requestAndShowCanvasLink(true));
+    document.getElementById("btn-close-bulk-canvas-modal")?.addEventListener("click", closeGoogleCanvasModal);
+    document.getElementById("btn-close-bulk-canvas-footer")?.addEventListener("click", closeGoogleCanvasModal);
+    canvasModal?.addEventListener("click", (e) => {
+      if (e.target === canvasModal) closeGoogleCanvasModal();
+    });
+    document.getElementById("btn-bulk-canvas-copy-url")?.addEventListener("click", async () => {
+      const val = canvasShareUrlEl?.value || "";
+      if (!val) return;
+      await navigator.clipboard?.writeText(val);
+      showToast("Link Google Canvas disalin ke clipboard.");
+    });
+    document.getElementById("btn-bulk-canvas-copy-prompt")?.addEventListener("click", async () => {
+      const val = canvasPromptTextEl?.value || "";
+      if (!val) return;
+      await navigator.clipboard?.writeText(val);
+      showToast("Prompt integrasi Google Canvas disalin.");
+    });
+    document.getElementById("btn-bulk-canvas-sync")?.addEventListener("click", () => syncBatchImagesFromDraft(true));
 
     saveBulkDraftBtn?.addEventListener("click", () => saveBulkDraft({ silent: false }));
     saveBulkDraftStep5Btn?.addEventListener("click", () => saveBulkDraft({ silent: false }));

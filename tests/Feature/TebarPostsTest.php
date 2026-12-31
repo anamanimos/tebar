@@ -583,9 +583,10 @@ class TebarPostsTest extends TestCase
 
         $this->get('/posts')
             ->assertOk()
-            ->assertSee('id="btn-open-bulk-schedule"', false)
+            ->assertDontSee('id="btn-open-bulk-schedule"', false)
             ->assertSee('id="posts-bulk-schedule-modal"', false)
             ->assertDontSee('for="bulk-sched-scope"', false)
+            ->assertSee('id="posts-bulk-bar" hidden', false)
             ->assertSee('id="btn-posts-bulk-schedule-selected"', false);
 
         // Past start time rejected

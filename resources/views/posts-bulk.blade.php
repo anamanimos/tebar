@@ -555,6 +555,10 @@
           <button type="button" class="btn-secondary" id="btn-bulk-pick-gallery" title="Pilih gambar dari Galeri lokal untuk mengisi item yang belum memiliki gambar">
             <span>Pilih dari Galeri</span>
           </button>
+          <button type="button" class="btn-secondary" id="btn-bulk-google-canvas" title="Simpan draft &amp; buat link untuk generate gambar bertahap lewat aplikasi Google Canvas">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.9 4.7L18.6 9.6l-4.7 1.9L12 16.2l-1.9-4.7L5.4 9.6l4.7-1.9L12 3z"/></svg>
+            <span>Tambahkan Gambar lewat Google Canvas</span>
+          </button>
           <button type="button" class="btn-secondary" id="btn-bulk-save-draft-step5" title="Simpan seluruh antrean &amp; konfigurasi bulk sebagai draft lokal di aplikasi">
             <span>Simpan Draft</span>
           </button>
@@ -698,12 +702,71 @@
   <!-- Floating Row Action Dropdown Menu (Step 5) -->
   <div id="bulk-row-action-menu" class="bulk-action-menu" role="menu" hidden></div>
 
+  <!-- Modal Link Google Canvas (Simpan Draft + Link Sinkronisasi Bertahap) -->
+  <div class="modal-backdrop" id="bulk-google-canvas-modal" role="dialog" aria-modal="true" aria-labelledby="bulk-canvas-modal-title">
+    <div class="modal-card" style="max-width:650px;width:100%;">
+      <div class="modal-head">
+        <div>
+          <h3 id="bulk-canvas-modal-title" style="margin:0;">Tambahkan Gambar lewat Google Canvas</h3>
+          <p style="margin:3px 0 0;font-size:12px;color:var(--muted-text);">Draft tersimpan otomatis. Berikan link ini ke aplikasi Google Canvas untuk generate gambar bertahap &amp; auto-save ke Galeri.</p>
+        </div>
+        <button type="button" class="btn-icon" style="width:30px;height:30px;flex-shrink:0;" id="btn-close-bulk-canvas-modal" aria-label="Tutup">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+
+      <div class="modal-body" style="gap:14px;max-height:74vh;overflow-y:auto;">
+        <div id="bulk-canvas-summary-bar" style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:10px 12px;border-radius:10px;background:#f8fafc;border:1px solid var(--border);">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <span class="badge-type" id="bulk-canvas-draft-pill">Draft #-</span>
+            <span style="font-size:12.5px;color:var(--heading);font-weight:600;" id="bulk-canvas-counts-text">0 post belum memiliki gambar</span>
+          </div>
+          <a href="{{ route('gallery.index') }}" target="_blank" rel="noopener noreferrer" style="font-size:12px;font-weight:600;color:var(--primary);text-decoration:underline;">Buka Galeri &nearr;</a>
+        </div>
+
+        <div style="padding:12px 14px;border-radius:10px;background:var(--surface-blue-tint,#eff6ff);border:1px solid var(--border-blue-tint,#bfdbfe);display:flex;flex-direction:column;gap:8px;">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+            <span style="font-size:12.5px;font-weight:700;color:var(--heading);">Link Draft untuk Google Canvas (GET &amp; POST · Bebas CORS)</span>
+            <button type="button" class="filter-clear-link" id="btn-bulk-canvas-regen" style="font-size:11.5px;">Buat Link Baru</button>
+          </div>
+          <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+            <input type="text" id="bulk-canvas-share-url" class="field-control font-mono" readonly value="" style="flex:1;min-width:220px;height:36px;font-size:12px;background:#fff;" onclick="this.select()" />
+            <button type="button" class="btn-primary" id="btn-bulk-canvas-copy-url" style="height:36px;padding:0 13px;font-size:12px;">Salin Link</button>
+            <a href="https://share.gemini.google/tRpSL2MK0UQl" target="_blank" rel="noopener noreferrer" class="btn-secondary" style="height:36px;padding:0 12px;font-size:12px;white-space:nowrap;">Buka Google Canvas &nearr;</a>
+          </div>
+          <div style="font-size:11.5px;color:#1e3a8a;line-height:1.45;">
+            Tempelkan 1 link di atas ke aplikasi Google Canvas Anda. Aplikasi akan membaca daftar post yang <strong>belum memiliki gambar</strong> (<code>GET</code>), lalu mengirim hasil generate secara bertahap ke link yang sama (<code>POST</code>) hingga otomatis masuk ke <strong>Galeri</strong> &amp; tabel Step 5 ini.
+          </div>
+        </div>
+
+        <div style="border:1px solid var(--border);border-radius:10px;overflow:hidden;">
+          <div style="display:flex;align-items:center;justify-content:space-between;padding:8px 12px;background:#f8fafc;border-bottom:1px solid var(--border);gap:8px;flex-wrap:wrap;">
+            <span style="font-size:12px;font-weight:700;color:var(--heading);">Prompt Integrasi untuk Aplikasi Google Canvas</span>
+            <button type="button" class="btn-secondary" id="btn-bulk-canvas-copy-prompt" style="height:28px;padding:0 10px;font-size:11.5px;">Salin Prompt</button>
+          </div>
+          <div style="padding:10px 12px;background:#fff;">
+            <textarea id="bulk-canvas-prompt-text" readonly class="field-control font-mono" style="width:100%;height:155px;padding:9px 11px;font-size:11.5px;line-height:1.5;resize:vertical;"></textarea>
+          </div>
+        </div>
+      </div>
+
+      <div class="modal-foot" style="justify-content:space-between;flex-wrap:wrap;gap:8px;">
+        <span id="bulk-canvas-sync-status" class="font-mono" style="font-size:11.5px;color:var(--muted-text);">Auto-cek pembaruan gambar aktif...</span>
+        <div style="display:flex;align-items:center;gap:8px;">
+          <button type="button" class="btn-secondary" id="btn-close-bulk-canvas-footer">Tutup</button>
+          <button type="button" class="btn-primary" id="btn-bulk-canvas-sync">Sinkronkan Gambar ke Tabel</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <script>
     window.__TEBAR_BULK_AI_CONFIG_URL__ = @json(route('api.bulk.ai-config'));
     window.__TEBAR_BULK_PARSE_EXCEL_URL__ = @json(route('api.bulk.parse-excel'));
     window.__TEBAR_BULK_UPLOAD_ASSETS_URL__ = @json(route('api.bulk.upload-assets'));
     window.__TEBAR_BULK_UPLOAD_MANUAL_URL__ = @json(route('api.bulk.upload-manual-images'));
     window.__TEBAR_BULK_USE_GALLERY_URL__ = @json(route('api.bulk.use-gallery-images'));
+    window.__TEBAR_BULK_CANVAS_LINK_URL__ = @json(route('api.bulk.canvas-link'));
     window.__TEBAR_BULK_GENERATE_ITEM_URL__ = @json(route('api.bulk.generate-item'));
     window.__TEBAR_BULK_PUBLISH_ITEM_URL__ = @json(route('api.bulk.publish-item'));
     window.__TEBAR_POSTS_INDEX_URL__ = @json(route('posts.index'));

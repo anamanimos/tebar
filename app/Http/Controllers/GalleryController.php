@@ -214,6 +214,8 @@ class GalleryController extends Controller
             'manual_single' => 'Upload Satuan',
             'reference' => 'Gambar Acuan',
             'composer_upload' => 'Upload Post',
+            'gemini_canvas' => 'Gemini Canvas',
+            'claude_mcp' => 'Claude MCP',
         ];
 
         $usages = is_array($asset->usages) ? array_values($asset->usages) : [];

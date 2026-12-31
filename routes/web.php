@@ -6,6 +6,7 @@ use App\Http\Controllers\AdminUserController;
 use App\Http\Controllers\AgentController;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\AutomationController;
+use App\Http\Controllers\BulkCanvasController;
 use App\Http\Controllers\BulkPostController;
 use App\Http\Controllers\ContactController;
 use App\Http\Controllers\DraftController;
@@ -45,6 +46,9 @@ Route::middleware(\App\Http\Middleware\ExternalApiCors::class)->group(function (
     Route::post('/api/ext/dm/targets/add', [IgDmExtensionController::class, 'addTargets'])->name('api.ext.dm.targets.add');
     Route::get('/api/ext/ideas/context', [IdeaExtensionController::class, 'context'])->name('api.ext.ideas.context');
     Route::post('/api/ext/ideas', [IdeaExtensionController::class, 'store'])->name('api.ext.ideas.store');
+    Route::get('/api/ext/bulk-canvas/{token}', [BulkCanvasController::class, 'show'])->name('api.ext.bulk_canvas.show');
+    Route::get('/api/ext/bulk-canvas/{token}/reference', [BulkCanvasController::class, 'referenceImage'])->name('api.ext.bulk_canvas.reference');
+    Route::post('/api/ext/bulk-canvas/{token}', [BulkCanvasController::class, 'upload'])->name('api.ext.bulk_canvas.upload');
 
     // Public Menu JSON endpoints for external companion apps (no auth required, CORS enabled)
     Route::options('/api/public/menus/{any?}', [IgDmExtensionController::class, 'preflight'])->where('any', '.*');
@@ -87,6 +91,7 @@ Route::middleware(['auth', 'active.user'])->group(function () {
     Route::post('/api/bulk-posts/upload-assets', [BulkPostController::class, 'uploadAssets'])->name('api.bulk.upload-assets');
     Route::post('/api/bulk-posts/upload-manual-images', [BulkPostController::class, 'uploadManualImages'])->name('api.bulk.upload-manual-images');
     Route::post('/api/bulk-posts/use-gallery-images', [BulkPostController::class, 'useGalleryImages'])->name('api.bulk.use-gallery-images');
+    Route::post('/api/bulk-posts/canvas-link', [BulkCanvasController::class, 'createLink'])->name('api.bulk.canvas-link');
     Route::post('/api/bulk-posts/generate-item', [BulkPostController::class, 'generateItem'])->name('api.bulk.generate-item');
     Route::get('/api/bulk-posts/preview/{assetId}/{file}', [BulkPostController::class, 'previewImage'])->name('api.bulk.preview');
     Route::post('/api/bulk-posts/publish-item', [BulkPostController::class, 'publishItem'])->name('api.bulk.publish-item');
