@@ -368,7 +368,7 @@ class TebarIgDmAutomationTest extends TestCase
             ->assertOk()
             ->assertSee('Promo Seragam SMA')
             ->assertSee('Sekolah Malang Raya Updated')
-            ->assertSee('/dm-automation/campaigns/create', false)
+            ->assertSee('/automations/dm/campaigns/create', false)
             ->assertSee('id="search-dm-campaigns"', false)
             ->assertSee('id="btn-open-filter"', false);
 

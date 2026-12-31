@@ -146,6 +146,7 @@
   </div>
 
   <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+    <a href="{{ route('automations.index') }}" class="btn-secondary" style="height:32px;padding:0 12px;font-size:12px;">&larr; Automations</a>
     <button type="button" class="btn-secondary" id="btn-open-dm-extension-modal" style="height:32px;padding:0 12px;font-size:12px;">Ekstensi Chrome</button>
     <a href="{{ route('akun.index') }}" class="btn-secondary" style="height:32px;padding:0 12px;font-size:12px;">Kelola Akun Aiograpi</a>
     <a href="{{ route('dm.export') }}" class="btn-secondary" style="height:32px;padding:0 12px;font-size:12px;">

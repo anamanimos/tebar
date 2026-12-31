@@ -7,7 +7,9 @@
   <span class="sep">&rsaquo;</span>
   <span>Interaksi</span>
   <span class="sep">&rsaquo;</span>
-  <span class="current">DM Instagram</span>
+  <a href="{{ route('automations.index') }}">Automations</a>
+  <span class="sep">&rsaquo;</span>
+  <span class="current">DM Automation</span>
 @endsection
 
 @section('mobile-header')

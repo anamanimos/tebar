@@ -99,15 +99,17 @@ class TebarAutomationsTest extends TestCase
             ], false)
             ->assertSee('Automations')
             ->assertSee('Instagram (Aiograpi)')
-            ->assertSee('DM Automation')
             ->assertSee('WhatsApp (GOWA)')
+            ->assertDontSee('Riwayat Log (', false)
+            ->assertDontSee('Log Warm-Up &amp; Aktivitas', false)
+            ->assertDontSee('Campaign Broadcast DM &rarr;', false)
+            ->assertDontSee('data-auto-platform="dm_automation"', false)
             ->assertSee('Balas semua DM dengan AI')
             ->assertSee('Sambut follower baru (Auto DM)')
             ->assertSee('Balas otomatis DM dengan kata kunci')
             ->assertSee('Kelola Campaign DM Automation')
+            ->assertSee(route('dm.index'), false)
             ->assertSee('Riset Keyword &amp; Grup Target DM', false)
-            ->assertSee('Daftar Campaign DM Instagram')
-            ->assertSee('+ Buat Campaign DM')
             ->assertSee('@toko_auto')
             ->assertSee('id="ig-automation-modal"', false)
             ->assertSee('data-backdrop="static"', false)
@@ -117,6 +119,11 @@ class TebarAutomationsTest extends TestCase
             ->assertSee('id="ig-picker-search"', false)
             ->assertSee('WA CS Auto')
             ->assertSee('CS Seragam AI');
+
+        $this->get('/automations/dm')
+            ->assertOk()
+            ->assertSee('Automation DM Instagram')
+            ->assertSee('+ Buat Campaign DM');
 
         // 2. Enable Auto DM Follower Baru (opt-in calls /api/webhook/followers/start)
         $this->postJson('/api/automations/instagram/rules', [

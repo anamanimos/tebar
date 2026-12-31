@@ -221,15 +221,25 @@ Route::middleware(['auth', 'active.user'])->group(function () {
     Route::post('/api/automations/instagram/rules', [AutomationController::class, 'saveInstagramRule'])->name('api.automations.ig.save');
     Route::post('/api/automations/instagram/rules/stop', [AutomationController::class, 'stopInstagramRule'])->name('api.automations.ig.stop');
 
-    // Instagram DM Automation (Aiograpi) — Separate Pages per Flow
-    Route::get('/dm-automation', [IgDmAutomationController::class, 'index'])->name('dm.index');
-    Route::get('/dm-automation/targets', [IgDmAutomationController::class, 'targetsIndex'])->name('dm.targets.index');
-    Route::get('/dm-automation/targets/{group}', [IgDmAutomationController::class, 'targetsShow'])->name('dm.targets.show');
-    Route::get('/dm-automation/campaigns/create', [IgDmAutomationController::class, 'createCampaign'])->name('dm.campaigns.create');
-    Route::get('/dm-automation/campaigns/{campaign}', [IgDmAutomationController::class, 'campaignShow'])->name('dm.campaigns.show');
-    Route::get('/dm-automation/results', [IgDmAutomationController::class, 'resultsIndex'])->name('dm.results');
-    Route::get('/dm-automation/export', [IgDmAutomationController::class, 'exportCsv'])->name('dm.export');
-    Route::get('/dm-automation/extension/download', [IgDmAutomationController::class, 'downloadExtensionZip'])->name('dm.extension.download');
+    // Instagram DM Automation (Aiograpi) — Standalone Pages inside /automations/dm
+    Route::get('/automations/dm', [IgDmAutomationController::class, 'index'])->name('dm.index');
+    Route::get('/automations/dm/targets', [IgDmAutomationController::class, 'targetsIndex'])->name('dm.targets.index');
+    Route::get('/automations/dm/targets/{group}', [IgDmAutomationController::class, 'targetsShow'])->name('dm.targets.show');
+    Route::get('/automations/dm/campaigns/create', [IgDmAutomationController::class, 'createCampaign'])->name('dm.campaigns.create');
+    Route::get('/automations/dm/campaigns/{campaign}', [IgDmAutomationController::class, 'campaignShow'])->name('dm.campaigns.show');
+    Route::get('/automations/dm/results', [IgDmAutomationController::class, 'resultsIndex'])->name('dm.results');
+    Route::get('/automations/dm/export', [IgDmAutomationController::class, 'exportCsv'])->name('dm.export');
+    Route::get('/automations/dm/extension/download', [IgDmAutomationController::class, 'downloadExtensionZip'])->name('dm.extension.download');
+
+    // Backward-compatible /dm-automation* aliases
+    Route::get('/dm-automation', [IgDmAutomationController::class, 'index']);
+    Route::get('/dm-automation/targets', [IgDmAutomationController::class, 'targetsIndex']);
+    Route::get('/dm-automation/targets/{group}', [IgDmAutomationController::class, 'targetsShow']);
+    Route::get('/dm-automation/campaigns/create', [IgDmAutomationController::class, 'createCampaign']);
+    Route::get('/dm-automation/campaigns/{campaign}', [IgDmAutomationController::class, 'campaignShow']);
+    Route::get('/dm-automation/results', [IgDmAutomationController::class, 'resultsIndex']);
+    Route::get('/dm-automation/export', [IgDmAutomationController::class, 'exportCsv']);
+    Route::get('/dm-automation/extension/download', [IgDmAutomationController::class, 'downloadExtensionZip']);
 
     Route::get('/api/dm-automation/extension/tokens', [IgDmAutomationController::class, 'extensionTokensIndex'])->name('api.dm.ext.tokens.index');
     Route::post('/api/dm-automation/extension/tokens', [IgDmAutomationController::class, 'storeExtensionToken'])->name('api.dm.ext.tokens.store');
