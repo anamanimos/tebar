@@ -138,6 +138,96 @@ class AccountController extends Controller
     /**
      * @return array<string, mixed>
      */
+    public function createConnectLink(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'platform' => ['nullable', 'string', 'max:40'],
+            'platforms' => ['nullable', 'array'],
+            'platforms.*' => ['string', 'max:40'],
+            'workspace_id' => ['nullable', 'string', 'max:100'],
+        ]);
+
+        $requestedPlatforms = [];
+        if (! empty($validated['platforms']) && is_array($validated['platforms'])) {
+            $requestedPlatforms = $validated['platforms'];
+        } elseif (! empty($validated['platform'])) {
+            $requestedPlatforms = [$validated['platform']];
+        } else {
+            $requestedPlatforms = TebarAccountService::TEBAR_CONNECT_PLATFORMS;
+        }
+
+        $state = bin2hex(random_bytes(16));
+        $request->session()->put('tebar_connect_state', $state);
+
+        $sessionKey = $request->session()->get('tebar_api_key');
+        $sessionProfile = $request->session()->get('tebar_profile_id');
+
+        $result = $this->tebarService->createConnectLink(
+            is_string($sessionKey) && $sessionKey !== '' ? $sessionKey : null,
+            is_string($sessionProfile) && $sessionProfile !== '' ? $sessionProfile : null,
+            $requestedPlatforms,
+            route('akun.connect.callback'),
+            $state,
+            $request->getSchemeAndHttpHost(),
+            $validated['workspace_id'] ?? null,
+        );
+
+        if (! ($result['ok'] ?? false)) {
+            $status = (int) ($result['status'] ?? 422);
+            if ($status < 400 || $status >= 600) {
+                $status = 422;
+            }
+
+            return response()->json([
+                'ok' => false,
+                'code' => $result['error']['code'] ?? 'connect_link_failed',
+                'message' => $result['error']['message'] ?? 'Gagal membuat link koneksi Tebar.',
+            ], $status);
+        }
+
+        $data = $result['data'] ?? [];
+
+        return response()->json([
+            'ok' => true,
+            'url' => $data['url'] ?? '',
+            'profile_id' => $data['profile_id'] ?? '',
+            'expires_at' => $data['expires_at'] ?? null,
+            'expires_at_wib' => $data['expires_at_wib'] ?? null,
+            'platforms' => $data['platforms'] ?? [],
+        ]);
+    }
+
+    public function connectCallback(Request $request): RedirectResponse
+    {
+        $sessionKey = $request->session()->get('tebar_api_key');
+        $sessionProfile = $request->session()->get('tebar_profile_id');
+
+        $this->tebarService->forgetAccountsCache(
+            is_string($sessionKey) && $sessionKey !== '' ? $sessionKey : null,
+            is_string($sessionProfile) && $sessionProfile !== '' ? $sessionProfile : null,
+        );
+
+        $error = trim((string) $request->query('error', ''));
+        $errorDesc = trim((string) $request->query('error_description', ''));
+        $returnedState = trim((string) $request->query('state', ''));
+        $expectedState = $request->session()->pull('tebar_connect_state');
+
+        if ($error !== '') {
+            $msg = $errorDesc !== '' ? $errorDesc : "Koneksi akun dibatalkan atau gagal ({$error}).";
+
+            return redirect()->route('akun.index', ['refresh' => 1])
+                ->with('tebar_connect_error', $msg);
+        }
+
+        if (is_string($expectedState) && $expectedState !== '' && $returnedState !== '' && ! hash_equals($expectedState, $returnedState)) {
+            return redirect()->route('akun.index', ['refresh' => 1])
+                ->with('tebar_connect_error', 'Sesi validasi koneksi tidak cocok. Silakan cek daftar akun Anda.');
+        }
+
+        return redirect()->route('akun.index', ['refresh' => 1])
+            ->with('tebar_connect_status', 'Koneksi akun sosial melalui Tebar berhasil diselesaikan. Daftar akun telah diperbarui.');
+    }
+
     private function fetchAccounts(Request $request, bool $forceRefresh): array
     {
         $sessionKey = $request->session()->get('tebar_api_key');

@@ -81,8 +81,10 @@ Route::middleware(['auth', 'active.user'])->group(function () {
     Route::post('/profile/api/keys/{apiKey}/toggle', [ProfileApiController::class, 'toggleKey'])->name('profile.api.keys.toggle');
     Route::delete('/profile/api/keys/{apiKey}', [ProfileApiController::class, 'destroyKey'])->name('profile.api.keys.destroy');
     Route::get('/akun', [AccountController::class, 'index'])->name('akun.index');
+    Route::get('/akun/connect/callback', [AccountController::class, 'connectCallback'])->name('akun.connect.callback');
     Route::get('/akun/export', [AccountController::class, 'exportCsv'])->name('akun.export');
     Route::get('/api/accounts', [AccountController::class, 'apiIndex'])->name('api.accounts');
+    Route::post('/api/accounts/connect-link', [AccountController::class, 'createConnectLink'])->name('api.accounts.connect-link');
 
     Route::get('/posts', [PostController::class, 'index'])->name('posts.index');
     Route::get('/posts/create', [PostController::class, 'create'])->name('posts.create');

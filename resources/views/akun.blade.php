@@ -100,6 +100,22 @@
     </div>
   @endif
 
+  @if (session('tebar_connect_status'))
+    <div class="api-notice" style="background:#f0fdf4;border-color:#bbf7d0;color:#166534;" role="status">
+      <div class="api-notice-left">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
+        <span>{{ session('tebar_connect_status') }}</span>
+      </div>
+    </div>
+  @elseif (session('tebar_connect_error'))
+    <div class="api-notice is-error" role="alert">
+      <div class="api-notice-left">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+        <span>{{ session('tebar_connect_error') }}</span>
+      </div>
+    </div>
+  @endif
+
   @include('partials.filter-toolbar', [
     'searchId' => 'search-akun',
     'searchPlaceholder' => 'Cari nama atau @username...',
@@ -224,9 +240,22 @@
     </div>
   </section>
 
-  <!-- Modal Hubungkan Akun Baru (WhatsApp GOWA, GOWA Existing, Remote Link, WA Newsletter) -->
+  <!-- Modal Hubungkan Akun Baru (WhatsApp GOWA, Aiograpi Instagram, Tebar Connect, Remote Link) -->
+  @php
+    $tebarConnectOptions = [
+      'threads' => ['label' => 'Threads', 'color' => '#0f172a', 'bg' => '#f1f5f9'],
+      'facebook' => ['label' => 'Facebook', 'color' => '#1d4ed8', 'bg' => '#eff6ff'],
+      'tiktok' => ['label' => 'TikTok', 'color' => '#0f172a', 'bg' => '#f8fafc'],
+      'youtube' => ['label' => 'YouTube', 'color' => '#dc2626', 'bg' => '#fef2f2'],
+      'linkedin' => ['label' => 'LinkedIn', 'color' => '#0369a1', 'bg' => '#f0f9ff'],
+      'linkedin_page' => ['label' => 'LinkedIn Page', 'color' => '#0369a1', 'bg' => '#f0f9ff'],
+      'x' => ['label' => 'X (Twitter)', 'color' => '#0f172a', 'bg' => '#f1f5f9'],
+      'pinterest' => ['label' => 'Pinterest', 'color' => '#be123c', 'bg' => '#fff1f2'],
+      'discord' => ['label' => 'Discord', 'color' => '#4338ca', 'bg' => '#eef2ff'],
+    ];
+  @endphp
   <div class="modal-backdrop" id="connect-account-modal" role="dialog" aria-modal="true" aria-labelledby="connect-account-title">
-    <div class="modal-card" id="connect-account-modal-card" style="max-width:500px;transition:max-width 0.18s ease;">
+    <div class="modal-card" id="connect-account-modal-card" style="max-width:560px;transition:max-width 0.18s ease;">
       <div class="modal-head">
         <h3 id="connect-account-title">Hubungkan akun baru</h3>
         <button type="button" class="btn-icon" style="width:30px;height:30px;" id="btn-close-connect-modal" aria-label="Tutup">
@@ -236,14 +265,8 @@
 
       <!-- Step 1: Pilih Platform / Opsi Link -->
       <div class="modal-body" id="connect-step-1" style="gap:14px;">
-        <div id="connect-external-platform-note" style="display:none;padding:10px 12px;border-radius:10px;background:#eff6ff;border:1px solid #bfdbfe;color:#1e3a8a;font-size:12px;line-height:1.5;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
-          <span>
-            Untuk menghubungkan akun <strong id="connect-external-platform-name">Tebar</strong>, otorisasikan lewat dashboard Tebar Cloud lalu klik Muat Ulang di halaman ini.
-          </span>
-          <a href="https://publish.tebar.app" target="_blank" rel="noopener noreferrer" class="btn-primary" style="height:28px;padding:0 10px;font-size:11.5px;white-space:nowrap;">Buka Tebar &rarr;</a>
-        </div>
         <div style="display:grid;grid-template-columns:repeat(auto-fill, minmax(135px, 1fr));gap:10px;">
-          <button type="button" id="btn-choose-wa-direct" style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:18px 12px;border:1px solid var(--border);border-radius:12px;background:var(--surface, #fff);cursor:pointer;text-align:center;">
+          <button type="button" id="btn-choose-wa-direct" style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:16px 12px;border:1px solid var(--border);border-radius:12px;background:var(--surface, #fff);cursor:pointer;text-align:center;">
             <img src="{{ asset('assets/images/whatsapp-logo.avif') }}" alt="WhatsApp" style="width:38px;height:38px;border-radius:9999px;object-fit:cover;box-shadow:0 2px 6px rgba(0,0,0,0.08);" />
             <div>
               <strong style="display:block;font-size:13.5px;color:var(--heading);">WhatsApp</strong>
@@ -251,7 +274,7 @@
             </div>
           </button>
 
-          <button type="button" id="btn-choose-wa-newsletter" {{ $hasActiveWaForNewsletter ? '' : 'disabled' }} title="{{ $hasActiveWaForNewsletter ? 'Pilih WA Newsletter' : 'Hubungkan akun WhatsApp terlebih dahulu' }}" style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:18px 12px;border:1px solid var(--border);border-radius:12px;background:var(--surface, #fff);cursor:{{ $hasActiveWaForNewsletter ? 'pointer' : 'not-allowed' }};opacity:{{ $hasActiveWaForNewsletter ? '1' : '0.45' }};text-align:center;">
+          <button type="button" id="btn-choose-wa-newsletter" {{ $hasActiveWaForNewsletter ? '' : 'disabled' }} title="{{ $hasActiveWaForNewsletter ? 'Pilih WA Newsletter' : 'Hubungkan akun WhatsApp terlebih dahulu' }}" style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:16px 12px;border:1px solid var(--border);border-radius:12px;background:var(--surface, #fff);cursor:{{ $hasActiveWaForNewsletter ? 'pointer' : 'not-allowed' }};opacity:{{ $hasActiveWaForNewsletter ? '1' : '0.45' }};text-align:center;">
             <img src="{{ asset('assets/images/whatsapp-logo.avif') }}" alt="WA Newsletter" style="width:38px;height:38px;border-radius:9999px;object-fit:cover;box-shadow:0 2px 6px rgba(0,0,0,0.08);" />
             <div>
               <strong style="display:block;font-size:13.5px;color:var(--heading);">WA Newsletter</strong>
@@ -259,7 +282,7 @@
             </div>
           </button>
 
-          <button type="button" id="btn-choose-ig-aiograpi" style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:18px 12px;border:1px solid var(--border);border-radius:12px;background:var(--surface, #fff);cursor:pointer;text-align:center;">
+          <button type="button" id="btn-choose-ig-aiograpi" style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:16px 12px;border:1px solid var(--border);border-radius:12px;background:var(--surface, #fff);cursor:pointer;text-align:center;">
             <span style="width:38px;height:38px;border-radius:11px;background:linear-gradient(135deg,#F58529,#DD2A7B,#8134AF);display:flex;align-items:center;justify-content:center;color:#fff;box-shadow:0 2px 6px rgba(221,42,123,0.28);">
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2" width="20" height="20" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r="1" fill="currentColor" stroke="none"/></svg>
             </span>
@@ -270,6 +293,30 @@
           </button>
         </div>
 
+        <div style="border-top:1px solid var(--border-subtle);padding-top:12px;">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;flex-wrap:wrap;">
+            <div>
+              <div style="font-size:12.5px;font-weight:700;color:var(--heading);">Media Sosial via Tebar Connect</div>
+              <div style="font-size:11px;color:var(--muted-text);">Otorisasi OAuth resmi ke workspace <strong>{{ $wsActiveName }}</strong> (kecuali Instagram &rarr; Aiograpi).</div>
+            </div>
+            <button type="button" data-tebar-connect-platform="all" class="btn-secondary" style="height:28px;padding:0 10px;font-size:11.5px;">Semua Platform</button>
+          </div>
+          <div id="tebar-connect-platform-grid" style="display:grid;grid-template-columns:repeat(auto-fill, minmax(112px, 1fr));gap:8px;">
+            @foreach ($tebarConnectOptions as $pKey => $pMeta)
+              <button
+                type="button"
+                data-tebar-connect-platform="{{ $pKey }}"
+                style="display:flex;align-items:center;gap:8px;padding:9px 10px;border:1px solid var(--border);border-radius:10px;background:#fff;cursor:pointer;text-align:left;transition:border-color 0.15s,background 0.15s;"
+              >
+                <span style="width:26px;height:26px;border-radius:8px;background:{{ $pMeta['bg'] }};color:{{ $pMeta['color'] }};display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;">
+                  @include('partials.platform-icon', ['platform' => $pKey, 'size' => 14])
+                </span>
+                <span style="font-size:12px;font-weight:600;color:var(--heading);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">{{ $pMeta['label'] }}</span>
+              </button>
+            @endforeach
+          </div>
+        </div>
+
         <button type="button" id="btn-open-remote-link-step" style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:13px 15px;border:1px solid var(--border);border-radius:12px;background:var(--surface-subtle, #f8fafc);cursor:pointer;text-align:left;width:100%;">
           <div style="display:flex;align-items:flex-start;gap:10px;">
             <span style="color:var(--muted-text);margin-top:2px;">
@@ -277,11 +324,63 @@
             </span>
             <div>
               <div style="font-size:13px;font-weight:600;color:var(--heading);">Akunnya login di HP atau komputer lain?</div>
-              <div style="font-size:11.5px;color:var(--muted-text);margin-top:2px;">Kirim link ke perangkat itu, atau ke klienmu. Akun terhubung tanpa perlu login ke Tebar di sana.</div>
+              <div style="font-size:11.5px;color:var(--muted-text);margin-top:2px;">Kirim link sekali pakai ke perangkat itu atau ke klienmu (WhatsApp maupun platform Tebar Connect).</div>
             </div>
           </div>
           <span style="color:var(--muted-text);font-size:16px;">&rsaquo;</span>
         </button>
+      </div>
+
+      <!-- Step Tebar Connect Links API (Threads, FB, TikTok, YouTube, LinkedIn, X, Pinterest, Discord — Tanpa Instagram) -->
+      <div class="modal-body" id="connect-step-tebar" style="display:none;gap:12px;">
+        <div style="font-size:12.5px;color:var(--muted-text);line-height:1.5;">
+          Hubungkan akun media sosial ke workspace <strong>{{ $wsActiveName }}</strong> menggunakan Tebar Connect OAuth. Setelah otorisasi selesai, Anda otomatis diarahkan kembali ke halaman ini.
+        </div>
+
+        <div>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;">
+            <span style="font-size:12px;font-weight:600;color:var(--heading);">Platform yang Diizinkan (selain Instagram)</span>
+            <button type="button" class="filter-clear-link" id="btn-tebar-select-all" style="font-size:11.5px;">Pilih Semua</button>
+          </div>
+          <div id="tebar-connect-chips" style="display:flex;flex-wrap:wrap;gap:6px;">
+            @foreach ($tebarConnectOptions as $pKey => $pMeta)
+              <button
+                type="button"
+                class="tebar-chip-btn"
+                data-tebar-chip="{{ $pKey }}"
+                style="display:inline-flex;align-items:center;gap:6px;padding:6px 10px;border-radius:999px;border:1px solid var(--border);background:#fff;color:var(--heading);font-size:12px;font-weight:600;cursor:pointer;"
+              >
+                <span style="color:{{ $pMeta['color'] }};display:inline-flex;">
+                  @include('partials.platform-icon', ['platform' => $pKey, 'size' => 13])
+                </span>
+                <span>{{ $pMeta['label'] }}</span>
+              </button>
+            @endforeach
+          </div>
+          <div style="font-size:11px;color:var(--muted-text);margin-top:6px;">
+            Instagram sengaja tidak disertakan di Tebar Connect karena dikelola lewat <strong>Aiograpi</strong>.
+          </div>
+        </div>
+
+        <div id="tebar-connect-error" style="display:none;padding:9px 11px;border-radius:8px;background:#fef2f2;border:1px solid #fecaca;color:#b91c1c;font-size:12px;line-height:1.45;"></div>
+
+        <div id="tebar-connect-link-box" style="display:none;flex-direction:column;gap:8px;padding:10px 12px;border-radius:10px;background:#f8fafc;border:1px solid var(--border);">
+          <div style="font-size:12px;font-weight:600;color:var(--heading);">Link Koneksi Sekali Pakai Siap Digunakan:</div>
+          <div style="display:flex;gap:8px;align-items:center;">
+            <input type="text" id="tebar-connect-link-url" readonly class="field-control font-mono" style="flex:1;height:34px;font-size:11.5px;background:#fff;" />
+            <button type="button" id="btn-copy-tebar-connect-link" class="btn-secondary" style="height:34px;padding:0 11px;font-size:12px;">Salin</button>
+            <a id="tebar-connect-open-tab" href="#" target="_blank" rel="noopener noreferrer" class="btn-primary" style="height:34px;padding:0 11px;font-size:12px;display:inline-flex;align-items:center;">Buka &nearr;</a>
+          </div>
+          <div id="tebar-connect-link-exp" style="font-size:11px;color:var(--muted-text);"></div>
+        </div>
+
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;border-top:1px solid var(--border-subtle);padding-top:10px;">
+          <button type="button" class="btn-secondary" id="btn-tebar-connect-back">Kembali</button>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <button type="button" class="btn-secondary" id="btn-tebar-connect-copy">Buat &amp; Salin Link</button>
+            <button type="button" class="btn-primary" id="btn-tebar-connect-now">Hubungkan Sekarang &rarr;</button>
+          </div>
+        </div>
       </div>
 
       <!-- Step 2: Instagram (Aiograpi) Standalone -->
@@ -465,16 +564,28 @@
       <!-- Step Remote Connect Link -->
       <div class="modal-body" id="connect-step-remote" style="display:none;gap:12px;">
         <div style="font-size:13px;color:var(--muted-text);line-height:1.5;">
-          Untuk akun yang login di HP atau komputer lain. Buka link di perangkat itu, pilih platform, lalu beri izin. Tidak perlu login ke Tebar di sana.<br>
+          Untuk akun yang login di HP atau komputer lain. Buka link di perangkat itu, pilih platform, lalu beri izin. Tidak perlu login ke TEBAR di sana.<br>
           Akunnya masuk ke workspace <strong>{{ $wsActiveName }}</strong>.
         </div>
         <div>
-          <div style="font-size:12px;font-weight:600;color:var(--heading);margin-bottom:6px;">Platform</div>
-          <button type="button" style="display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border-radius:8px;border:1px solid #16a34a;background:#f0fdf4;color:#166534;font-size:12.5px;font-weight:600;">
-            <img src="{{ asset('assets/images/whatsapp-logo.avif') }}" alt="" style="width:16px;height:16px;border-radius:9999px;object-fit:cover;" />
-            <span>WhatsApp</span>
-          </button>
+          <div style="font-size:12px;font-weight:600;color:var(--heading);margin-bottom:6px;">Pilih Platform (Instagram tetap via Aiograpi)</div>
+          <div id="remote-platform-list" style="display:flex;flex-wrap:wrap;gap:6px;">
+            <button type="button" class="remote-plat-btn is-selected" data-remote-platform="whatsapp" style="display:inline-flex;align-items:center;gap:6px;padding:6px 11px;border-radius:8px;border:1px solid #16a34a;background:#f0fdf4;color:#166534;font-size:12px;font-weight:600;cursor:pointer;">
+              <img src="{{ asset('assets/images/whatsapp-logo.avif') }}" alt="" style="width:15px;height:15px;border-radius:9999px;object-fit:cover;" />
+              <span>WhatsApp</span>
+            </button>
+            <button type="button" class="remote-plat-btn" data-remote-platform="all_tebar" style="display:inline-flex;align-items:center;gap:6px;padding:6px 11px;border-radius:8px;border:1px solid var(--border);background:#fff;color:var(--heading);font-size:12px;font-weight:600;cursor:pointer;">
+              <span>Semua Sosmed (Tebar)</span>
+            </button>
+            @foreach ($tebarConnectOptions as $pKey => $pMeta)
+              <button type="button" class="remote-plat-btn" data-remote-platform="{{ $pKey }}" style="display:inline-flex;align-items:center;gap:6px;padding:6px 11px;border-radius:8px;border:1px solid var(--border);background:#fff;color:var(--heading);font-size:12px;font-weight:600;cursor:pointer;">
+                <span style="color:{{ $pMeta['color'] }};display:inline-flex;">@include('partials.platform-icon', ['platform' => $pKey, 'size' => 13])</span>
+                <span>{{ $pMeta['label'] }}</span>
+              </button>
+            @endforeach
+          </div>
         </div>
+        <div id="remote-link-error" style="display:none;padding:8px 10px;border-radius:8px;background:#fef2f2;border:1px solid #fecaca;color:#b91c1c;font-size:12px;"></div>
         <div id="remote-link-result" style="display:none;gap:8px;flex-direction:column;">
           <div style="display:flex;gap:8px;">
             <input type="text" id="remote-link-url" readonly style="flex:1;height:36px;padding:0 10px;border:1px solid var(--border);border-radius:8px;font-family:'JetBrains Mono',monospace;font-size:12px;background:#f8fafc;" />
@@ -642,6 +753,8 @@
     window.__TEBAR_WA_BASE__ = @json(url('/api/whatsapp'));
     window.__TEBAR_WA_DELETE_BASE__ = @json(url('/whatsapp/connections'));
     window.__TEBAR_CONNECT_INVITE_URL__ = @json(route('api.connect-invites.store'));
+    window.__TEBAR_CONNECT_LINK_URL__ = @json(route('api.accounts.connect-link'));
+    window.__TEBAR_CONNECT_PLATFORMS__ = @json(\App\Services\TebarAccountService::TEBAR_CONNECT_PLATFORMS);
     window.__TEBAR_WA_NEWSLETTERS_AVAILABLE_URL__ = @json(route('api.whatsapp.newsletters.available'));
     window.__TEBAR_WA_NEWSLETTERS_STORE_URL__ = @json(route('api.whatsapp.newsletters.store'));
     window.__TEBAR_WORKSPACES_LIST__ = @json($workspaceContext['workspaces'] ?? []);
@@ -662,6 +775,7 @@
       const openMobileBtn = document.getElementById('btn-open-connect-modal-mobile');
       const closeBtn = document.getElementById('btn-close-connect-modal');
       const step1 = document.getElementById('connect-step-1');
+      const stepTebar = document.getElementById('connect-step-tebar');
       const stepIg = document.getElementById('connect-step-instagram');
       const stepWaChoice = document.getElementById('connect-step-wa-choice');
       const stepGowaList = document.getElementById('connect-step-gowa-list');
@@ -675,7 +789,7 @@
       let igActiveTab = 'browser';
 
       function hideAllSteps() {
-        [step1, stepIg, stepWaChoice, stepGowaList, stepWaQr, stepRemote, stepNl].forEach((el) => {
+        [step1, stepTebar, stepIg, stepWaChoice, stepGowaList, stepWaQr, stepRemote, stepNl].forEach((el) => {
           if (el) el.style.display = 'none';
         });
       }
@@ -694,13 +808,14 @@
 
       function openModal() {
         showStep(step1);
+        if (modalCard) modalCard.style.maxWidth = '560px';
         modal?.classList.add('open');
       }
 
       function closeModal() {
         stopPoll();
         mainBrowserCtrl?.stop();
-        if (modalCard) modalCard.style.maxWidth = '500px';
+        if (modalCard) modalCard.style.maxWidth = '560px';
         modal?.classList.remove('open');
       }
 
@@ -865,26 +980,233 @@
         loadNewsletters();
       });
 
-      // Remote connect link
-      document.getElementById('btn-open-remote-link-step')?.addEventListener('click', () => showStep(stepRemote));
+      // Tebar Connect Links API (Non-Instagram Platforms)
+      const tebarConnectSupported = Array.isArray(window.__TEBAR_CONNECT_PLATFORMS__)
+        ? window.__TEBAR_CONNECT_PLATFORMS__
+        : ['threads', 'facebook', 'tiktok', 'youtube', 'linkedin', 'linkedin_page', 'x', 'pinterest', 'discord'];
+      let selectedTebarPlatforms = new Set(['threads']);
+
+      const tebarChips = Array.from(document.querySelectorAll('[data-tebar-chip]'));
+      const tebarErrEl = document.getElementById('tebar-connect-error');
+      const tebarLinkBox = document.getElementById('tebar-connect-link-box');
+      const tebarLinkUrl = document.getElementById('tebar-connect-link-url');
+      const tebarOpenTab = document.getElementById('tebar-connect-open-tab');
+      const tebarLinkExp = document.getElementById('tebar-connect-link-exp');
+      const tebarNowBtn = document.getElementById('btn-tebar-connect-now');
+      const tebarCopyBtn = document.getElementById('btn-tebar-connect-copy');
+
+      function renderTebarChips() {
+        tebarChips.forEach((chip) => {
+          const plat = chip.getAttribute('data-tebar-chip') || '';
+          const active = selectedTebarPlatforms.has(plat);
+          chip.style.borderColor = active ? '#ea580c' : 'var(--border)';
+          chip.style.background = active ? '#fff7ed' : '#fff';
+          chip.style.color = active ? '#c2410c' : 'var(--heading)';
+        });
+      }
+
+      function showTebarConnectError(msg) {
+        if (!tebarErrEl) return;
+        if (!msg) {
+          tebarErrEl.style.display = 'none';
+          tebarErrEl.textContent = '';
+        } else {
+          tebarErrEl.style.display = 'block';
+          tebarErrEl.textContent = msg;
+        }
+      }
+
+      function openTebarConnectStep(initialPlatform) {
+        const key = String(initialPlatform || '').toLowerCase().trim();
+        if (key === 'all' || key === 'tebar') {
+          selectedTebarPlatforms = new Set(tebarConnectSupported);
+        } else if (tebarConnectSupported.includes(key)) {
+          selectedTebarPlatforms = new Set([key]);
+        } else {
+          selectedTebarPlatforms = new Set(tebarConnectSupported);
+        }
+        renderTebarChips();
+        showTebarConnectError('');
+        if (tebarLinkBox) tebarLinkBox.style.display = 'none';
+        if (modalCard) modalCard.style.maxWidth = '560px';
+        modal?.classList.add('open');
+        showStep(stepTebar);
+      }
+
+      document.querySelectorAll('[data-tebar-connect-platform]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          openTebarConnectStep(btn.getAttribute('data-tebar-connect-platform'));
+        });
+      });
+
+      tebarChips.forEach((chip) => {
+        chip.addEventListener('click', () => {
+          const plat = chip.getAttribute('data-tebar-chip') || '';
+          if (!plat) return;
+          if (selectedTebarPlatforms.has(plat)) {
+            if (selectedTebarPlatforms.size > 1) selectedTebarPlatforms.delete(plat);
+          } else {
+            selectedTebarPlatforms.add(plat);
+          }
+          renderTebarChips();
+          showTebarConnectError('');
+        });
+      });
+
+      document.getElementById('btn-tebar-select-all')?.addEventListener('click', () => {
+        selectedTebarPlatforms = new Set(tebarConnectSupported);
+        renderTebarChips();
+        showTebarConnectError('');
+      });
+
+      document.getElementById('btn-tebar-connect-back')?.addEventListener('click', () => showStep(step1));
+
+      async function generateTebarConnectLink(redirectNow) {
+        const platforms = Array.from(selectedTebarPlatforms);
+        if (!platforms.length) {
+          showTebarConnectError('Pilih minimal 1 platform untuk dihubungkan.');
+          return;
+        }
+        showTebarConnectError('');
+        if (tebarNowBtn) tebarNowBtn.disabled = true;
+        if (tebarCopyBtn) tebarCopyBtn.disabled = true;
+        const activeBtn = redirectNow ? tebarNowBtn : tebarCopyBtn;
+        const origLabel = activeBtn?.textContent || '';
+        if (activeBtn) activeBtn.textContent = 'Memproses...';
+
+        try {
+          const res = await fetch(window.__TEBAR_CONNECT_LINK_URL__, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-CSRF-TOKEN': csrf },
+            body: JSON.stringify({
+              platforms,
+              workspace_id: window.__TEBAR_ACTIVE_WORKSPACE_ID__,
+            }),
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok || !data.ok || !data.url) {
+            showTebarConnectError(data.message || 'Gagal membuat Tebar Connect Link.');
+            return;
+          }
+
+          if (redirectNow) {
+            window.location.href = data.url;
+            return;
+          }
+
+          if (tebarLinkBox) tebarLinkBox.style.display = 'flex';
+          if (tebarLinkUrl) tebarLinkUrl.value = data.url;
+          if (tebarOpenTab) tebarOpenTab.href = data.url;
+          if (tebarLinkExp) {
+            tebarLinkExp.textContent = `Berlaku hingga ${data.expires_at_wib || data.expires_at || 'selesai digunakan'} (sekali pakai).`;
+          }
+        } catch {
+          showTebarConnectError('Gagal menghubungi server aplikasi.');
+        } finally {
+          if (tebarNowBtn) tebarNowBtn.disabled = false;
+          if (tebarCopyBtn) tebarCopyBtn.disabled = false;
+          if (activeBtn && origLabel) activeBtn.textContent = origLabel;
+        }
+      }
+
+      tebarNowBtn?.addEventListener('click', () => generateTebarConnectLink(true));
+      tebarCopyBtn?.addEventListener('click', () => generateTebarConnectLink(false));
+
+      document.getElementById('btn-copy-tebar-connect-link')?.addEventListener('click', async () => {
+        if (!tebarLinkUrl?.value) return;
+        await navigator.clipboard?.writeText(tebarLinkUrl.value).catch(() => {});
+        const copyBtn = document.getElementById('btn-copy-tebar-connect-link');
+        if (copyBtn) {
+          copyBtn.textContent = 'Tersalin!';
+          setTimeout(() => { copyBtn.textContent = 'Salin'; }, 1600);
+        }
+      });
+
+      // Remote connect link (WhatsApp invite + Tebar Connect platforms)
+      let remoteSelectedPlatform = 'whatsapp';
+      const remotePlatBtns = Array.from(document.querySelectorAll('[data-remote-platform]'));
+      const remoteErrEl = document.getElementById('remote-link-error');
+
+      function updateRemotePlatformSelection(key) {
+        remoteSelectedPlatform = key || 'whatsapp';
+        remotePlatBtns.forEach((b) => {
+          const isMatch = b.getAttribute('data-remote-platform') === remoteSelectedPlatform;
+          if (isMatch) {
+            b.style.borderColor = remoteSelectedPlatform === 'whatsapp' ? '#16a34a' : '#ea580c';
+            b.style.background = remoteSelectedPlatform === 'whatsapp' ? '#f0fdf4' : '#fff7ed';
+            b.style.color = remoteSelectedPlatform === 'whatsapp' ? '#166534' : '#c2410c';
+          } else {
+            b.style.borderColor = 'var(--border)';
+            b.style.background = '#fff';
+            b.style.color = 'var(--heading)';
+          }
+        });
+        if (remoteErrEl) remoteErrEl.style.display = 'none';
+      }
+
+      remotePlatBtns.forEach((b) => {
+        b.addEventListener('click', () => updateRemotePlatformSelection(b.getAttribute('data-remote-platform') || 'whatsapp'));
+      });
+
+      document.getElementById('btn-open-remote-link-step')?.addEventListener('click', () => {
+        document.getElementById('remote-link-result').style.display = 'none';
+        if (remoteErrEl) remoteErrEl.style.display = 'none';
+        showStep(stepRemote);
+      });
       document.getElementById('btn-remote-back')?.addEventListener('click', () => showStep(step1));
       document.getElementById('btn-create-remote-link')?.addEventListener('click', async () => {
-        const res = await fetch(window.__TEBAR_CONNECT_INVITE_URL__, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-CSRF-TOKEN': csrf },
-          body: JSON.stringify({ platform: 'whatsapp', workspace_id: window.__TEBAR_ACTIVE_WORKSPACE_ID__ }),
-        });
-        const data = await res.json().catch(() => ({}));
-        if (res.ok && data.url) {
-          document.getElementById('remote-link-result').style.display = 'flex';
-          document.getElementById('remote-link-url').value = data.url;
-          document.getElementById('remote-link-exp').textContent = `Berlaku hingga ${data.expires_at || '24 jam'}`;
+        const createBtn = document.getElementById('btn-create-remote-link');
+        if (remoteErrEl) remoteErrEl.style.display = 'none';
+        if (createBtn) {
+          createBtn.disabled = true;
+          createBtn.textContent = 'Membuat link...';
+        }
+        try {
+          let res;
+          if (remoteSelectedPlatform === 'whatsapp') {
+            res = await fetch(window.__TEBAR_CONNECT_INVITE_URL__, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-CSRF-TOKEN': csrf },
+              body: JSON.stringify({ platform: 'whatsapp', workspace_id: window.__TEBAR_ACTIVE_WORKSPACE_ID__ }),
+            });
+          } else {
+            const plats = remoteSelectedPlatform === 'all_tebar' ? tebarConnectSupported : [remoteSelectedPlatform];
+            res = await fetch(window.__TEBAR_CONNECT_LINK_URL__, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-CSRF-TOKEN': csrf },
+              body: JSON.stringify({ platforms: plats, workspace_id: window.__TEBAR_ACTIVE_WORKSPACE_ID__ }),
+            });
+          }
+          const data = await res.json().catch(() => ({}));
+          if (res.ok && data.url) {
+            document.getElementById('remote-link-result').style.display = 'flex';
+            document.getElementById('remote-link-url').value = data.url;
+            document.getElementById('remote-link-exp').textContent = `Berlaku hingga ${data.expires_at_wib || data.expires_at || '24 jam'}`;
+          } else if (remoteErrEl) {
+            remoteErrEl.style.display = 'block';
+            remoteErrEl.textContent = data.message || 'Gagal membuat link koneksi.';
+          }
+        } catch {
+          if (remoteErrEl) {
+            remoteErrEl.style.display = 'block';
+            remoteErrEl.textContent = 'Gagal menghubungi server.';
+          }
+        } finally {
+          if (createBtn) {
+            createBtn.disabled = false;
+            createBtn.textContent = 'Buat link';
+          }
         }
       });
       document.getElementById('btn-copy-remote-link')?.addEventListener('click', () => {
         const el = document.getElementById('remote-link-url');
         if (!el) return;
         navigator.clipboard?.writeText(el.value);
+        const copyBtn = document.getElementById('btn-copy-remote-link');
+        if (copyBtn) {
+          copyBtn.textContent = 'Tersalin!';
+          setTimeout(() => { copyBtn.textContent = 'Salin'; }, 1500);
+        }
       });
 
       // WA Newsletter picker
@@ -1800,21 +2122,15 @@
         dualModal?.classList.add('open');
       };
 
-      const extNoteEl = document.getElementById('connect-external-platform-note');
-      const extNameEl = document.getElementById('connect-external-platform-name');
-      const extPlatformLabels = { threads: 'Threads', facebook: 'Facebook', tiktok: 'TikTok' };
-
       function openConnectTarget(target, reloginKey = '') {
         const key = String(target || '').toLowerCase().trim();
         if (key === 'instagram') {
           window.__TEBAR_OPEN_IG_RELOGIN__?.(reloginKey || null);
           return;
         }
-        if (extNoteEl) {
-          extNoteEl.style.display = extPlatformLabels[key] ? 'flex' : 'none';
-          if (extNameEl && extPlatformLabels[key]) {
-            extNameEl.textContent = extPlatformLabels[key];
-          }
+        if (tebarConnectSupported.includes(key) || key === 'tebar') {
+          openTebarConnectStep(key);
+          return;
         }
         openModal();
         if (key === 'whatsapp') {

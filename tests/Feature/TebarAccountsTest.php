@@ -201,4 +201,123 @@ class TebarAccountsTest extends TestCase
             ->assertDontSee('Hubungkan akun lain')
             ->assertDontSee('sidebar-accounts-connect', false);
     }
+
+    public function test_akun_connect_modal_displays_tebar_connect_platforms_without_instagram(): void
+    {
+        Http::fake([
+            'https://api.tebar.app/v1/*' => Http::response(['data' => []], 200),
+        ]);
+
+        $this->get('/akun')
+            ->assertOk()
+            ->assertSee('id="btn-choose-ig-aiograpi"', false)
+            ->assertSee('data-tebar-connect-platform="threads"', false)
+            ->assertSee('data-tebar-connect-platform="facebook"', false)
+            ->assertSee('data-tebar-connect-platform="tiktok"', false)
+            ->assertSee('data-tebar-connect-platform="youtube"', false)
+            ->assertSee('data-tebar-connect-platform="linkedin"', false)
+            ->assertSee('data-tebar-connect-platform="x"', false)
+            ->assertSee('data-tebar-connect-platform="pinterest"', false)
+            ->assertSee('data-tebar-connect-platform="discord"', false)
+            ->assertDontSee('data-tebar-connect-platform="instagram"', false)
+            ->assertDontSee('data-tebar-chip="instagram"', false)
+            ->assertDontSee('publish.tebar.app', false);
+    }
+
+    public function test_create_tebar_connect_link_registers_origin_and_excludes_instagram(): void
+    {
+        Http::fake([
+            'https://api.tebar.app/v1/connect/redirect-origins' => Http::response(['origin' => 'http://localhost'], 201),
+            'https://api.tebar.app/v1/profiles/prof-123/connect-links' => Http::response([
+                'url' => 'https://connect.tebar.app/c/tok_abc123',
+                'profile_id' => 'prof-123',
+                'expires_at' => '2026-12-31T18:00:00Z',
+            ], 201),
+        ]);
+
+        $response = $this->withSession([
+            'tebar_api_key' => 'tb_owner_secret_key',
+            'tebar_profile_id' => 'prof-123',
+        ])->postJson('/api/accounts/connect-link', [
+            'platforms' => ['threads', 'instagram', 'facebook'],
+            'workspace_id' => 'prof-123',
+        ]);
+
+        $response->assertOk()
+            ->assertJson([
+                'ok' => true,
+                'url' => 'https://connect.tebar.app/c/tok_abc123',
+                'profile_id' => 'prof-123',
+                'platforms' => ['threads', 'facebook'],
+            ]);
+
+        Http::assertSent(function ($request) {
+            return $request->url() === 'https://api.tebar.app/v1/connect/redirect-origins'
+                && $request->method() === 'POST'
+                && ! empty($request['origin']);
+        });
+
+        Http::assertSent(function ($request) {
+            return $request->url() === 'https://api.tebar.app/v1/profiles/prof-123/connect-links'
+                && $request->method() === 'POST'
+                && $request['platforms'] === ['threads', 'facebook']
+                && ! in_array('instagram', $request['platforms'], true)
+                && str_contains((string) ($request['redirect_url'] ?? ''), '/akun/connect/callback')
+                && ! empty($request['state']);
+        });
+    }
+
+    public function test_create_tebar_connect_link_rejects_instagram_only_and_handles_owner_key_required(): void
+    {
+        Http::fake([
+            'https://api.tebar.app/v1/connect/redirect-origins' => Http::response([
+                'error' => [
+                    'code' => 'owner_key_required',
+                    'message' => 'Owner API key with write scope required.',
+                ],
+            ], 403),
+        ]);
+
+        $this->withSession([
+            'tebar_api_key' => 'tb_profile_only_key',
+            'tebar_profile_id' => 'prof-123',
+        ])->postJson('/api/accounts/connect-link', [
+            'platform' => 'instagram',
+        ])->assertStatus(422)
+            ->assertJson([
+                'ok' => false,
+                'code' => 'instagram_excluded',
+            ]);
+
+        Http::assertNothingSent();
+
+        $this->withSession([
+            'tebar_api_key' => 'tb_profile_only_key',
+            'tebar_profile_id' => 'prof-123',
+        ])->postJson('/api/accounts/connect-link', [
+            'platform' => 'threads',
+        ])->assertStatus(403)
+            ->assertJson([
+                'ok' => false,
+                'code' => 'owner_key_required',
+            ]);
+    }
+
+    public function test_tebar_connect_callback_clears_state_and_redirects_to_akun(): void
+    {
+        $this->withSession([
+            'tebar_api_key' => 'tb_owner_secret_key',
+            'tebar_profile_id' => 'prof-123',
+            'tebar_connect_state' => 'state_xyz_123',
+        ])->get('/akun/connect/callback?state=state_xyz_123')
+            ->assertRedirect(route('akun.index', ['refresh' => 1]))
+            ->assertSessionHas('tebar_connect_status')
+            ->assertSessionMissing('tebar_connect_state');
+
+        $this->withSession([
+            'tebar_connect_state' => 'state_abc',
+        ])->get('/akun/connect/callback?error=access_denied&error_description=Dibatalkan+oleh+pengguna')
+            ->assertRedirect(route('akun.index', ['refresh' => 1]))
+            ->assertSessionHas('tebar_connect_error', 'Dibatalkan oleh pengguna');
+    }
 }

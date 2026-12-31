@@ -10,6 +10,24 @@ class TebarAccountService
 {
     public const PLATFORM_META = TebarApiClient::PLATFORM_META;
 
+    /**
+     * Platforms supported via Tebar Connect Links API.
+     * Instagram is intentionally excluded because TEBAR uses Aiograpi for Instagram.
+     *
+     * @var list<string>
+     */
+    public const TEBAR_CONNECT_PLATFORMS = [
+        'threads',
+        'facebook',
+        'tiktok',
+        'youtube',
+        'linkedin',
+        'linkedin_page',
+        'x',
+        'pinterest',
+        'discord',
+    ];
+
     public function __construct(
         private readonly TebarApiClient $client,
     ) {}
@@ -254,5 +272,176 @@ class TebarAccountService
             'revoked' => ['revoked', 'Terputus', 'offline', 'off', 4],
             default => ['revoked', ucfirst($rawStatus), 'offline', 'off', 5],
         };
+    }
+
+    /**
+     * Create a single-use Tebar Connect link for the requested platforms (excluding Instagram).
+     *
+     * @param  list<string>  $platforms
+     * @return array<string, mixed>
+     */
+    public function createConnectLink(
+        ?string $overrideKey = null,
+        ?string $overrideProfile = null,
+        array $platforms = [],
+        string $redirectUrl = '',
+        string $state = '',
+        string $origin = '',
+        ?string $requestedProfileId = null,
+    ): array {
+        $normalizedPlatforms = array_values(array_unique(array_filter(array_map(
+            static fn ($p) => strtolower(trim((string) $p)),
+            $platforms,
+        ), static fn ($p) => $p !== '')));
+
+        if ($normalizedPlatforms === ['instagram']) {
+            return [
+                'ok' => false,
+                'status' => 422,
+                'error' => [
+                    'code' => 'instagram_excluded',
+                    'message' => 'Akun Instagram dihubungkan melalui Aiograpi, bukan Tebar Connect.',
+                ],
+            ];
+        }
+
+        $allowedPlatforms = array_values(array_intersect($normalizedPlatforms, self::TEBAR_CONNECT_PLATFORMS));
+        if ($normalizedPlatforms === [] || in_array('all', $normalizedPlatforms, true)) {
+            $allowedPlatforms = self::TEBAR_CONNECT_PLATFORMS;
+        }
+
+        if ($allowedPlatforms === []) {
+            return [
+                'ok' => false,
+                'status' => 422,
+                'error' => [
+                    'code' => 'invalid_platforms',
+                    'message' => 'Pilih minimal 1 platform media sosial yang didukung Tebar Connect (selain Instagram).',
+                ],
+            ];
+        }
+
+        $requestedProfile = $requestedProfileId !== null && trim($requestedProfileId) !== ''
+            ? trim($requestedProfileId)
+            : $overrideProfile;
+
+        $creds = $this->client->resolveEffectiveCredentials($overrideKey, $requestedProfile);
+        $apiKey = $creds['api_key'];
+        $profileId = trim((string) $creds['profile_id']);
+
+        if ($apiKey === '') {
+            return [
+                'ok' => false,
+                'status' => 422,
+                'error' => [
+                    'code' => 'missing_api_key',
+                    'message' => 'API Key Tebar belum dikonfigurasi. Atur di menu Pengaturan terlebih dahulu.',
+                ],
+            ];
+        }
+
+        if ($profileId === '') {
+            return [
+                'ok' => false,
+                'status' => 422,
+                'error' => [
+                    'code' => 'missing_profile_id',
+                    'message' => 'Workspace / Profile ID Tebar belum tersedia.',
+                ],
+            ];
+        }
+
+        // Auto-register redirect origin so callback redirects back cleanly
+        if ($origin !== '') {
+            $originRes = $this->client->request('POST', '/connect/redirect-origins', $apiKey, '', [
+                'origin' => $origin,
+            ]);
+
+            if (! ($originRes['ok'] ?? false) && (($originRes['error']['code'] ?? '') === 'owner_key_required')) {
+                return [
+                    'ok' => false,
+                    'status' => 403,
+                    'error' => [
+                        'code' => 'owner_key_required',
+                        'message' => 'Diperlukan Owner API Key Tebar (scope write) untuk membuat Connect Link dan mendaftarkan origin redirect.',
+                    ],
+                ];
+            }
+        }
+
+        $payload = [
+            'platforms' => $allowedPlatforms,
+        ];
+        if ($redirectUrl !== '') {
+            $payload['redirect_url'] = $redirectUrl;
+        }
+        if ($state !== '') {
+            $payload['state'] = $state;
+        }
+
+        $res = $this->client->request(
+            'POST',
+            '/profiles/'.rawurlencode($profileId).'/connect-links',
+            $apiKey,
+            $profileId,
+            $payload,
+        );
+
+        if (! ($res['ok'] ?? false)) {
+            $code = (string) ($res['error']['code'] ?? 'connect_link_failed');
+            $serverMessage = (string) ($res['error']['message'] ?? 'Gagal membuat link koneksi Tebar.');
+
+            $friendlyMessage = match ($code) {
+                'owner_key_required' => 'Diperlukan Owner API Key Tebar (bukan Profile Key) dengan izin write untuk menghubungkan akun sosial.',
+                'redirect_origin_not_allowed' => "Origin aplikasi ({$origin}) belum diizinkan pada pengaturan Redirect Origins di Tebar.",
+                default => $serverMessage,
+            };
+
+            return [
+                'ok' => false,
+                'status' => (int) ($res['status'] ?? 422),
+                'error' => [
+                    'code' => $code,
+                    'message' => $friendlyMessage,
+                ],
+            ];
+        }
+
+        $rawBody = is_array($res['body'] ?? null) ? $res['body'] : [];
+        $data = is_array($rawBody['data'] ?? null) && ! isset($rawBody['url'])
+            ? $rawBody['data']
+            : $rawBody;
+
+        $expiresAt = is_string($data['expires_at'] ?? null) ? $data['expires_at'] : null;
+        [$expiresWib] = $this->client->formatWib($expiresAt, 'Beberapa menit');
+
+        return [
+            'ok' => true,
+            'status' => (int) ($res['status'] ?? 201),
+            'data' => [
+                'url' => (string) ($data['url'] ?? ''),
+                'profile_id' => (string) ($data['profile_id'] ?? $profileId),
+                'expires_at' => $expiresAt,
+                'expires_at_wib' => $expiresWib,
+                'platforms' => $allowedPlatforms,
+            ],
+        ];
+    }
+
+    public function forgetAccountsCache(?string $overrideKey = null, ?string $overrideProfile = null): void
+    {
+        $creds = $this->client->resolveEffectiveCredentials($overrideKey, $overrideProfile);
+        $apiKey = $creds['api_key'];
+        $profileId = $creds['profile_id'];
+
+        if ($apiKey !== '') {
+            $endpoint = $this->client->baseUrl().'/accounts';
+            Cache::forget('tebar_accounts_'.sha1($endpoint.'|'.$apiKey.'|'.$profileId));
+        }
+
+        if ($profileId !== '') {
+            $authUser = Auth::user();
+            Cache::forget('gowa_norm_accounts:'.md5($profileId.'|'.($authUser?->id ?? 'guest')));
+        }
     }
 }
