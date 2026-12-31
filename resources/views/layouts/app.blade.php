@@ -456,7 +456,7 @@
       const pubBtn = document.getElementById('btn-publikasi-toggle');
       const pubSub = document.getElementById('publikasi-submenu');
       const pubChev = pubBtn?.querySelector('.sidebar-publikasi-chevron');
-      const pubForceOpen = @json(in_array($activeNav ?? '', ['ideas', 'gallery'], true));
+      const pubForceOpen = @json($publikasiActive);
       const setPubOpen = (open) => {
         if (!pubBtn || !pubSub) return;
         pubBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
