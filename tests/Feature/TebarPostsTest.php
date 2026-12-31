@@ -286,6 +286,88 @@ class TebarPostsTest extends TestCase
             && str_ends_with($req->url(), '/v1/posts/post-draft-3'));
     }
 
+    public function test_posts_page_merges_local_aiograpi_schedules_and_supports_edit_and_cancel(): void
+    {
+        $user = User::query()->first();
+        $ws = \App\Models\Workspace::query()->create([
+            'id' => 'ws-local-sched',
+            'name' => 'Local Sched Workspace',
+            'owner_user_id' => $user->id,
+        ]);
+        session(['tebar_profile_id' => $ws->id]);
+
+        $igConn = \App\Models\InstagramConnection::query()->create([
+            'user_id' => $user->id,
+            'workspace_id' => $ws->id,
+            'session_name' => 'ig_sched_list',
+            'username' => 'toko_ig_lokal',
+            'status' => 'active',
+        ]);
+
+        $asset = \App\Models\MediaAsset::recordAsset([
+            'stored_file' => 'sched_thumb.png',
+            'disk_path' => 'gallery_uploads/sched_thumb.png',
+            'original_name' => 'sched_thumb.png',
+            'renamed_name' => 'sched_thumb.png',
+            'mime_type' => 'image/png',
+            'source_type' => 'manual_bulk',
+        ]);
+
+        $sched = \App\Models\RecurringPostSchedule::query()->create([
+            'workspace_id' => $ws->id,
+            'user_id' => $user->id,
+            'title' => 'Caption jadwal Aiograpi',
+            'content' => 'Caption jadwal Aiograpi lengkap',
+            'targets' => [[
+                'account_id' => 'ig_priv:'.$igConn->id,
+                'platform' => 'instagram',
+                'publish_via' => 'aiograpi',
+            ]],
+            'media_asset_ids' => $asset ? [$asset->id] : [],
+            'interval_minutes' => 0,
+            'start_at' => now()->addDay(),
+            'max_runs' => 1,
+            'runs_count' => 0,
+            'status' => \App\Models\RecurringPostSchedule::STATUS_ACTIVE,
+            'next_run_at' => now()->addDay(),
+        ]);
+
+        // 1. Visible even without TEBAR_API_KEY configured
+        config(['services.tebar.api_key' => null, 'services.tebar.profile_id' => $ws->id]);
+
+        $this->getJson('/api/posts')
+            ->assertOk()
+            ->assertJsonPath('source', 'local')
+            ->assertJsonCount(1, 'posts')
+            ->assertJsonPath('posts.0.post_id', 'local_sched:'.$sched->id)
+            ->assertJsonPath('posts.0.publish_via_label', 'Aiograpi')
+            ->assertJsonPath('posts.0.status', 'scheduled')
+            ->assertJsonPath('posts.0.can_edit', true)
+            ->assertJsonPath('posts.0.can_cancel', true);
+
+        $this->get('/posts')
+            ->assertOk()
+            ->assertSee('Aiograpi')
+            ->assertSee('Caption jadwal Aiograpi lengkap');
+
+        // 2. Editable via PATCH /api/posts/local_sched:{id}
+        $this->patchJson('/api/posts/local_sched:'.$sched->id, [
+            'content' => 'Caption jadwal Aiograpi sudah diedit',
+            'scheduled_at' => '2027-02-01T09:30',
+        ])->assertOk()->assertJsonPath('ok', true);
+
+        $this->assertSame('Caption jadwal Aiograpi sudah diedit', $sched->fresh()->content);
+
+        // 3. Cancelable via DELETE /api/posts/local_sched:{id}
+        $this->deleteJson('/api/posts/local_sched:'.$sched->id.'?account_ids=ig_priv:'.$igConn->id)
+            ->assertOk()
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('post.status', 'canceled');
+
+        $this->assertSame(\App\Models\RecurringPostSchedule::STATUS_CANCELED, $sched->fresh()->status);
+        $this->assertNull($sched->fresh()->next_run_at);
+    }
+
     public function test_create_post_and_media_upload_endpoints_proxy_to_tebar_api(): void
     {
         config([

@@ -1042,6 +1042,8 @@
               <span class="post-excerpt">${escapeHtml(post.content || "(Tanpa teks)")}</span>
               <div class="post-meta-row">
                 <span class="post-type-chip">${escapeHtml(post.type_label)}</span>
+                ${post.publish_via_label ? `<span class="post-type-chip" style="${post.publish_via === "gowa" ? "background:#ecfdf5;color:#047857;border-color:#a7f3d0;" : "background:#eef2ff;color:#4338ca;border-color:#c7d2fe;"}">${escapeHtml(post.publish_via_label)}</span>` : ""}
+                ${post.schedule_interval_label ? `<span class="post-type-chip">${escapeHtml(post.schedule_interval_label)}</span>` : ""}
               </div>
             </div>
           </div>
@@ -2146,23 +2148,88 @@
           listEl.innerHTML = `<div style="padding:20px;border:1px dashed var(--border);border-radius:10px;text-align:center;font-size:12.5px;color:var(--muted-text);">Belum ada draft lokal tersimpan di aplikasi.</div>`;
           return;
         }
-        listEl.innerHTML = items.map((d) => {
+        const completedBulkIds = items
+          .filter((d) => d.kind === "bulk" && d.batch_summary?.is_completed)
+          .map((d) => d.id);
+        const cleanupHeaderHtml = completedBulkIds.length > 0
+          ? `<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 12px;border-radius:9px;background:#ecfdf5;border:1px solid #a7f3d0;margin-bottom:2px;">
+               <span style="font-size:12px;font-weight:600;color:#047857;">Ada ${completedBulkIds.length} draft yang sudah 100% terjadwal.</span>
+               <button type="button" class="btn-secondary" style="height:28px;padding:0 10px;font-size:11.5px;color:#047857;border-color:#6ee7b7;" id="btn-cleanup-completed-drafts">Bersihkan yang Selesai</button>
+             </div>`
+          : "";
+
+        listEl.innerHTML = cleanupHeaderHtml + items.map((d) => {
           const badge = d.kind === "bulk" ? `Bulk · ${d.items_count} konten` : "Post Satuan";
+          const bs = d.batch_summary;
+          let progressPillHtml = "";
+          if (bs && bs.total > 0) {
+            if (bs.is_completed) {
+              progressPillHtml = `<span class="badge-status connected" style="font-size:10.5px;padding:2px 8px;"><span class="dot"></span><span>Selesai (${bs.published}/${bs.total} Terjadwal)</span></span>`;
+            } else if (bs.published > 0 || bs.error > 0 || bs.partial > 0) {
+              const errSum = (bs.error || 0) + (bs.partial || 0);
+              const parts = [`${bs.published}/${bs.total} Terjadwal`];
+              if (errSum > 0) parts.push(`${errSum} Error`);
+              progressPillHtml = `<span class="badge-status warning" style="font-size:10.5px;padding:2px 8px;"><span class="dot"></span><span>${escapeHtml(parts.join(" · "))}</span></span>`;
+            }
+          }
+          const reuseBtnHtml = bs && bs.is_completed && typeof cfg.onReuseSetup === "function"
+            ? `<button type="button" class="btn-secondary" style="height:30px;padding:0 10px;font-size:11.5px;" data-reuse-draft="${d.id}" title="Muat pengaturan & kata kunci sebagai batch baru tanpa antrean lama">Batch Baru</button>`
+            : "";
+
           return `
             <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 12px;border:1px solid var(--border);border-radius:10px;background:#fff;">
               <div style="min-width:0;flex:1;">
-                <div style="display:flex;align-items:center;gap:6px;margin-bottom:3px;">
+                <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:3px;">
                   <span class="badge-type" style="font-size:10.5px;padding:1px 7px;">${escapeHtml(badge)}</span>
+                  ${progressPillHtml}
                   <span style="font-size:11px;color:var(--muted-text);">${escapeHtml(d.updated_at_formatted || "")}</span>
                 </div>
                 <div style="font-size:13px;font-weight:600;color:var(--foreground);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(d.title)}</div>
               </div>
               <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
+                ${reuseBtnHtml}
                 <button type="button" class="btn-primary" style="height:30px;padding:0 11px;font-size:12px;" data-load-draft="${d.id}" data-resume-url="${escapeHtml(d.resume_url || "")}">${cfg.onSelectDraft ? "Muat" : "Lanjutkan"}</button>
                 <button type="button" class="btn-secondary" style="height:30px;padding:0 10px;font-size:12px;color:#b91c1c;" data-delete-draft="${d.id}">Hapus</button>
               </div>
             </div>`;
         }).join("");
+
+        listEl.querySelector("#btn-cleanup-completed-drafts")?.addEventListener("click", async (e) => {
+          const btn = e.currentTarget;
+          btn.disabled = true;
+          try {
+            for (const cid of completedBulkIds) {
+              await fetch(`${draftsBase}/${encodeURIComponent(cid)}`, {
+                method: "DELETE",
+                headers: { Accept: "application/json", "X-CSRF-TOKEN": csrfToken() }
+              });
+              if (typeof cfg.onDeletedDraft === "function") cfg.onDeletedDraft(cid);
+            }
+            showToast(`${completedBulkIds.length} draft selesai berhasil dibersihkan.`);
+            await renderList();
+          } catch (err) {
+            showToast(`Gagal membersihkan draft: ${err.message}`);
+            btn.disabled = false;
+          }
+        });
+
+        listEl.querySelectorAll("[data-reuse-draft]").forEach((btn) => {
+          btn.addEventListener("click", async () => {
+            const id = btn.getAttribute("data-reuse-draft");
+            btn.disabled = true;
+            try {
+              const res = await fetch(`${draftsBase}/${encodeURIComponent(id)}`, { headers: { Accept: "application/json" } });
+              const data = await res.json();
+              if (!res.ok || !data.ok || !data.draft) throw new Error(data?.message || "Gagal memuat draft.");
+              cfg.onReuseSetup(data.draft);
+              closeModal();
+            } catch (err) {
+              showToast(`Gagal memuat setup: ${err.message}`);
+            } finally {
+              btn.disabled = false;
+            }
+          });
+        });
 
         listEl.querySelectorAll("[data-load-draft]").forEach((btn) => {
           btn.addEventListener("click", async () => {
@@ -2197,6 +2264,7 @@
                 headers: { Accept: "application/json", "X-CSRF-TOKEN": csrfToken() }
               });
               if (!res.ok) throw new Error(`HTTP ${res.status}`);
+              if (typeof cfg.onDeletedDraft === "function") cfg.onDeletedDraft(Number(id));
               showToast("Draft lokal dihapus.");
               await renderList();
             } catch (err) {
@@ -7129,7 +7197,12 @@
         isBusy = true;
         setProgress(true, `Mengunggah & menjadwalkan item #${item.index}...`, 0, 1);
         const ok = await publishSingleItem(item);
-        await saveBulkDraft({ silent: true });
+        const allDone = batchItems.length > 0 && batchItems.every((it) => it.status === "published");
+        if (allDone) {
+          await cleanupCompletedBulkDraft();
+        } else {
+          await saveBulkDraft({ silent: true });
+        }
         setProgress(true, ok ? `Item #${item.index} berhasil dijadwalkan.` : `Gagal menjadwalkan item #${item.index}.`, 1, 1);
         if (ok) showToast(item.error ? `Item #${item.index} selesai dengan catatan: ${item.error}` : `Item #${item.index} berhasil dijadwalkan.`);
         else if (item.error) showBulkError(`Item #${item.index}: ${item.error}`);
@@ -8082,11 +8155,19 @@
         }
       }
 
+      const allCompleted = batchItems.length > 0 && batchItems.every((it) => it.status === "published");
+      let cleanedCompletedDraft = false;
+      if (allCompleted) {
+        cleanedCompletedDraft = await cleanupCompletedBulkDraft();
+      }
+
       setProgress(
         true,
         failCount > 0
           ? `Selesai: ${successCount} berhasil ${queueLabel}, ${failCount} masih error/sebagian (progres tersimpan ke Draft).`
-          : `Selesai: ${successCount}/${queueItems.length} post berhasil ${queueLabel}.`,
+          : (cleanedCompletedDraft
+              ? `Selesai: ${successCount}/${queueItems.length} post berhasil ${queueLabel} · Draft selesai otomatis dibersihkan.`
+              : `Selesai: ${successCount}/${queueItems.length} post berhasil ${queueLabel}.`),
         queueItems.length,
         queueItems.length
       );
@@ -8155,9 +8236,10 @@
       }
     }
 
-    function applyBulkDraft(draft) {
+    function applyBulkDraft(draft, options = {}) {
+      const asTemplateOnly = Boolean(options && options.asTemplateOnly);
       const p = draft?.payload || {};
-      setActiveBulkDraftId(draft?.id || null);
+      setActiveBulkDraftId(asTemplateOnly ? null : (draft?.id || null));
 
       selectedPlatforms.clear();
       (Array.isArray(p.selected_platforms) ? p.selected_platforms : []).forEach((pk) => selectedPlatforms.add(pk));
@@ -8244,7 +8326,19 @@
         refDropzone?.classList.add("has-file");
       }
 
-      batchItems = Array.isArray(p.batch_items) ? p.batch_items.map((it) => ({ ...it })) : [];
+      batchItems = asTemplateOnly
+        ? []
+        : (Array.isArray(p.batch_items) ? p.batch_items.map((it) => ({ ...it })) : []);
+      if (asTemplateOnly) {
+        batchItems.forEach(() => {});
+        activeBatchStatusFilter = "all";
+        if (autosaveIndicatorEl) {
+          autosaveIndicatorEl.hidden = true;
+          autosaveIndicatorEl.textContent = "";
+        }
+      } else {
+        activeBatchStatusFilter = "all";
+      }
       expandedRows.clear();
 
       renderDynamicDataTable();
@@ -8252,8 +8346,41 @@
       syncTemplateInputsFromActiveTab();
       renderPlatformAndAccounts();
       renderBatchPreviewTable();
-      goToBulkStep(Number(p.current_step) || (batchItems.length > 0 ? 5 : 1), batchItems.length > 0);
-      showToast(`Draft bulk #${draft.id} dimuat.`);
+      if (asTemplateOnly) {
+        goToBulkStep(1);
+        showToast(`Setup draft #${draft.id} dimuat sebagai batch baru.`);
+      } else {
+        goToBulkStep(Number(p.current_step) || (batchItems.length > 0 ? 5 : 1), batchItems.length > 0);
+        showToast(`Draft bulk #${draft.id} dimuat.`);
+      }
+    }
+
+    async function cleanupCompletedBulkDraft() {
+      if (!currentBulkDraftId) {
+        if (autosaveIndicatorEl && batchItems.length > 0) {
+          autosaveIndicatorEl.hidden = false;
+          autosaveIndicatorEl.textContent = `✓ Semua ${batchItems.length}/${batchItems.length} item terjadwal`;
+        }
+        return false;
+      }
+
+      const deleteId = currentBulkDraftId;
+      try {
+        const res = await fetch(`${window.__TEBAR_DRAFTS_API__ || "/api/drafts"}/${encodeURIComponent(deleteId)}`, {
+          method: "DELETE",
+          headers: { Accept: "application/json", "X-CSRF-TOKEN": csrfToken() }
+        });
+        if (!res.ok) return false;
+        setActiveBulkDraftId(null);
+        await bulkDraftsModal.refreshCount();
+        if (autosaveIndicatorEl) {
+          autosaveIndicatorEl.hidden = false;
+          autosaveIndicatorEl.textContent = `✓ Semua ${batchItems.length}/${batchItems.length} item terjadwal · Draft otomatis dibersihkan`;
+        }
+        return true;
+      } catch {
+        return false;
+      }
     }
 
     const bulkDraftsModal = initLocalDraftsModal({
@@ -8264,7 +8391,17 @@
       cancelBtnId: "btn-cancel-bulk-drafts",
       countElId: "bulk-drafts-count",
       kind: "bulk",
-      onSelectDraft: applyBulkDraft
+      onSelectDraft: applyBulkDraft,
+      onReuseSetup: (draft) => applyBulkDraft(draft, { asTemplateOnly: true }),
+      onDeletedDraft: (deletedId) => {
+        if (currentBulkDraftId && Number(currentBulkDraftId) === Number(deletedId)) {
+          setActiveBulkDraftId(null);
+          if (autosaveIndicatorEl) {
+            autosaveIndicatorEl.hidden = true;
+            autosaveIndicatorEl.textContent = "";
+          }
+        }
+      }
     });
 
     let saveDraftInFlight = null;

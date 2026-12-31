@@ -208,6 +208,12 @@
                     <span class="post-excerpt">{{ $post['content'] !== '' ? $post['content'] : '(Tanpa teks)' }}</span>
                     <div class="post-meta-row">
                       <span class="post-type-chip">{{ $post['type_label'] }}</span>
+                      @if (! empty($post['publish_via_label']))
+                        <span class="post-type-chip" style="{{ ($post['publish_via'] ?? '') === 'gowa' ? 'background:#ecfdf5;color:#047857;border-color:#a7f3d0;' : 'background:#eef2ff;color:#4338ca;border-color:#c7d2fe;' }}">{{ $post['publish_via_label'] }}</span>
+                      @endif
+                      @if (! empty($post['schedule_interval_label']))
+                        <span class="post-type-chip">{{ $post['schedule_interval_label'] }}</span>
+                      @endif
                     </div>
                   </div>
                 </div>

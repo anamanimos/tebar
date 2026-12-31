@@ -2,6 +2,9 @@
 
 namespace App\Services;
 
+use App\Http\Controllers\GalleryController;
+use App\Models\MediaAsset;
+use App\Models\RecurringPostSchedule;
 use App\Models\User;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\Auth;
@@ -76,6 +79,38 @@ class TebarPostService
         }
 
         if ($apiKey === '') {
+            if ($this->hasLocalSchedules($profileId)) {
+                $accountsPayload = $this->accountService->listAccounts($overrideKey, $overrideProfile, $forceRefresh);
+                $accountMap = [];
+                foreach ($accountsPayload['accounts'] as $acc) {
+                    if (! empty($acc['id'])) {
+                        $accountMap[$acc['id']] = $acc;
+                    }
+                }
+                $localRows = $this->loadLocalScheduleRows($profileId, $accountMap);
+                if ($localRows !== []) {
+                    if (! empty($filters['counts_only'])) {
+                        return [
+                            'ok' => true,
+                            'filter_counts' => $this->computeFilterCounts($localRows),
+                            'total_rows' => count($localRows),
+                        ];
+                    }
+
+                    $localAllResult = [
+                        'posts' => $localRows,
+                        'accounts' => $accountsPayload['accounts'],
+                        'source' => 'local',
+                        'endpoint' => 'Scheduler Lokal (Aiograpi / GOWA)',
+                        'fetched_at' => $fetchedAt,
+                        'has_api_key' => false,
+                        'profile_id' => $profileId !== '' ? $profileId : null,
+                    ];
+
+                    return $this->filterAndPaginatePosts($localAllResult, $filters, $targetPage, $limit, $fetchAll);
+                }
+            }
+
             return [
                 'posts' => [],
                 'accounts' => [],
@@ -98,9 +133,10 @@ class TebarPostService
             ];
         }
 
-        if ($fetchAll || $hasActiveFilter || ! empty($filters['counts_only'])) {
+        $hasLocalSchedules = $this->hasLocalSchedules($profileId);
+        if ($hasLocalSchedules || $fetchAll || $hasActiveFilter || ! empty($filters['counts_only'])) {
             $allResult = $this->fetchAllPosts($endpoint, $apiKey, $profileId, $overrideKey, $overrideProfile, $forceRefresh, $fetchedAt);
-            if (! $hasActiveFilter && empty($filters['counts_only'])) {
+            if ($fetchAll && ! $hasActiveFilter && empty($filters['counts_only'])) {
                 return $allResult;
             }
 
@@ -389,6 +425,11 @@ class TebarPostService
         }
 
         $normalized = $this->normalizeList($aggregated['raw'] ?? [], $accountMap);
+        $localRows = $this->loadLocalScheduleRows($profileId, $accountMap);
+        if ($localRows !== []) {
+            $normalized = array_merge($localRows, $normalized);
+            usort($normalized, fn (array $a, array $b) => $b['scheduled_ts'] <=> $a['scheduled_ts']);
+        }
         $count = count($normalized);
 
         return [
@@ -421,6 +462,10 @@ class TebarPostService
      */
     public function updatePost(string $id, array $data, ?string $overrideKey = null, ?string $overrideProfile = null): array
     {
+        if (str_starts_with($id, 'local_sched:')) {
+            return $this->updateLocalSchedule($id, $data, $overrideProfile);
+        }
+
         $creds = $this->client->resolveEffectiveCredentials($overrideKey, $overrideProfile);
         if ($creds['api_key'] === '') {
             return [
@@ -454,6 +499,10 @@ class TebarPostService
      */
     public function cancelPost(string $id, ?string $accountIds = null, ?string $overrideKey = null, ?string $overrideProfile = null): array
     {
+        if (str_starts_with($id, 'local_sched:')) {
+            return $this->cancelLocalSchedule($id, $accountIds, $overrideProfile);
+        }
+
         $creds = $this->client->resolveEffectiveCredentials($overrideKey, $overrideProfile);
         if ($creds['api_key'] === '') {
             return [
@@ -495,23 +544,17 @@ class TebarPostService
     public function bulkCancelPosts(array $items, ?string $overrideKey = null, ?string $overrideProfile = null): array
     {
         $creds = $this->client->resolveEffectiveCredentials($overrideKey, $overrideProfile);
-        if ($creds['api_key'] === '') {
-            return [
-                'ok' => false,
-                'status' => 401,
-                'succeeded_count' => 0,
-                'failed_count' => count($items),
-                'errors' => [],
-                'error' => ['code' => 'unconfigured', 'message' => 'TEBAR_API_KEY belum dikonfigurasi.'],
-            ];
-        }
 
         /** @var array<string, array{whole_post: bool, account_ids: array<int, string>, count: int}> $grouped */
         $grouped = [];
+        $hasRemoteTargets = false;
         foreach ($items as $item) {
             $pid = trim((string) ($item['post_id'] ?? ''));
             if ($pid === '') {
                 continue;
+            }
+            if (! str_starts_with($pid, 'local_sched:')) {
+                $hasRemoteTargets = true;
             }
             $aid = trim((string) ($item['account_id'] ?? ''));
             if (! isset($grouped[$pid])) {
@@ -536,17 +579,36 @@ class TebarPostService
             ];
         }
 
+        if ($hasRemoteTargets && $creds['api_key'] === '') {
+            return [
+                'ok' => false,
+                'status' => 401,
+                'succeeded_count' => 0,
+                'failed_count' => count($items),
+                'errors' => [],
+                'error' => ['code' => 'unconfigured', 'message' => 'TEBAR_API_KEY belum dikonfigurasi.'],
+            ];
+        }
+
         $succeededCount = 0;
         $failedCount = 0;
         $errors = [];
 
         foreach ($grouped as $postId => $group) {
-            $path = '/posts/'.urlencode($postId);
-            if (! $group['whole_post'] && $group['account_ids'] !== []) {
-                $path .= '?'.http_build_query(['account_ids' => implode(',', $group['account_ids'])]);
+            if (str_starts_with($postId, 'local_sched:')) {
+                $accountIdsStr = (! $group['whole_post'] && $group['account_ids'] !== [])
+                    ? implode(',', $group['account_ids'])
+                    : null;
+                $res = $this->cancelLocalSchedule($postId, $accountIdsStr, $overrideProfile ?: $creds['profile_id']);
+            } else {
+                $path = '/posts/'.urlencode($postId);
+                if (! $group['whole_post'] && $group['account_ids'] !== []) {
+                    $path .= '?'.http_build_query(['account_ids' => implode(',', $group['account_ids'])]);
+                }
+
+                $res = $this->client->request('DELETE', $path, $creds['api_key'], $creds['profile_id']);
             }
 
-            $res = $this->client->request('DELETE', $path, $creds['api_key'], $creds['profile_id']);
             if ($res['ok']) {
                 $succeededCount += $group['count'];
             } else {
@@ -558,7 +620,7 @@ class TebarPostService
             }
         }
 
-        if ($succeededCount > 0) {
+        if ($succeededCount > 0 && $creds['api_key'] !== '') {
             $this->forgetPostsCache($creds['api_key'], $creds['profile_id']);
         }
 
@@ -936,6 +998,332 @@ class TebarPostService
             'scheduled_at_relative' => $scheduleRelative,
             'scheduled_ts' => $scheduleTs,
             'created_at' => (string) ($post['created_at'] ?? ''),
+        ];
+    }
+
+    /**
+     * Check whether local Aiograpi / GOWA scheduled posts exist for the current workspace.
+     */
+    private function hasLocalSchedules(string $profileId): bool
+    {
+        if (! RecurringPostSchedule::tableReady()) {
+            return false;
+        }
+
+        return RecurringPostSchedule::query()
+            ->accessibleBy(Auth::user(), $profileId !== '' ? $profileId : null)
+            ->exists();
+    }
+
+    /**
+     * Load local Aiograpi / GOWA scheduled posts (RecurringPostSchedule) formatted identically to Tebar post rows.
+     *
+     * @param  array<string, array<string, mixed>>  $accountMap
+     * @return array<int, array<string, mixed>>
+     */
+    private function loadLocalScheduleRows(string $profileId, array $accountMap): array
+    {
+        if (! RecurringPostSchedule::tableReady()) {
+            return [];
+        }
+
+        $schedules = RecurringPostSchedule::query()
+            ->accessibleBy(Auth::user(), $profileId !== '' ? $profileId : null)
+            ->orderByDesc('id')
+            ->limit(300)
+            ->get();
+
+        if ($schedules->isEmpty()) {
+            return [];
+        }
+
+        $allAssetIds = [];
+        foreach ($schedules as $sched) {
+            foreach ((array) ($sched->media_asset_ids ?? []) as $mid) {
+                $intId = (int) $mid;
+                if ($intId > 0) {
+                    $allAssetIds[$intId] = $intId;
+                }
+            }
+        }
+        $assetsById = $allAssetIds !== []
+            ? MediaAsset::query()->whereIn('id', array_values($allAssetIds))->get()->keyBy('id')
+            : collect();
+
+        $rows = [];
+        foreach ($schedules as $schedule) {
+            $targets = is_array($schedule->targets) && $schedule->targets !== [] ? $schedule->targets : [[]];
+            foreach ($targets as $idx => $target) {
+                if (! is_array($target)) {
+                    continue;
+                }
+                $rows[] = $this->normalizeRecurringScheduleRow($schedule, $target, (int) $idx, $accountMap, $assetsById);
+            }
+        }
+
+        usort($rows, fn (array $a, array $b) => $b['scheduled_ts'] <=> $a['scheduled_ts']);
+
+        return $rows;
+    }
+
+    /**
+     * Normalize one target inside a local RecurringPostSchedule into the /posts table row shape.
+     *
+     * @param  array<string, mixed>  $target
+     * @param  array<string, array<string, mixed>>  $accountMap
+     * @param  \Illuminate\Support\Collection<int, MediaAsset>  $assetsById
+     * @return array<string, mixed>
+     */
+    private function normalizeRecurringScheduleRow(
+        RecurringPostSchedule $schedule,
+        array $target,
+        int $index,
+        array $accountMap,
+        mixed $assetsById
+    ): array {
+        $accountId = trim((string) ($target['account_id'] ?? ''));
+        $matchedAccount = $accountMap[$accountId] ?? null;
+
+        $via = strtolower(trim((string) ($target['publish_via'] ?? '')));
+        if ($via === '') {
+            if (str_starts_with($accountId, 'wa:') || str_starts_with($accountId, 'wa_nl:')) {
+                $via = 'gowa';
+            } elseif (str_starts_with($accountId, 'ig_priv:') || (($matchedAccount['provider'] ?? '') === 'aiograpi_instagram')) {
+                $via = 'aiograpi';
+            }
+        }
+
+        $platformKey = strtolower(trim((string) ($target['platform'] ?? ($matchedAccount['platform'] ?? ($via === 'gowa' ? 'whatsapp' : 'instagram')))));
+        $platformInfo = $this->client->platformInfo($platformKey);
+
+        $rawUsername = trim((string) ($matchedAccount['username'] ?? ($target['username'] ?? '')));
+        $username = $rawUsername !== ''
+            ? ((str_starts_with($rawUsername, '@') || str_starts_with($rawUsername, '+') || $platformKey === 'whatsapp') ? $rawUsername : '@'.$rawUsername)
+            : '—';
+
+        $displayName = trim((string) ($matchedAccount['display_name'] ?? ($target['account_name'] ?? ($target['display_name'] ?? ''))));
+        if ($displayName === '') {
+            $displayName = $rawUsername !== '' ? $rawUsername : ($accountId !== '' ? $accountId : $platformInfo['label'].' Account');
+        }
+
+        $fallbackAvatar = $this->client->buildFallbackAvatar($displayName, $platformKey);
+        $avatarUrl = $matchedAccount['avatar_url'] ?? $fallbackAvatar;
+
+        $rowStatus = match ($schedule->status) {
+            RecurringPostSchedule::STATUS_COMPLETED => 'published',
+            RecurringPostSchedule::STATUS_FAILED => 'failed',
+            RecurringPostSchedule::STATUS_CANCELED => 'canceled',
+            RecurringPostSchedule::STATUS_PAUSED => 'draft',
+            default => 'scheduled',
+        };
+        [$statusLabel, $badgeCls, $statusOrder] = $this->mapStatus($rowStatus);
+        if ($schedule->status === RecurringPostSchedule::STATUS_PAUSED) {
+            $statusLabel = 'Dijeda';
+            $badgeCls = 'warning';
+        }
+
+        $isPublished = $rowStatus === 'published';
+        $scheduleMoment = $schedule->next_run_at ?? $schedule->last_run_at ?? $schedule->start_at ?? $schedule->created_at;
+        $scheduleRaw = $scheduleMoment ? $scheduleMoment->toIso8601String() : '';
+        [$scheduleFormatted, $scheduleRelative, $scheduleTs] = $this->client->formatWib($scheduleRaw, 'Segera / Langsung');
+
+        $scheduleInput = '';
+        if ($scheduleMoment) {
+            $scheduleInput = $scheduleMoment->copy()->setTimezone('Asia/Jakarta')->format('Y-m-d\TH:i');
+        }
+
+        $content = trim((string) ($target['content'] ?? ''));
+        if ($content === '') {
+            $content = trim((string) ($schedule->content ?? ''));
+        }
+
+        $mediaUrls = array_values(array_filter(array_map('strval', (array) ($schedule->media_urls ?? []))));
+        $thumbUrl = $mediaUrls[0] ?? null;
+        $mediaCount = count($mediaUrls);
+        $hasVideo = false;
+
+        $assetIds = array_values(array_filter(array_map('intval', (array) ($schedule->media_asset_ids ?? []))));
+        if ($assetIds !== []) {
+            $mediaCount = max($mediaCount, count($assetIds));
+            foreach ($assetIds as $aid) {
+                $asset = $assetsById->get($aid);
+                if (! $asset) {
+                    continue;
+                }
+                if (GalleryController::isVideoAsset($asset)) {
+                    $hasVideo = true;
+                }
+                if ($thumbUrl === null) {
+                    $thumbUrl = route('gallery.preview', $asset);
+                }
+            }
+        }
+
+        $postType = 'text';
+        if ($mediaCount > 1 && ! $hasVideo) {
+            $postType = 'carousel';
+        } elseif ($hasVideo) {
+            $postType = 'video';
+        } elseif ($mediaCount > 0) {
+            $postType = 'image';
+        }
+        $typeLabel = match ($postType) {
+            'image' => 'Foto',
+            'video' => 'Video',
+            'carousel' => 'Carousel',
+            default => 'Teks',
+        };
+
+        $canModify = in_array($rowStatus, ['scheduled', 'draft'], true);
+        $targetKey = $accountId !== '' ? $accountId : (string) $index;
+
+        return [
+            'id' => 'local_sched:'.$schedule->id.'::'.$targetKey,
+            'post_id' => 'local_sched:'.$schedule->id,
+            'target_id' => $targetKey,
+            'account_id' => $accountId,
+            'account_ids' => $accountId !== '' ? [$accountId] : [],
+            'display_name' => $displayName,
+            'username' => $username,
+            'avatar_url' => $avatarUrl,
+            'fallback_avatar' => $fallbackAvatar,
+            'platform' => $platformKey,
+            'platform_label' => $platformInfo['label'],
+            'platform_css' => $platformInfo['css'],
+            'publish_via' => $via !== '' ? $via : 'local',
+            'publish_via_label' => $via === 'aiograpi' ? 'Aiograpi' : ($via === 'gowa' ? 'GOWA' : 'Lokal'),
+            'is_local_schedule' => true,
+            'schedule_interval_label' => (int) $schedule->interval_minutes > 0 ? $schedule->intervalHumanLabel() : null,
+            'content' => $content,
+            'type' => $postType,
+            'type_label' => $typeLabel,
+            'media_count' => $mediaCount,
+            'media_urls' => $mediaUrls,
+            'thumb_url' => $thumbUrl,
+            'status' => $rowStatus,
+            'schedule_state' => $rowStatus === 'scheduled' ? 'scheduled' : 'unscheduled',
+            'status_label' => $statusLabel,
+            'badge_class' => $badgeCls,
+            'status_order' => $statusOrder,
+            'is_published' => $isPublished,
+            'can_edit' => $canModify,
+            'can_cancel' => $canModify,
+            'permalink' => null,
+            'error_message' => $schedule->last_error,
+            'scheduled_at' => $scheduleRaw,
+            'scheduled_at_input' => $scheduleInput,
+            'scheduled_at_formatted' => $scheduleFormatted,
+            'scheduled_at_relative' => $scheduleRelative,
+            'scheduled_ts' => $scheduleTs,
+            'created_at' => $schedule->created_at ? $schedule->created_at->toIso8601String() : '',
+        ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     * @return array{ok: bool, status: int, body: array<string, mixed>, error: array{code: string, message: string}|null}
+     */
+    private function updateLocalSchedule(string $compositeId, array $data, ?string $overrideProfile = null): array
+    {
+        if (! RecurringPostSchedule::tableReady()) {
+            return ['ok' => false, 'status' => 404, 'body' => [], 'error' => ['code' => 'not_found', 'message' => 'Jadwal lokal tidak ditemukan.']];
+        }
+
+        $scheduleId = (int) substr($compositeId, strlen('local_sched:'));
+        $creds = $this->client->resolveEffectiveCredentials(null, $overrideProfile);
+        $profileId = $creds['profile_id'];
+
+        $schedule = RecurringPostSchedule::query()
+            ->accessibleBy(Auth::user(), $profileId !== '' ? $profileId : null)
+            ->find($scheduleId);
+
+        if (! $schedule) {
+            return ['ok' => false, 'status' => 404, 'body' => [], 'error' => ['code' => 'not_found', 'message' => 'Jadwal lokal tidak ditemukan atau tidak memiliki akses.']];
+        }
+
+        if ($schedule->status === RecurringPostSchedule::STATUS_COMPLETED) {
+            return ['ok' => false, 'status' => 409, 'body' => [], 'error' => ['code' => 'post_not_editable', 'message' => 'Jadwal yang sudah selesai tidak dapat diedit.']];
+        }
+
+        $updates = [];
+        if (array_key_exists('content', $data)) {
+            $content = trim((string) $data['content']);
+            $updates['content'] = $content !== '' ? $content : null;
+            if ($content !== '') {
+                $updates['title'] = Str::limit($content, 90);
+            }
+        }
+        if (! empty($data['scheduled_at'])) {
+            $dt = Carbon::parse((string) $data['scheduled_at'], 'Asia/Jakarta')->setTimezone(config('app.timezone', 'UTC'));
+            $updates['start_at'] = $dt;
+            $updates['next_run_at'] = $dt;
+        }
+
+        if ($updates !== []) {
+            $schedule->update($updates);
+        }
+
+        return [
+            'ok' => true,
+            'status' => 200,
+            'body' => ['data' => ['id' => $compositeId]],
+            'error' => null,
+        ];
+    }
+
+    /**
+     * @return array{ok: bool, status: int, body: array<string, mixed>, error: array{code: string, message: string}|null}
+     */
+    private function cancelLocalSchedule(string $compositeId, ?string $accountIds = null, ?string $overrideProfile = null): array
+    {
+        if (! RecurringPostSchedule::tableReady()) {
+            return ['ok' => false, 'status' => 404, 'body' => [], 'error' => ['code' => 'not_found', 'message' => 'Jadwal lokal tidak ditemukan.']];
+        }
+
+        $scheduleId = (int) substr($compositeId, strlen('local_sched:'));
+        $creds = $this->client->resolveEffectiveCredentials(null, $overrideProfile);
+        $profileId = $creds['profile_id'];
+
+        $schedule = RecurringPostSchedule::query()
+            ->accessibleBy(Auth::user(), $profileId !== '' ? $profileId : null)
+            ->find($scheduleId);
+
+        if (! $schedule) {
+            return ['ok' => false, 'status' => 404, 'body' => [], 'error' => ['code' => 'not_found', 'message' => 'Jadwal lokal tidak ditemukan atau tidak memiliki akses.']];
+        }
+
+        $cancelIds = array_values(array_filter(array_map('trim', explode(',', (string) ($accountIds ?? '')))));
+        $targets = is_array($schedule->targets) ? $schedule->targets : [];
+
+        if ($cancelIds !== [] && count($targets) > 1) {
+            $remaining = array_values(array_filter($targets, function (mixed $t) use ($cancelIds): bool {
+                $aid = is_array($t) ? trim((string) ($t['account_id'] ?? '')) : '';
+
+                return $aid === '' || ! in_array($aid, $cancelIds, true);
+            }));
+
+            if ($remaining !== []) {
+                $schedule->update(['targets' => $remaining]);
+
+                return [
+                    'ok' => true,
+                    'status' => 200,
+                    'body' => ['data' => ['id' => $compositeId, 'status' => 'active']],
+                    'error' => null,
+                ];
+            }
+        }
+
+        $schedule->update([
+            'status' => RecurringPostSchedule::STATUS_CANCELED,
+            'next_run_at' => null,
+        ]);
+
+        return [
+            'ok' => true,
+            'status' => 200,
+            'body' => ['data' => ['id' => $compositeId, 'status' => 'canceled']],
+            'error' => null,
         ];
     }
 

@@ -66,6 +66,39 @@ class LocalDraft extends Model
                 : route('posts.create', ['draft' => $this->id]),
         ];
 
+        if ($this->kind === 'bulk') {
+            $batchItems = is_array($this->payload['batch_items'] ?? null) ? $this->payload['batch_items'] : [];
+            $total = count($batchItems);
+            $counts = ['published' => 0, 'partial' => 0, 'error' => 0, 'ready' => 0, 'pending' => 0];
+            foreach ($batchItems as $it) {
+                if (! is_array($it)) {
+                    continue;
+                }
+                $st = (string) ($it['status'] ?? 'pending');
+                if ($st === 'published') {
+                    $counts['published']++;
+                } elseif ($st === 'partial') {
+                    $counts['partial']++;
+                } elseif ($st === 'error') {
+                    $counts['error']++;
+                } elseif ($st === 'ready') {
+                    $counts['ready']++;
+                } else {
+                    $counts['pending']++;
+                }
+            }
+
+            $data['batch_summary'] = [
+                'total' => $total,
+                'published' => $counts['published'],
+                'partial' => $counts['partial'],
+                'error' => $counts['error'],
+                'ready' => $counts['ready'],
+                'pending' => $counts['pending'],
+                'is_completed' => $total > 0 && $counts['published'] === $total,
+            ];
+        }
+
         if ($includePayload) {
             $data['payload'] = is_array($this->payload) ? $this->payload : [];
         }

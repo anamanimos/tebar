@@ -854,4 +854,30 @@ class TebarBulkPostTest extends TestCase
             ->assertJsonPath('succeeded_account_ids', ['acc-tebar-ok'])
             ->assertJsonPath('failed_account_ids', ['ig_priv:'.$igConn->id]);
     }
+
+    public function test_local_drafts_api_includes_bulk_batch_summary_counts(): void
+    {
+        $draftRes = $this->postJson('/api/drafts', [
+            'kind' => 'bulk',
+            'items_count' => 3,
+            'payload' => [
+                'batch_items' => [
+                    ['uid' => 'i1', 'status' => 'published'],
+                    ['uid' => 'i2', 'status' => 'published'],
+                    ['uid' => 'i3', 'status' => 'published'],
+                ],
+            ],
+        ])->assertCreated()
+            ->assertJsonPath('draft.batch_summary.total', 3)
+            ->assertJsonPath('draft.batch_summary.published', 3)
+            ->assertJsonPath('draft.batch_summary.is_completed', true);
+
+        $this->getJson('/api/drafts?kind=bulk')
+            ->assertOk()
+            ->assertJsonPath('drafts.0.batch_summary.total', 3)
+            ->assertJsonPath('drafts.0.batch_summary.is_completed', true);
+
+        $draftId = $draftRes->json('draft.id');
+        $this->deleteJson('/api/drafts/'.$draftId)->assertOk();
+    }
 }

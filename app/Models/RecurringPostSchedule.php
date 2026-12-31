@@ -18,6 +18,8 @@ class RecurringPostSchedule extends Model
 
     public const STATUS_FAILED = 'failed';
 
+    public const STATUS_CANCELED = 'canceled';
+
     protected $fillable = [
         'workspace_id',
         'user_id',
