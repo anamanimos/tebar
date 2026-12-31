@@ -21,6 +21,7 @@ use App\Http\Controllers\MenuBuilderController;
 use App\Http\Controllers\PostController;
 use App\Http\Controllers\SettingsController;
 use App\Http\Controllers\SsoController;
+use App\Http\Controllers\StatisticsController;
 use App\Http\Controllers\WhatsappController;
 use App\Http\Controllers\WaTemplateController;
 use App\Http\Controllers\WorkspaceController;
@@ -153,6 +154,12 @@ Route::middleware(['auth', 'active.user'])->group(function () {
     // Halaman Khusus Log Aktivitas & Engagement Warm-Up
     Route::get('/logs', [ActivityLogController::class, 'index'])->name('logs.index');
     Route::get('/api/logs', [ActivityLogController::class, 'apiIndex'])->name('api.logs.index');
+
+    // Halaman Statistik Instagram (Aiograpi)
+    Route::get('/statistics', [StatisticsController::class, 'index'])->name('statistics.index');
+    Route::get('/api/statistics', [StatisticsController::class, 'data'])->name('api.statistics.data');
+    Route::post('/api/statistics/sync', [StatisticsController::class, 'sync'])->name('api.statistics.sync');
+    Route::get('/api/statistics/stories/{storyPk}/viewers', [StatisticsController::class, 'storyViewers'])->name('api.statistics.story_viewers');
 
     // WhatsApp & Inbox Routes
     Route::post('/api/whatsapp/connect', [WhatsappController::class, 'startConnect'])->name('api.whatsapp.connect');
