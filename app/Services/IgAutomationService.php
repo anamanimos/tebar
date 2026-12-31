@@ -829,7 +829,13 @@ class IgAutomationService
         }
 
         $maxHour = max(1, min(60, (int) ($data['max_likes_per_hour'] ?? 10)));
+        $minHour = array_key_exists('min_likes_per_hour', $data) && $data['min_likes_per_hour'] !== null && $data['min_likes_per_hour'] !== ''
+            ? max(1, min($maxHour, (int) $data['min_likes_per_hour']))
+            : $maxHour;
         $maxDay = max(1, min(500, (int) ($data['max_likes_per_day'] ?? 60)));
+        $minDay = array_key_exists('min_likes_per_day', $data) && $data['min_likes_per_day'] !== null && $data['min_likes_per_day'] !== ''
+            ? max(1, min($maxDay, (int) $data['min_likes_per_day']))
+            : $maxDay;
         $minDelay = max(30, min(3600, (int) ($data['delay_min_seconds'] ?? 180)));
         $maxDelay = max($minDelay, min(7200, (int) ($data['delay_max_seconds'] ?? 480)));
 
@@ -854,7 +860,7 @@ class IgAutomationService
             $rule->webhook_secret = 'whsec_'.Str::random(36);
         }
 
-        $rule->fill([
+        $fill = [
             'workspace_id' => $conn->workspace_id,
             'user_id' => $rule->user_id ?: $actor?->id,
             'reply_mode' => 'template',
@@ -878,7 +884,13 @@ class IgAutomationService
             'skip_private_accounts' => array_key_exists('skip_private_accounts', $data) ? (bool) $data['skip_private_accounts'] : true,
             'scroll_cursor' => $rule->scroll_source === $source ? $rule->scroll_cursor : null,
             'next_run_at' => $enable ? now() : null,
-        ]);
+        ];
+        if (Schema::hasColumn('ig_automation_rules', 'min_likes_per_hour')) {
+            $fill['min_likes_per_hour'] = $minHour;
+            $fill['min_likes_per_day'] = $minDay;
+            $fill['daily_rate_state'] = null;
+        }
+        $rule->fill($fill);
         $rule->save();
 
         return $rule->fresh();
@@ -974,7 +986,13 @@ class IgAutomationService
         $maxFollowHour = max(1, min(30, (int) ($data['max_follows_per_hour'] ?? 5)));
         $maxFollowDay = max(1, min(150, (int) ($data['max_follows_per_day'] ?? 25)));
         $maxLikeHour = max(1, min(60, (int) ($data['max_likes_per_hour'] ?? 10)));
-        $maxLikeDay = max(1, min(300, (int) ($data['max_likes_per_day'] ?? 60)));
+        $minLikeHour = array_key_exists('min_likes_per_hour', $data) && $data['min_likes_per_hour'] !== null && $data['min_likes_per_hour'] !== ''
+            ? max(1, min($maxLikeHour, (int) $data['min_likes_per_hour']))
+            : $maxLikeHour;
+        $maxLikeDay = max(1, min(500, (int) ($data['max_likes_per_day'] ?? 60)));
+        $minLikeDay = array_key_exists('min_likes_per_day', $data) && $data['min_likes_per_day'] !== null && $data['min_likes_per_day'] !== ''
+            ? max(1, min($maxLikeDay, (int) $data['min_likes_per_day']))
+            : $maxLikeDay;
         $likesPerTarget = max(1, min(3, (int) ($data['likes_per_target'] ?? 2)));
         $minDelay = max(45, min(3600, (int) ($data['delay_min_seconds'] ?? 180)));
         $maxDelay = max($minDelay, min(7200, (int) ($data['delay_max_seconds'] ?? 420)));
@@ -993,7 +1011,7 @@ class IgAutomationService
             $rule->webhook_secret = 'whsec_'.Str::random(36);
         }
 
-        $rule->fill([
+        $fill = [
             'workspace_id' => $conn->workspace_id,
             'user_id' => $rule->user_id ?: $actor?->id,
             'reply_mode' => 'template',
@@ -1027,7 +1045,13 @@ class IgAutomationService
             'active_start_time' => $startTime,
             'active_end_time' => $endTime,
             'next_run_at' => $enable ? now() : null,
-        ]);
+        ];
+        if (Schema::hasColumn('ig_automation_rules', 'min_likes_per_hour')) {
+            $fill['min_likes_per_hour'] = $minLikeHour;
+            $fill['min_likes_per_day'] = $minLikeDay;
+            $fill['daily_rate_state'] = null;
+        }
+        $rule->fill($fill);
         $rule->save();
 
         if ($rule->target_group_id === null && $autoCreateGroup && IgDmTargetGroup::tableReady()) {
@@ -1094,8 +1118,10 @@ class IgAutomationService
                 continue;
             }
 
+            $likeCaps = $this->resolveEffectiveLikeCaps($rule, $now);
+
             $hourlyCount = $this->countScrollLikesSince($conn->id, $now->copy()->subHour());
-            $maxHour = max(1, (int) $rule->max_likes_per_hour);
+            $maxHour = $likeCaps['hour_cap'];
             if ($hourlyCount >= $maxHour) {
                 $oldest = IgAutomationLog::query()
                     ->where('instagram_connection_id', $conn->id)
@@ -1116,7 +1142,7 @@ class IgAutomationService
 
             $dayStartUtc = $now->copy()->setTimezone('Asia/Jakarta')->startOfDay()->setTimezone(config('app.timezone', 'UTC'));
             $dailyCount = $this->countScrollLikesSince($conn->id, $dayStartUtc);
-            $maxDay = max(1, (int) $rule->max_likes_per_day);
+            $maxDay = $likeCaps['day_cap'];
             if ($dailyCount >= $maxDay) {
                 $tomorrowWib = $now->copy()->setTimezone('Asia/Jakarta')->addDay()->startOfDay();
                 $resumeWib = $this->parseTimeOnDateWib((string) ($rule->active_start_time ?: '08:00'), $tomorrowWib);
@@ -1539,9 +1565,14 @@ class IgAutomationService
                 && $this->countGrowthEventsSince($conn->id, 'growth.follow', $now->copy()->subHour()) < max(1, (int) ($rule->max_follows_per_hour ?? 5))
                 && $this->countGrowthEventsSince($conn->id, 'growth.follow', $dayStartUtc) < max(1, (int) ($rule->max_follows_per_day ?? 25));
 
-            $canLike = $wantLike
-                && $this->countGrowthEventsSince($conn->id, 'growth.like', $now->copy()->subHour()) < max(1, (int) ($rule->max_likes_per_hour ?? 10))
-                && $this->countGrowthEventsSince($conn->id, 'growth.like', $dayStartUtc) < max(1, (int) ($rule->max_likes_per_day ?? 60));
+            $likeCaps = $this->resolveEffectiveLikeCaps($rule, $now);
+            $likeHourCount = $this->countGrowthEventsSince($conn->id, 'growth.like', $now->copy()->subHour());
+            $likeDayCount = $this->countGrowthEventsSince($conn->id, 'growth.like', $dayStartUtc);
+            $likeBudgetNow = min(
+                max(0, $likeCaps['hour_cap'] - $likeHourCount),
+                max(0, $likeCaps['day_cap'] - $likeDayCount)
+            );
+            $canLike = $wantLike && $likeBudgetNow > 0;
 
             if (! $canFollow && ! $canLike) {
                 $rule->update(['next_run_at' => $now->copy()->addMinutes(12)->addSeconds(random_int(10, 60))]);
@@ -1641,7 +1672,7 @@ class IgAutomationService
                 if ($mediasRes['ok'] ?? false) {
                     $medias = $this->extractMediaCandidatesFromScrollResult($mediasRes['result'] ?? []);
                     $unliked = array_values(array_filter($medias, fn (array $m) => empty($m['has_liked']) && ! empty($m['id'] ?? $m['pk'] ?? null)));
-                    $maxPosts = max(1, min(3, (int) ($rule->likes_per_target ?? 2)));
+                    $maxPosts = max(1, min(3, (int) ($rule->likes_per_target ?? 2), $likeBudgetNow));
                     $pickedMedias = array_slice($unliked, 0, $maxPosts);
 
                     foreach ($pickedMedias as $pm) {
@@ -1739,6 +1770,52 @@ class IgAutomationService
         }
 
         return $summary;
+    }
+
+    /**
+     * Resolve organic per-hour and per-day like limits within [min..max] so hourly and daily totals vary naturally.
+     *
+     * @return array{hour_cap: int, day_cap: int}
+     */
+    public function resolveEffectiveLikeCaps(IgAutomationRule $rule, Carbon $now): array
+    {
+        $maxHour = max(1, min(60, (int) ($rule->max_likes_per_hour ?? 10)));
+        $minHour = max(1, min($maxHour, (int) ($rule->min_likes_per_hour ?? $maxHour)));
+        $maxDay = max(1, min(500, (int) ($rule->max_likes_per_day ?? 60)));
+        $minDay = max(1, min($maxDay, (int) ($rule->min_likes_per_day ?? $maxDay)));
+
+        $wib = $now->copy()->setTimezone('Asia/Jakarta');
+        $wibDay = $wib->format('Y-m-d');
+        $wibHour = $wib->format('Y-m-d H');
+
+        $state = is_array($rule->daily_rate_state) ? $rule->daily_rate_state : [];
+        $dirty = false;
+
+        $dayCap = isset($state['day_cap']) ? (int) $state['day_cap'] : null;
+        if (($state['day'] ?? '') !== $wibDay || $dayCap === null || $dayCap < $minDay || $dayCap > $maxDay) {
+            $dayCap = $maxDay > $minDay ? random_int($minDay, $maxDay) : $maxDay;
+            $state['day'] = $wibDay;
+            $state['day_cap'] = $dayCap;
+            $dirty = true;
+        }
+
+        $hourCap = isset($state['hour_cap']) ? (int) $state['hour_cap'] : null;
+        if (($state['hour'] ?? '') !== $wibHour || $hourCap === null || $hourCap < $minHour || $hourCap > $maxHour) {
+            $hourCap = $maxHour > $minHour ? random_int($minHour, $maxHour) : $maxHour;
+            $state['hour'] = $wibHour;
+            $state['hour_cap'] = $hourCap;
+            $dirty = true;
+        }
+
+        if ($dirty && $rule->exists && Schema::hasColumn('ig_automation_rules', 'daily_rate_state')) {
+            $rule->daily_rate_state = $state;
+            $rule->save();
+        }
+
+        return [
+            'hour_cap' => $hourCap,
+            'day_cap' => $dayCap,
+        ];
     }
 
     private function countGrowthEventsSince(int $connectionId, string $eventType, CarbonInterface $since): int

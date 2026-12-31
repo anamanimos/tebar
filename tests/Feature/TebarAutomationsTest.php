@@ -910,4 +910,145 @@ class TebarAutomationsTest extends TestCase
         $this->assertSame('suspended', $ig->fresh()->status);
         $this->assertSame('active', $ig2->fresh()->status);
     }
+
+    public function test_randomized_hourly_and_daily_like_caps_are_persisted_and_enforced(): void
+    {
+        $user = User::factory()->admin()->create();
+        $this->actingAs($user);
+
+        $ws = Workspace::query()->create(['id' => 'ws-rand-like', 'owner_id' => $user->id, 'name' => 'WS Random Like', 'is_default' => true]);
+        $this->session(['tebar_profile_id' => $ws->id]);
+
+        config([
+            'services.tebar.api_key' => null,
+            'services.aiograpi.base_url' => 'https://aiograpi.nams.my.id',
+            'services.aiograpi.api_key' => 'aio_rand_key',
+        ]);
+
+        $ig = InstagramConnection::query()->create([
+            'user_id' => $user->id,
+            'workspace_id' => $ws->id,
+            'session_name' => 'ig_rand_like_test',
+            'ig_user_id' => '555666777',
+            'username' => 'toko_rand_like',
+            'display_name' => 'Toko Rand Like',
+            'status' => 'active',
+            'connected_at' => now(),
+        ]);
+
+        // 1. Save auto_growth rule with min/max hourly & daily like ranges
+        $grRes = $this->postJson('/api/automations/instagram/rules', [
+            'instagram_connection_id' => $ig->id,
+            'type' => 'auto_growth',
+            'is_enabled' => true,
+            'growth_actions' => ['follow' => true, 'like' => true],
+            'discovery_sources' => [['keyword' => 'osismalang', 'source' => 'hashtag_recent']],
+            'auto_create_group' => false,
+            'ai_filter_enabled' => false,
+            'blacklist_keywords' => [],
+            'max_follows_per_hour' => 5,
+            'max_follows_per_day' => 25,
+            'min_likes_per_hour' => 3,
+            'max_likes_per_hour' => 9,
+            'min_likes_per_day' => 20,
+            'max_likes_per_day' => 50,
+            'likes_per_target' => 2,
+            'delay_min_seconds' => 180,
+            'delay_max_seconds' => 420,
+            'active_hours_enabled' => false,
+        ])->assertOk()
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('rule.min_likes_per_hour', 3)
+            ->assertJsonPath('rule.max_likes_per_hour', 9)
+            ->assertJsonPath('rule.min_likes_per_day', 20)
+            ->assertJsonPath('rule.max_likes_per_day', 50);
+
+        $grRule = IgAutomationRule::query()->findOrFail($grRes->json('rule.id'));
+
+        // 2. Save scroll_like rule with min/max hourly & daily like ranges
+        $slRes = $this->postJson('/api/automations/instagram/rules', [
+            'instagram_connection_id' => $ig->id,
+            'type' => 'scroll_like',
+            'is_enabled' => true,
+            'scroll_source' => 'feed',
+            'min_likes_per_hour' => 2,
+            'max_likes_per_hour' => 7,
+            'min_likes_per_day' => 15,
+            'max_likes_per_day' => 45,
+            'delay_min_seconds' => 180,
+            'delay_max_seconds' => 420,
+            'active_hours_enabled' => false,
+        ])->assertOk()
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('rule.min_likes_per_hour', 2)
+            ->assertJsonPath('rule.max_likes_per_hour', 7)
+            ->assertJsonPath('rule.min_likes_per_day', 15)
+            ->assertJsonPath('rule.max_likes_per_day', 45);
+
+        $slRule = IgAutomationRule::query()->findOrFail($slRes->json('rule.id'));
+
+        // 3. Verify resolveEffectiveLikeCaps draws within [min..max] and persists daily_rate_state for current day/hour
+        $service = app(\App\Services\IgAutomationService::class);
+        $nowWib = Carbon::create(2026, 12, 31, 14, 15, 0, 'Asia/Jakarta');
+        $caps1 = $service->resolveEffectiveLikeCaps($grRule, $nowWib);
+
+        $this->assertGreaterThanOrEqual(3, $caps1['hour_cap']);
+        $this->assertLessThanOrEqual(9, $caps1['hour_cap']);
+        $this->assertGreaterThanOrEqual(20, $caps1['day_cap']);
+        $this->assertLessThanOrEqual(50, $caps1['day_cap']);
+
+        $grRule->refresh();
+        $this->assertSame('2026-12-31', $grRule->daily_rate_state['day'] ?? null);
+        $this->assertSame($caps1['day_cap'], $grRule->daily_rate_state['day_cap'] ?? null);
+        $this->assertSame('2026-12-31 14', $grRule->daily_rate_state['hour'] ?? null);
+        $this->assertSame($caps1['hour_cap'], $grRule->daily_rate_state['hour_cap'] ?? null);
+
+        // Same day & hour returns same persisted targets
+        $capsSame = $service->resolveEffectiveLikeCaps($grRule, $nowWib->copy()->addMinutes(10));
+        $this->assertSame($caps1, $capsSame);
+
+        // 4. Verify processDueScrollLikeRules respects the randomized day_cap below max_likes_per_day (e.g., stops at 16 even though max_likes_per_day = 45)
+        Carbon::setTestNow($nowWib->copy()->utc());
+        $slRule->update([
+            'daily_rate_state' => [
+                'day' => '2026-12-31',
+                'day_cap' => 16,
+                'hour' => '2026-12-31 14',
+                'hour_cap' => 5,
+            ],
+            'next_run_at' => now()->subMinute(),
+        ]);
+
+        // Seed 16 sent scroll.like logs today (well below max_likes_per_day=45, right at day_cap=16)
+        for ($i = 1; $i <= 16; $i++) {
+            \App\Models\IgAutomationLog::query()->create([
+                'workspace_id' => $ws->id,
+                'instagram_connection_id' => $ig->id,
+                'rule_id' => $slRule->id,
+                'event_type' => 'scroll.like',
+                'status' => 'sent',
+                'external_item_id' => 'seed_media_' . $i,
+                'executed_at' => now()->subMinutes(10),
+            ]);
+        }
+
+        Http::fake([
+            '*' => Http::response(['ok' => true, 'result' => []], 200),
+        ]);
+
+        $this->artisan('ig-scroll-like:process')->assertSuccessful();
+
+        // Must NOT call Aiograpi media_like or feed because today's randomized day_cap (16) is already reached
+        Http::assertNothingSent();
+
+        // 5. Verify /automations page renders the new min/max like controls cleanly
+        $this->get('/automations')
+            ->assertOk()
+            ->assertSee('modal-gr-like-hour-min', false)
+            ->assertSee('modal-gr-like-day-min', false)
+            ->assertSee('modal-sl-min-hour', false)
+            ->assertSee('modal-sl-min-day', false);
+
+        Carbon::setTestNow();
+    }
 }

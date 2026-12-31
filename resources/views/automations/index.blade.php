@@ -456,7 +456,9 @@
                 'is_enabled' => $slRule ? (bool) $slRule->is_enabled : false,
                 'scroll_source' => (string) ($slRule?->scroll_source ?? 'feed'),
                 'scroll_hashtag' => (string) ($slRule?->scroll_hashtag ?? ''),
+                'min_likes_per_hour' => (int) ($slRule?->min_likes_per_hour ?? ($slRule?->max_likes_per_hour ?? 4)),
                 'max_likes_per_hour' => (int) ($slRule?->max_likes_per_hour ?? 10),
+                'min_likes_per_day' => (int) ($slRule?->min_likes_per_day ?? ($slRule?->max_likes_per_day ?? 35)),
                 'max_likes_per_day' => (int) ($slRule?->max_likes_per_day ?? 60),
                 'delay_min_seconds' => (int) ($slRule?->delay_min_seconds ?? 180),
                 'delay_max_seconds' => (int) ($slRule?->delay_max_seconds ?? 480),
@@ -488,7 +490,9 @@
                 'skip_private_accounts' => $grRule ? (bool) ($grRule->skip_private_accounts ?? true) : true,
                 'max_follows_per_hour' => (int) ($grRule?->max_follows_per_hour ?? 5),
                 'max_follows_per_day' => (int) ($grRule?->max_follows_per_day ?? 25),
+                'min_likes_per_hour' => (int) ($grRule?->min_likes_per_hour ?? ($grRule?->max_likes_per_hour ?? 4)),
                 'max_likes_per_hour' => (int) ($grRule?->max_likes_per_hour ?? 10),
+                'min_likes_per_day' => (int) ($grRule?->min_likes_per_day ?? ($grRule?->max_likes_per_day ?? 35)),
                 'max_likes_per_day' => (int) ($grRule?->max_likes_per_day ?? 60),
                 'delay_min_seconds' => (int) ($grRule?->delay_min_seconds ?? 180),
                 'delay_max_seconds' => (int) ($grRule?->delay_max_seconds ?? 420),
@@ -1003,14 +1007,22 @@
               </div>
 
               <div class="auto-action-row">
-                <div style="font-size:12.5px;font-weight:700;color:var(--heading);">Batasan Aman &amp; Jeda Acak</div>
+                <div style="font-size:12.5px;font-weight:700;color:var(--heading);">Batasan Like Acak (Min&ndash;Maks) &amp; Jeda</div>
                 <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
                   <div>
-                    <label for="modal-sl-max-hour" style="display:block;font-size:11.5px;color:var(--muted-text);margin-bottom:3px;">Maks Like / Jam</label>
+                    <label for="modal-sl-min-hour" style="display:block;font-size:11.5px;color:var(--muted-text);margin-bottom:3px;">Like / Jam (Min)</label>
+                    <input type="number" id="modal-sl-min-hour" class="field-control" min="1" max="60" value="4" style="height:34px;" />
+                  </div>
+                  <div>
+                    <label for="modal-sl-max-hour" style="display:block;font-size:11.5px;color:var(--muted-text);margin-bottom:3px;">Like / Jam (Maks)</label>
                     <input type="number" id="modal-sl-max-hour" class="field-control" min="1" max="60" value="10" style="height:34px;" />
                   </div>
                   <div>
-                    <label for="modal-sl-max-day" style="display:block;font-size:11.5px;color:var(--muted-text);margin-bottom:3px;">Maks Like / Hari</label>
+                    <label for="modal-sl-min-day" style="display:block;font-size:11.5px;color:var(--muted-text);margin-bottom:3px;">Like / Hari (Min)</label>
+                    <input type="number" id="modal-sl-min-day" class="field-control" min="1" max="500" value="35" style="height:34px;" />
+                  </div>
+                  <div>
+                    <label for="modal-sl-max-day" style="display:block;font-size:11.5px;color:var(--muted-text);margin-bottom:3px;">Like / Hari (Maks)</label>
                     <input type="number" id="modal-sl-max-day" class="field-control" min="1" max="500" value="60" style="height:34px;" />
                   </div>
                   <div>
@@ -1144,23 +1156,31 @@
               </div>
 
               <div class="auto-action-row">
-                <div style="font-size:12.5px;font-weight:700;color:var(--heading);">Batas Keamanan Follow, Like &amp; Jam Aktif WIB</div>
-                <div style="display:grid;grid-template-columns:repeat(3, 1fr);gap:8px;">
+                <div style="font-size:12.5px;font-weight:700;color:var(--heading);">Batas Keamanan Follow, Like Acak (Min&ndash;Maks) &amp; Jam Aktif WIB</div>
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
                   <div>
-                    <label for="modal-gr-follow-hour" style="display:block;font-size:11px;color:var(--muted-text);margin-bottom:2px;">Follow/Jam</label>
+                    <label for="modal-gr-follow-hour" style="display:block;font-size:11px;color:var(--muted-text);margin-bottom:2px;">Follow / Jam (Maks)</label>
                     <input type="number" id="modal-gr-follow-hour" class="field-control" min="1" max="30" value="5" style="height:32px;font-size:12px;" />
                   </div>
                   <div>
-                    <label for="modal-gr-follow-day" style="display:block;font-size:11px;color:var(--muted-text);margin-bottom:2px;">Follow/Hari</label>
+                    <label for="modal-gr-follow-day" style="display:block;font-size:11px;color:var(--muted-text);margin-bottom:2px;">Follow / Hari (Maks)</label>
                     <input type="number" id="modal-gr-follow-day" class="field-control" min="1" max="150" value="25" style="height:32px;font-size:12px;" />
                   </div>
                   <div>
-                    <label for="modal-gr-like-hour" style="display:block;font-size:11px;color:var(--muted-text);margin-bottom:2px;">Like/Jam</label>
+                    <label for="modal-gr-like-hour-min" style="display:block;font-size:11px;color:var(--muted-text);margin-bottom:2px;">Like / Jam (Min)</label>
+                    <input type="number" id="modal-gr-like-hour-min" class="field-control" min="1" max="60" value="4" style="height:32px;font-size:12px;" />
+                  </div>
+                  <div>
+                    <label for="modal-gr-like-hour" style="display:block;font-size:11px;color:var(--muted-text);margin-bottom:2px;">Like / Jam (Maks)</label>
                     <input type="number" id="modal-gr-like-hour" class="field-control" min="1" max="60" value="10" style="height:32px;font-size:12px;" />
                   </div>
                   <div>
-                    <label for="modal-gr-like-day" style="display:block;font-size:11px;color:var(--muted-text);margin-bottom:2px;">Like/Hari</label>
-                    <input type="number" id="modal-gr-like-day" class="field-control" min="1" max="300" value="60" style="height:32px;font-size:12px;" />
+                    <label for="modal-gr-like-day-min" style="display:block;font-size:11px;color:var(--muted-text);margin-bottom:2px;">Like / Hari (Min)</label>
+                    <input type="number" id="modal-gr-like-day-min" class="field-control" min="1" max="500" value="35" style="height:32px;font-size:12px;" />
+                  </div>
+                  <div>
+                    <label for="modal-gr-like-day" style="display:block;font-size:11px;color:var(--muted-text);margin-bottom:2px;">Like / Hari (Maks)</label>
+                    <input type="number" id="modal-gr-like-day" class="field-control" min="1" max="500" value="60" style="height:32px;font-size:12px;" />
                   </div>
                   <div>
                     <label for="modal-gr-delay-min" style="display:block;font-size:11px;color:var(--muted-text);margin-bottom:2px;">Jeda Min (dtk)</label>
@@ -1392,7 +1412,9 @@
           triggerHeading: 'Scroll feed atau hashtag otomatis secara berkala',
           triggerSub: 'Pilih sumber Beranda, Explore, Reels, atau #Hashtag di bawah. Berjalan terjadwal dengan batas per jam, jeda acak, & jam aktif WIB.',
           scrollSource: 'feed',
+          minHour: 4,
           maxHour: 10,
+          minDay: 35,
           maxDay: 60,
           delayMin: 180,
           delayMax: 480,
@@ -1412,7 +1434,9 @@
           minScore: 70,
           followHour: 5,
           followDay: 25,
+          likeHourMin: 4,
           likeHour: 10,
+          likeDayMin: 35,
           likeDay: 60,
           delayMin: 180,
           delayMax: 420,
@@ -1539,7 +1563,12 @@
           const aiOn = Boolean(document.getElementById('modal-gr-ai-enabled')?.checked);
           const minScore = Number(document.getElementById('modal-gr-ai-min-score')?.value || 70);
           const fH = Number(document.getElementById('modal-gr-follow-hour')?.value || 5);
+          const lHMin = Number(document.getElementById('modal-gr-like-hour-min')?.value || 4);
           const lH = Number(document.getElementById('modal-gr-like-hour')?.value || 10);
+          const lDMin = Number(document.getElementById('modal-gr-like-day-min')?.value || 35);
+          const lD = Number(document.getElementById('modal-gr-like-day')?.value || 60);
+          const lHText = lHMin < lH ? `${lHMin}&ndash;${lH}` : `${lH}`;
+          const lDText = lDMin < lD ? `${lDMin}&ndash;${lD}` : `${lD}`;
           const dMin = Number(document.getElementById('modal-gr-delay-min')?.value || 180);
           const dMax = Number(document.getElementById('modal-gr-delay-max')?.value || 420);
           const srcLines = (document.getElementById('modal-gr-sources')?.value || '').split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
@@ -1553,7 +1582,7 @@
               </div>
               <div style="font-size:11.5px;color:var(--body);line-height:1.5;">
                 Aksi: <strong>${[doFollow ? 'Follow' : '', doLike ? 'Like Post' : ''].filter(Boolean).join(' + ') || '-'}</strong><br />
-                Kuota: <strong>${fH} follow/jam</strong> &middot; <strong>${lH} like/jam</strong><br />
+                Follow: <strong>${fH}/jam</strong> &middot; Like: <strong>${lHText}/jam</strong> (<strong>${lDText}/hari</strong>)<br />
                 Jeda acak: <strong>${dMin}&ndash;${dMax} detik</strong>
               </div>
             </div>
@@ -1565,8 +1594,12 @@
         if (activeType === 'scroll_like') {
           const src = document.getElementById('modal-sl-source')?.value || 'feed';
           const tag = (document.getElementById('modal-sl-hashtag')?.value || '').replace(/^#/, '').trim();
+          const minH = Number(document.getElementById('modal-sl-min-hour')?.value || 4);
           const maxH = Number(document.getElementById('modal-sl-max-hour')?.value || 10);
+          const minD = Number(document.getElementById('modal-sl-min-day')?.value || 35);
           const maxD = Number(document.getElementById('modal-sl-max-day')?.value || 60);
+          const hText = minH < maxH ? `${minH}&ndash;${maxH}` : `${maxH}`;
+          const dText = minD < maxD ? `${minD}&ndash;${maxD}` : `${maxD}`;
           const dMin = Number(document.getElementById('modal-sl-delay-min')?.value || 180);
           const dMax = Number(document.getElementById('modal-sl-delay-max')?.value || 480);
           const actOn = Boolean(document.getElementById('modal-sl-active-enabled')?.checked ?? true);
@@ -1585,12 +1618,12 @@
                 Simulasi Scroll Postingan Acak
               </div>
               <div style="font-size:11.5px;color:var(--body);line-height:1.45;">
-                Maks <strong>${maxH}/jam</strong> &middot; <strong>${maxD}/hari</strong><br />
+                Target acak: <strong>${hText}/jam</strong> &middot; <strong>${dText}/hari</strong><br />
                 Jeda acak: <strong>${dMin}&ndash;${dMax} detik</strong><br />
                 Jam aktif: <strong>${actOn ? `${esc(st)} &ndash; ${esc(en)} WIB` : '24 Jam'}</strong>
               </div>
             </div>
-            <div class="auto-bubble-sys">Terpakai: ${Number(slStat.likes_last_hour || 0)}/${maxH} (1 jam) &middot; ${Number(slStat.likes_today || 0)}/${maxD} (hari ini)</div>
+            <div class="auto-bubble-sys">Terpakai: ${Number(slStat.likes_last_hour || 0)} (1 jam) &middot; ${Number(slStat.likes_today || 0)} (hari ini, batas maks ${maxD})</div>
           `;
           return;
         }
@@ -1728,7 +1761,9 @@
           document.getElementById('modal-gr-skip-private').checked = Boolean(existing.skip_private_accounts ?? true);
           document.getElementById('modal-gr-follow-hour').value = existing.max_follows_per_hour || 5;
           document.getElementById('modal-gr-follow-day').value = existing.max_follows_per_day || 25;
+          document.getElementById('modal-gr-like-hour-min').value = existing.min_likes_per_hour || existing.max_likes_per_hour || 4;
           document.getElementById('modal-gr-like-hour').value = existing.max_likes_per_hour || 10;
+          document.getElementById('modal-gr-like-day-min').value = existing.min_likes_per_day || existing.max_likes_per_day || 35;
           document.getElementById('modal-gr-like-day').value = existing.max_likes_per_day || 60;
           document.getElementById('modal-gr-delay-min').value = existing.delay_min_seconds || 180;
           document.getElementById('modal-gr-delay-max').value = existing.delay_max_seconds || 420;
@@ -1740,7 +1775,9 @@
           document.getElementById('modal-sl-source').value = src;
           document.getElementById('modal-sl-hashtag').value = existing.scroll_hashtag || '';
           document.getElementById('modal-sl-hashtag-wrap').style.display = src === 'hashtag' ? 'block' : 'none';
+          document.getElementById('modal-sl-min-hour').value = useSaved ? (existing.min_likes_per_hour || existing.max_likes_per_hour || 4) : (preset.minHour || 4);
           document.getElementById('modal-sl-max-hour').value = useSaved ? (existing.max_likes_per_hour || 10) : (preset.maxHour || 10);
+          document.getElementById('modal-sl-min-day').value = useSaved ? (existing.min_likes_per_day || existing.max_likes_per_day || 35) : (preset.minDay || 35);
           document.getElementById('modal-sl-max-day').value = useSaved ? (existing.max_likes_per_day || 60) : (preset.maxDay || 60);
           document.getElementById('modal-sl-delay-min').value = useSaved ? (existing.delay_min_seconds || 180) : (preset.delayMin || 180);
           document.getElementById('modal-sl-delay-max').value = useSaved ? (existing.delay_max_seconds || 480) : (preset.delayMax || 480);
@@ -1851,8 +1888,8 @@
         const wrap = document.getElementById('modal-sl-ai-wrap');
         if (wrap) wrap.style.display = e.target.checked ? 'flex' : 'none';
       });
-      ['modal-sl-hashtag', 'modal-sl-max-hour', 'modal-sl-max-day', 'modal-sl-delay-min', 'modal-sl-delay-max', 'modal-sl-start-time', 'modal-sl-end-time',
-       'modal-gr-do-follow', 'modal-gr-do-like', 'modal-gr-sources', 'modal-gr-ai-enabled', 'modal-gr-ai-min-score', 'modal-gr-follow-hour', 'modal-gr-like-hour', 'modal-gr-delay-min', 'modal-gr-delay-max'].forEach((id) => {
+      ['modal-sl-hashtag', 'modal-sl-min-hour', 'modal-sl-max-hour', 'modal-sl-min-day', 'modal-sl-max-day', 'modal-sl-delay-min', 'modal-sl-delay-max', 'modal-sl-start-time', 'modal-sl-end-time',
+       'modal-gr-do-follow', 'modal-gr-do-like', 'modal-gr-sources', 'modal-gr-ai-enabled', 'modal-gr-ai-min-score', 'modal-gr-follow-hour', 'modal-gr-like-hour-min', 'modal-gr-like-hour', 'modal-gr-like-day-min', 'modal-gr-like-day', 'modal-gr-delay-min', 'modal-gr-delay-max'].forEach((id) => {
         document.getElementById(id)?.addEventListener('input', updateCharAndPreview);
         document.getElementById(id)?.addEventListener('change', updateCharAndPreview);
       });
@@ -2019,7 +2056,15 @@
           skip_private_accounts: Boolean(document.getElementById('modal-gr-skip-private')?.checked ?? true),
           max_follows_per_hour: Number(document.getElementById('modal-gr-follow-hour')?.value || 5),
           max_follows_per_day: Number(document.getElementById('modal-gr-follow-day')?.value || 25),
+          min_likes_per_hour: Math.min(
+            Number(document.getElementById('modal-gr-like-hour-min')?.value || 4),
+            Number(document.getElementById('modal-gr-like-hour')?.value || 10)
+          ),
           max_likes_per_hour: Number(document.getElementById('modal-gr-like-hour')?.value || 10),
+          min_likes_per_day: Math.min(
+            Number(document.getElementById('modal-gr-like-day-min')?.value || 35),
+            Number(document.getElementById('modal-gr-like-day')?.value || 60)
+          ),
           max_likes_per_day: Number(document.getElementById('modal-gr-like-day')?.value || 60),
           delay_min_seconds: Number(document.getElementById('modal-gr-delay-min')?.value || 180),
           delay_max_seconds: Number(document.getElementById('modal-gr-delay-max')?.value || 420),
@@ -2032,7 +2077,15 @@
           is_enabled: true,
           scroll_source: document.getElementById('modal-sl-source')?.value || 'feed',
           scroll_hashtag: (document.getElementById('modal-sl-hashtag')?.value || '').replace(/^#/, '').trim() || null,
+          min_likes_per_hour: Math.min(
+            Number(document.getElementById('modal-sl-min-hour')?.value || 4),
+            Number(document.getElementById('modal-sl-max-hour')?.value || 10)
+          ),
           max_likes_per_hour: Number(document.getElementById('modal-sl-max-hour')?.value || 10),
+          min_likes_per_day: Math.min(
+            Number(document.getElementById('modal-sl-min-day')?.value || 35),
+            Number(document.getElementById('modal-sl-max-day')?.value || 60)
+          ),
           max_likes_per_day: Number(document.getElementById('modal-sl-max-day')?.value || 60),
           delay_min_seconds: Number(document.getElementById('modal-sl-delay-min')?.value || 180),
           delay_max_seconds: Number(document.getElementById('modal-sl-delay-max')?.value || 480),
