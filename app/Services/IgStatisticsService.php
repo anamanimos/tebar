@@ -80,7 +80,7 @@ class IgStatisticsService
         $userProfile = [];
 
         if ($igUserId !== '' && ctype_digit($igUserId)) {
-            $uRes = $this->callOrHandleRestriction($conn, 'user_info', [], ['user_id' => $igUserId, 'use_cache' => false]);
+            $uRes = $this->callOrHandleRestriction($conn, 'user_info', [], ['user_id' => $igUserId]);
             if ($uRes['ok'] && is_array($uRes['result'])) {
                 $userProfile = $uRes['result'];
             }
@@ -100,7 +100,7 @@ class IgStatisticsService
             $accInfo = $accRes['result'];
             $igUserId = (string) ($accInfo['pk'] ?? $accInfo['id'] ?? $igUserId);
             if ($igUserId !== '' && ctype_digit($igUserId)) {
-                $uRes = $this->callOrHandleRestriction($conn, 'user_info', [], ['user_id' => $igUserId, 'use_cache' => false]);
+                $uRes = $this->callOrHandleRestriction($conn, 'user_info', [], ['user_id' => $igUserId]);
                 $userProfile = ($uRes['ok'] && is_array($uRes['result'])) ? $uRes['result'] : $accInfo;
             } else {
                 $userProfile = $accInfo;

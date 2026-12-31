@@ -682,4 +682,113 @@ class TebarInstagramAiograpiTest extends TestCase
             ->assertOk()
             ->assertJsonPath('ok', true);
     }
+
+    public function test_logged_out_error_marks_expired_on_upload_and_sync_while_type_error_is_ignored_as_session_issue(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $ws = Workspace::query()->create([
+            'id' => 'ws-logout-fix',
+            'owner_id' => $admin->id,
+            'name' => 'Workspace Logout Fix',
+            'is_default' => true,
+        ]);
+
+        $connLoggedOut = InstagramConnection::query()->create([
+            'user_id' => $admin->id,
+            'workspace_id' => $ws->id,
+            'session_name' => 'ig_uah9pbna_test',
+            'ig_user_id' => '99887766',
+            'username' => 'konveksibajuimlek',
+            'status' => 'active',
+        ]);
+
+        $connTypeErr = InstagramConnection::query()->create([
+            'user_id' => $admin->id,
+            'workspace_id' => $ws->id,
+            'session_name' => 'ig_typeerr_test',
+            'ig_user_id' => '55443322',
+            'username' => 'akun_stats_ok',
+            'status' => 'active',
+        ]);
+
+        config([
+            'services.tebar.api_key' => null,
+            'services.aiograpi.base_url' => 'https://aiograpi.test',
+            'services.aiograpi.api_key' => 'aio_logout_key',
+        ]);
+
+        $tmpImg = tempnam(sys_get_temp_dir(), 'tbr_up_');
+        $im = imagecreatetruecolor(40, 40);
+        imagepng($im, $tmpImg);
+        imagedestroy($im);
+
+        Http::fake([
+            'https://aiograpi.test/api/upload/photo' => Http::response([
+                'ok' => false,
+                'error_type' => 'PhotoNotUpload',
+                'relogin_required' => false,
+                'challenge_required' => false,
+                'suspended' => false,
+                'detail' => 'PhotoNotUpload: {"message":"user_has_logged_out","status":"fail","logout_reason":9}',
+            ], 400),
+            'https://aiograpi.test/api/session/check*ig_uah9pbna_test*' => Http::response([
+                'ok' => false,
+                'valid' => false,
+                'relogin_required' => false,
+                'challenge_required' => false,
+                'suspended' => false,
+                'error_type' => 'ClientForbiddenError',
+                'detail' => 'ClientForbiddenError: {"message":"user_has_logged_out","status":"fail","logout_reason":9}',
+            ], 200),
+            'https://aiograpi.test/api/call/user_info' => Http::response([
+                'ok' => false,
+                'error_type' => 'TypeError',
+                'relogin_required' => false,
+                'challenge_required' => false,
+                'suspended' => false,
+                'detail' => "TypeError: UserMixin.user_info() got an unexpected keyword argument 'use_cache'",
+            ], 400),
+            'https://aiograpi.test/api/call/account_info' => Http::response([
+                'ok' => true,
+                'result' => ['pk' => '55443322', 'username' => 'akun_stats_ok', 'follower_count' => 120],
+            ], 200),
+            'https://aiograpi.test/api/call/user_medias*' => Http::response(['ok' => true, 'result' => []], 200),
+            'https://aiograpi.test/api/call/user_stories*' => Http::response(['ok' => true, 'result' => []], 200),
+            'https://aiograpi.test/api/webhook/realtime/stop' => Http::response(['ok' => true], 200),
+            'https://aiograpi.test/api/webhook/followers/stop' => Http::response(['ok' => true], 200),
+        ]);
+
+        /** @var \App\Services\AiograpiService $svc */
+        $svc = app(\App\Services\AiograpiService::class);
+
+        // 1. PhotoNotUpload containing user_has_logged_out must mark connection expired (not leave it active)
+        $upRes = $svc->publishMediaPost($connLoggedOut, $tmpImg, 'foto.png', 'image/png', 'Test');
+        @unlink($tmpImg);
+        $this->assertFalse($upRes['ok']);
+        $this->assertSame('expired', $connLoggedOut->fresh()->status);
+
+        // 2. Manual Sync when /api/session/check returns ClientForbiddenError:user_has_logged_out must return 422 & keep expired
+        $connLoggedOut->update(['status' => 'active', 'cooldown_until' => null]);
+        $this->actingAs($admin);
+        $this->session(['tebar_profile_id' => $ws->id]);
+        $this->postJson("/api/instagram/{$connLoggedOut->id}/sync")
+            ->assertStatus(422)
+            ->assertJsonPath('relogin_required', true)
+            ->assertJsonPath('status', 'expired');
+        $this->assertSame('expired', $connLoggedOut->fresh()->status);
+
+        // 3. Python TypeError on user_info must NOT create false session.issue log or cooldown
+        $svc->callMethod('user_info', 'ig_typeerr_test', [], ['user_id' => '55443322']);
+        $this->assertSame('active', $connTypeErr->fresh()->status);
+        $this->assertNull($connTypeErr->fresh()->cooldown_until);
+        $this->assertDatabaseMissing('ig_automation_logs', [
+            'instagram_connection_id' => $connTypeErr->id,
+            'event_type' => 'session.issue',
+        ]);
+
+        // 4. IgStatisticsService::syncConnection does not pass unsupported `use_cache` kwarg to user_info
+        app(\App\Services\IgStatisticsService::class)->syncConnection($connTypeErr, '7d');
+        Http::assertSent(fn ($req) => str_ends_with($req->url(), '/api/call/user_info')
+            && ! array_key_exists('use_cache', (array) ($req['kwargs'] ?? [])));
+    }
 }

@@ -1231,11 +1231,23 @@ class AiograpiService
             ];
         }
 
-        if (str_contains($lower, 'loginrequired') || str_contains($lower, 'login_required') || str_contains($lower, 'twofactorrequired') || str_contains($lower, 'consentrequired')) {
+        if (
+            str_contains($lower, 'loginrequired')
+            || str_contains($lower, 'login_required')
+            || str_contains($lower, 'clientloginrequired')
+            || str_contains($lower, 'preloginrequired')
+            || str_contains($lower, 'reloginattemptexceeded')
+            || str_contains($lower, 'user_has_logged_out')
+            || str_contains($lower, 'logout_reason')
+            || str_contains($lower, 'not logged in')
+            || str_contains($lower, 'clientforbiddenerror')
+            || str_contains($lower, 'twofactorrequired')
+            || str_contains($lower, 'consentrequired')
+        ) {
             return [
                 'type' => 'login',
                 'short' => 'LoginRequired / Sesi Kedaluwarsa',
-                'guide' => 'Sesi Instagram kedaluwarsa. Jangan ulangi login password terus-menerus; perbarui melalui Session ID / Import Session JSON (disarankan mengaktifkan 2FA TOTP & memakai proxy konsisten).',
+                'guide' => 'Sesi Instagram berakhir atau dikeluarkan oleh Instagram. Jangan ulangi login password terus-menerus; perbarui melalui Session ID / Browser Login / Import Session JSON (disarankan mengaktifkan 2FA TOTP & memakai proxy konsisten).',
             ];
         }
 
@@ -1418,6 +1430,15 @@ class AiograpiService
             $errorType = isset($body['error_type']) ? trim((string) $body['error_type']) : null;
             $detail = isset($body['detail']) ? trim((string) $body['detail']) : null;
 
+            if (! $valid && ! $relogin && ! $challenge && ! $suspended) {
+                $classified = self::classifyRestriction(trim((string) $errorType.' '.(string) $detail));
+                if ($classified !== null) {
+                    $relogin = $classified['type'] === 'login';
+                    $challenge = $classified['type'] === 'challenge';
+                    $suspended = $classified['type'] === 'suspended';
+                }
+            }
+
             return [
                 'ok' => $valid,
                 'valid' => $valid,
@@ -1551,18 +1572,18 @@ class AiograpiService
         $errorType = trim((string) ($body['error_type'] ?? $body['issue_type'] ?? ''));
         $detail = trim((string) ($body['detail'] ?? $body['message'] ?? ''));
 
-        if (! $relogin && ! $challenge && ! $suspended && $errorType === '') {
+        if (! $relogin && ! $challenge && ! $suspended) {
             if (in_array($statusCode, [401, 403], true) && str_contains(strtolower($detail), 'api key')) {
                 return null;
             }
-            $classified = self::classifyRestriction($detail);
+            $classified = self::classifyRestriction(trim($errorType.' '.$detail));
             if ($classified === null) {
                 return null;
             }
 
             return [
-                'error_type' => $classified['short'],
-                'detail' => $detail,
+                'error_type' => $errorType !== '' ? $errorType : $classified['short'],
+                'detail' => $detail !== '' ? $detail : $errorType,
                 'relogin_required' => $classified['type'] === 'login',
                 'challenge_required' => $classified['type'] === 'challenge',
                 'suspended' => $classified['type'] === 'suspended',
