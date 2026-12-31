@@ -25,38 +25,130 @@
       gap: 8px;
       flex-wrap: wrap;
       margin-bottom: 16px;
-      border-bottom: 1px solid var(--border-subtle, #e2e8f0);
-      padding-bottom: 10px;
     }
     .api-tab-btn {
-      padding: 8px 14px;
-      border-radius: 10px;
-      border: 1px solid var(--border-subtle, #e2e8f0);
-      background: #fff;
-      color: var(--muted-text);
-      font-size: 13.5px;
-      font-weight: 600;
-      cursor: pointer;
       display: inline-flex;
       align-items: center;
-      gap: 7px;
+      gap: 8px;
+      height: 38px;
+      padding: 0 14px;
+      border-radius: 9px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--muted-text);
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
       font-family: inherit;
-      transition: all .15s;
+      transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
     }
     .api-tab-btn:hover {
-      background: #f8fafc;
+      background: var(--surface-subtle);
       color: var(--heading);
     }
     .api-tab-btn.active {
-      background: #fff7ed;
-      color: #c2410c;
-      border-color: #fdba74;
+      background: #eff6ff;
+      color: #1d4ed8;
+      border-color: #bfdbfe;
     }
     .api-split {
       display: grid;
-      grid-template-columns: 360px 1fr;
+      grid-template-columns: minmax(340px, 390px) minmax(0, 1fr);
       gap: 16px;
       align-items: start;
+    }
+    .api-card-body {
+      padding: 18px 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .api-field-hint {
+      font-size: 11.5px;
+      color: var(--muted-text);
+      line-height: 1.45;
+    }
+    .api-access-toggle-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 10px 12px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--surface-subtle);
+    }
+    .tebar-switch-wrap {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      cursor: pointer;
+      user-select: none;
+    }
+    .tebar-switch-wrap input {
+      position: absolute;
+      opacity: 0;
+      width: 0;
+      height: 0;
+    }
+    .tebar-switch-track {
+      position: relative;
+      width: 34px;
+      height: 20px;
+      border-radius: 9999px;
+      background: #cbd5e1;
+      transition: background-color 160ms ease;
+      flex-shrink: 0;
+    }
+    .tebar-switch-track::after {
+      content: "";
+      position: absolute;
+      top: 2px;
+      left: 2px;
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: #ffffff;
+      box-shadow: 0 1px 2px rgba(15, 23, 42, 0.25);
+      transition: transform 160ms ease;
+    }
+    .tebar-switch-wrap input:checked + .tebar-switch-track {
+      background: var(--primary);
+    }
+    .tebar-switch-wrap input:checked + .tebar-switch-track::after {
+      transform: translateX(14px);
+    }
+    .api-scope-grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 6px;
+      max-height: 260px;
+      overflow-y: auto;
+      padding: 8px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: var(--surface-subtle);
+      margin-top: 8px;
+    }
+    .api-scope-chip {
+      display: flex;
+      align-items: flex-start;
+      gap: 9px;
+      padding: 8px 10px;
+      border-radius: 8px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      font-size: 12.5px;
+      cursor: pointer;
+      transition: border-color 120ms ease, background-color 120ms ease;
+    }
+    .api-scope-chip:hover {
+      border-color: #93c5fd;
+    }
+    .api-scope-chip input[type="checkbox"] {
+      margin-top: 2px;
+      accent-color: var(--primary);
+      flex-shrink: 0;
     }
     .api-method {
       display: inline-flex;
@@ -81,68 +173,62 @@
       background: #0f172a;
       color: #e2e8f0;
       padding: 12px 14px;
-      border-radius: 10px;
+      border-radius: 8px;
       overflow-x: auto;
       line-height: 1.55;
       margin: 0;
     }
     .api-endpoint-card {
-      border: 1px solid var(--border-subtle, #e2e8f0);
-      border-radius: 10px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
       padding: 12px 14px;
-      background: #fff;
+      background: var(--surface);
       display: flex;
       flex-direction: column;
       gap: 8px;
     }
-    .api-scope-grid {
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 6px;
-      max-height: 230px;
-      overflow-y: auto;
-      padding: 8px;
-      border: 1px solid var(--border-subtle, #e2e8f0);
-      border-radius: 10px;
-      background: #f8fafc;
-    }
-    .api-scope-chip {
-      display: flex;
-      align-items: flex-start;
-      gap: 7px;
-      padding: 6px 8px;
+    .api-baseurl-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      background: var(--surface-subtle);
+      border: 1px solid var(--border);
       border-radius: 8px;
-      background: #fff;
-      border: 1px solid #e2e8f0;
-      font-size: 12px;
-      cursor: pointer;
+      padding: 5px 8px 5px 12px;
+    }
+    .field-control-textarea {
+      height: auto;
+      min-height: 132px;
+      padding: 10px 12px;
+      resize: vertical;
+      line-height: 1.5;
     }
     @media (max-width: 1024px) {
       .api-split { grid-template-columns: 1fr; }
     }
-    @media (max-width: 640px) {
-      .api-scope-grid { grid-template-columns: 1fr; }
-    }
   </style>
 
-  <div class="card" style="padding:18px 20px;margin-bottom:16px;">
-    <div style="display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;">
-      <div>
-        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-          <h1 style="margin:0;font-size:20px;font-weight:800;color:var(--heading);">TEBAR Public API v1</h1>
-          <span style="padding:3px 9px;border-radius:999px;font-size:11px;font-weight:700;background:#fff7ed;color:#c2410c;border:1px solid #fdba74;">API Key Auth</span>
-          <span style="padding:3px 9px;border-radius:999px;font-size:11px;font-weight:600;background:#ecfdf5;color:#047857;border:1px solid #a7f3d0;">{{ count($catalogGroups) }} Modul Terintegrasi</span>
-        </div>
-        <p style="margin:6px 0 0;font-size:13px;color:var(--muted-text);">
-          Akses seluruh fungsi website TEBAR secara programatik (Posts, Bulk AI, Akun IG/WA, Galeri, Ide, Inbox, Agent, Automations, IG DM, Statistik, Logs &amp; Workspace) menggunakan API Key Anda.
-        </p>
+  <!-- Standard TEBAR Page Section Header -->
+  <div class="section-header-bar">
+    <div class="section-heading-group">
+      <div class="section-icon-tile">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21 2-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0 3 3L22 7l-3-3m-3.5 3.5L19 4"/></svg>
       </div>
-      <div style="display:flex;align-items:center;gap:8px;background:#f8fafc;border:1px solid var(--border-subtle,#e2e8f0);border-radius:10px;padding:8px 12px;">
-        <div>
-          <div style="font-size:10.5px;font-weight:700;color:var(--muted-text);text-transform:uppercase;">Base URL</div>
-          <code style="font-family:'JetBrains Mono',monospace;font-size:12.5px;font-weight:600;color:var(--heading);" id="api-base-url-text">{{ $baseUrl }}</code>
-        </div>
-        <button type="button" class="btn-secondary" style="padding:6px 10px;font-size:12px;" data-copy-target="api-base-url-text">Salin</button>
+      <div>
+        <h1 class="section-title" style="font-size:18px;">TEBAR Public API v1</h1>
+        <p class="section-sub">Akses seluruh fungsi website secara programatik (Posts, Bulk AI, Akun IG/WA, Galeri, Ide, Inbox, Agent, Automations, Statistik &amp; Workspace).</p>
+      </div>
+    </div>
+
+    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+      <span class="badge-status connected">
+        <span class="dot"></span>
+        <span>{{ count($catalogGroups) }} Modul Siap</span>
+      </span>
+      <div class="api-baseurl-pill">
+        <span style="font-size:11px;font-weight:700;color:var(--muted-text);text-transform:uppercase;">Base URL</span>
+        <code style="font-family:'JetBrains Mono',monospace;font-size:12px;font-weight:600;color:var(--heading);" id="api-base-url-text">{{ $baseUrl }}</code>
+        <button type="button" class="btn-secondary" style="height:28px;padding:0 10px;font-size:11.5px;" data-copy-target="api-base-url-text">Salin</button>
       </div>
     </div>
   </div>
@@ -164,72 +250,83 @@
 
   <!-- TAB 1: API KEYS MANAGER -->
   <section id="api-panel-keys" style="{{ $initialTab === 'keys' ? '' : 'display:none;' }}">
-    <div id="new-key-reveal-banner" class="card" style="display:none;padding:16px 18px;margin-bottom:16px;background:#ecfdf5;border:1px solid #6ee7b7;">
-      <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+    <div id="new-key-reveal-banner" class="card" style="display:none;margin-bottom:16px;background:#f0fdf4;border-color:#86efac;">
+      <div class="card-header" style="align-items:flex-start;">
         <div style="flex:1;min-width:260px;">
-          <div style="font-size:13.5px;font-weight:800;color:#065f46;margin-bottom:4px;">API Key Baru Berhasil Dibuat — Simpan Sekarang!</div>
-          <div style="font-size:12px;color:#047857;margin-bottom:8px;">Demi keamanan, kunci asli ini hanya ditampilkan satu kali dan tidak bisa dilihat lagi setelah halaman dimuat ulang.</div>
+          <div style="font-size:14px;font-weight:700;color:#14532d;margin-bottom:4px;">API Key Baru Berhasil Dibuat — Simpan Sekarang!</div>
+          <div style="font-size:12px;color:#166534;margin-bottom:10px;">Token asli hanya ditampilkan satu kali demi keamanan dan tidak dapat dilihat lagi setelah halaman dimuat ulang.</div>
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-            <code id="revealed-plain-key" style="font-family:'JetBrains Mono',monospace;font-size:13px;font-weight:700;padding:8px 12px;border-radius:8px;background:#fff;border:1px solid #6ee7b7;color:#064e3b;"></code>
-            <button type="button" class="btn-primary" style="padding:7px 12px;font-size:12.5px;" data-copy-target="revealed-plain-key">Salin Token</button>
-            <button type="button" class="btn-secondary" style="padding:7px 12px;font-size:12.5px;" id="btn-use-revealed-in-playground">Pakai di Playground</button>
+            <code id="revealed-plain-key" style="font-family:'JetBrains Mono',monospace;font-size:13px;font-weight:700;padding:8px 12px;border-radius:8px;background:#fff;border:1px solid #86efac;color:#14532d;"></code>
+            <button type="button" class="btn-primary" data-copy-target="revealed-plain-key">Salin Token</button>
+            <button type="button" class="btn-secondary" id="btn-use-revealed-in-playground">Pakai di Playground</button>
           </div>
         </div>
-        <button type="button" class="btn-secondary" style="padding:5px 10px;font-size:12px;" id="btn-dismiss-reveal">Tutup</button>
+        <button type="button" class="btn-secondary" id="btn-dismiss-reveal">Tutup</button>
       </div>
     </div>
 
     <div class="api-split">
-      <!-- Create API Key Card -->
-      <div class="card" style="padding:18px;">
-        <h2 style="margin:0 0 4px;font-size:15.5px;font-weight:700;color:var(--heading);">Buat API Key Baru</h2>
-        <p style="margin:0 0 14px;font-size:12px;color:var(--muted-text);">Bungkus akses API berdasarkan user, workspace default, dan scope fitur.</p>
-
-        <form id="form-create-api-key" style="display:flex;flex-direction:column;gap:12px;">
+      <!-- Create API Key Card (Standardized) -->
+      <div class="card">
+        <div class="card-header" style="border-bottom:1px solid var(--border);">
           <div>
-            <label for="api-key-name" style="display:block;font-size:12.5px;font-weight:600;margin-bottom:5px;color:var(--heading);">Nama API Key *</label>
-            <input type="text" id="api-key-name" name="name" class="form-control" placeholder="cth: n8n Automation, Aplikasi ERP" required maxlength="120" style="width:100%;" />
+            <h2 style="margin:0;font-size:15px;font-weight:700;color:var(--heading);">Buat API Key Baru</h2>
+            <p style="margin:2px 0 0;font-size:12px;color:var(--muted-text);">Atur nama key, workspace default, masa berlaku, dan scope izin akses.</p>
+          </div>
+        </div>
+
+        <form id="form-create-api-key" class="api-card-body">
+          <div class="field-group">
+            <label for="api-key-name">Nama API Key <span style="color:#dc2626;">*</span></label>
+            <input type="text" id="api-key-name" name="name" class="field-control" placeholder="cth: n8n Automation, Aplikasi ERP" required maxlength="120" />
           </div>
 
-          <div>
-            <label for="api-key-workspace" style="display:block;font-size:12.5px;font-weight:600;margin-bottom:5px;color:var(--heading);">Workspace Default (Opsional)</label>
-            <select id="api-key-workspace" name="default_workspace_id" class="form-control" style="width:100%;">
+          <div class="field-group">
+            <label for="api-key-workspace">Workspace Default <span style="font-weight:500;color:var(--muted-text);">(Opsional)</span></label>
+            <select id="api-key-workspace" name="default_workspace_id" class="field-control">
               <option value="">Otomatis / Semua workspace yang diizinkan</option>
               @foreach ($workspaces as $ws)
                 <option value="{{ $ws['id'] }}" {{ $activeWorkspaceId === $ws['id'] ? 'selected' : '' }}>
-                  {{ $ws['name'] }} ({{ $ws['id'] }})
+                  {{ $ws['name'] }}
                 </option>
               @endforeach
             </select>
-            <div style="font-size:11px;color:var(--muted-text);margin-top:4px;">Bisa di-override per request dengan header <code>X-Workspace-Id</code>.</div>
+            <div class="api-field-hint">Bisa diganti per request dengan header <code>X-Workspace-Id</code>.</div>
           </div>
 
-          <div>
-            <label for="api-key-expiry" style="display:block;font-size:12.5px;font-weight:600;margin-bottom:5px;color:var(--heading);">Masa Berlaku</label>
-            <select id="api-key-expiry" name="expires_in_days" class="form-control" style="width:100%;">
-              <option value="">Tidak ada batas waktu</option>
+          <div class="field-group">
+            <label for="api-key-expiry">Masa Berlaku</label>
+            <select id="api-key-expiry" name="expires_in_days" class="field-control">
+              <option value="">Tanpa batas waktu (Aktif selamanya)</option>
               <option value="30">30 Hari</option>
               <option value="90">90 Hari</option>
               <option value="365">1 Tahun (365 Hari)</option>
             </select>
           </div>
 
-          <div>
-            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:5px;">
-              <label style="font-size:12.5px;font-weight:600;color:var(--heading);">Izin Akses (Scopes)</label>
-              <label style="display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:600;color:#c2410c;cursor:pointer;">
+          <div class="field-group">
+            <label>Izin Akses (Scopes)</label>
+            <div class="api-access-toggle-row">
+              <div>
+                <div style="font-size:13px;font-weight:600;color:var(--heading);">Full Access (<code>*</code>)</div>
+                <div class="api-field-hint">Izinkan semua modul sesuai hak akses akun.</div>
+              </div>
+              <label class="tebar-switch-wrap" title="Aktifkan Full Access atau matikan untuk memilih modul tertentu">
                 <input type="checkbox" id="scope-wildcard-toggle" checked />
-                <span>Full Access (*)</span>
+                <span class="tebar-switch-track"></span>
               </label>
             </div>
-            <div class="api-scope-grid" id="api-scope-list">
+
+            <div class="api-scope-grid" id="api-scope-list" style="display:none;">
               @foreach ($availableScopes as $scopeKey => $scopeMeta)
                 @if ($scopeKey !== '*')
                   <label class="api-scope-chip" title="{{ $scopeMeta['description'] }}">
                     <input type="checkbox" name="scopes[]" value="{{ $scopeKey }}" class="scope-item-checkbox" disabled />
-                    <div>
-                      <div style="font-weight:600;color:var(--heading);">{{ $scopeMeta['label'] }}</div>
-                      <div style="font-size:10.5px;color:var(--muted-text);"><code>{{ $scopeKey }}</code></div>
+                    <div style="min-width:0;">
+                      <div style="font-weight:600;color:var(--heading);line-height:1.3;">{{ $scopeMeta['label'] }}</div>
+                      <div style="font-size:11px;color:var(--muted-text);margin-top:2px;">
+                        <code>{{ $scopeKey }}</code> — {{ $scopeMeta['description'] }}
+                      </div>
                     </div>
                   </label>
                 @endif
@@ -237,55 +334,59 @@
             </div>
           </div>
 
-          <button type="submit" class="btn-primary" id="btn-submit-create-key" style="width:100%;justify-content:center;">
+          <button type="submit" class="btn-primary" id="btn-submit-create-key" style="width:100%;height:40px;">
             + Generate API Key
           </button>
         </form>
       </div>
 
       <!-- List API Keys Card -->
-      <div class="card" style="padding:18px;">
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px;flex-wrap:wrap;">
+      <div class="card">
+        <div class="card-header">
           <div>
-            <h2 style="margin:0;font-size:15.5px;font-weight:700;color:var(--heading);">Daftar API Key Anda</h2>
-            <p style="margin:3px 0 0;font-size:12px;color:var(--muted-text);">Key terikat pada akun Anda ({{ auth()->user()?->email }}) dengan role {{ strtoupper((string) (auth()->user()?->role ?? 'user')) }}.</p>
+            <h2 style="margin:0;font-size:15px;font-weight:700;color:var(--heading);">Daftar API Key Anda</h2>
+            <p style="margin:2px 0 0;font-size:12px;color:var(--muted-text);">Terikat pada akun <strong>{{ auth()->user()?->email }}</strong> ({{ strtoupper((string) (auth()->user()?->role ?? 'user')) }}).</p>
           </div>
-          <button type="button" class="btn-secondary" style="font-size:12.5px;" data-api-tab="guide">Baca Panduan API &rarr;</button>
+          <button type="button" class="btn-secondary" data-api-tab="guide">Baca Panduan API &rarr;</button>
         </div>
 
-        <div style="overflow-x:auto;">
-          <table style="width:100%;border-collapse:collapse;font-size:13px;" id="api-keys-table">
+        <div class="table-wrap">
+          <table class="hidro-table" id="api-keys-table" style="min-width:640px;">
             <thead>
-              <tr style="border-bottom:1px solid var(--border-subtle,#e2e8f0);text-align:left;color:var(--muted-text);font-size:11.5px;">
-                <th style="padding:9px 8px;">Nama &amp; Prefix</th>
-                <th style="padding:9px 8px;">Scopes</th>
-                <th style="padding:9px 8px;">Workspace</th>
-                <th style="padding:9px 8px;">Pemakaian Terakhir</th>
-                <th style="padding:9px 8px;">Status</th>
-                <th style="padding:9px 8px;text-align:right;">Aksi</th>
+              <tr>
+                <th>NAMA &amp; PREFIX</th>
+                <th>SCOPES</th>
+                <th>WORKSPACE DEFAULT</th>
+                <th>PEMAKAIAN TERAKHIR</th>
+                <th>STATUS</th>
+                <th style="text-align:right;">AKSI</th>
               </tr>
             </thead>
             <tbody id="api-keys-tbody">
               @forelse ($apiKeys as $k)
-                <tr data-key-row-id="{{ $k['id'] }}" style="border-bottom:1px solid #f1f5f9;">
-                  <td style="padding:10px 8px;">
-                    <div style="font-weight:700;color:var(--heading);">{{ $k['name'] }}</div>
+                @php
+                  $wsMatch = collect($workspaces)->firstWhere('id', $k['default_workspace_id']);
+                  $wsDisplay = $wsMatch['name'] ?? ($k['default_workspace_id'] ?: 'Semua / Default');
+                @endphp
+                <tr data-key-row-id="{{ $k['id'] }}">
+                  <td style="padding:12px 18px;">
+                    <div style="font-weight:700;color:var(--heading);font-size:13px;">{{ $k['name'] }}</div>
                     <code style="font-family:'JetBrains Mono',monospace;font-size:11.5px;color:var(--muted-text);">{{ $k['token_prefix'] }}••••••••</code>
                     @if (! empty($k['expires_at']))
-                      <div style="font-size:11px;color:var(--muted-text);">Exp: {{ $k['expires_at'] }}</div>
+                      <div style="font-size:11px;color:var(--muted-text);margin-top:2px;">Exp: {{ $k['expires_at'] }}</div>
                     @endif
                   </td>
-                  <td style="padding:10px 8px;">
+                  <td style="padding:12px 18px;">
                     @foreach (($k['scopes'] ?? ['*']) as $sc)
-                      <span style="display:inline-block;padding:2px 7px;margin:1px 2px 1px 0;border-radius:999px;font-size:11px;font-weight:600;background:{{ $sc === '*' ? '#fff7ed' : '#f1f5f9' }};color:{{ $sc === '*' ? '#c2410c' : '#334155' }};border:1px solid {{ $sc === '*' ? '#fdba74' : '#e2e8f0' }};">
+                      <span class="badge-type" style="display:inline-block;margin:2px 3px 2px 0;{{ $sc === '*' ? 'background:#eff6ff;color:#1d4ed8;border-color:#bfdbfe;' : '' }}">
                         {{ $sc === '*' ? 'Full (*)' : $sc }}
                       </span>
                     @endforeach
                   </td>
-                  <td style="padding:10px 8px;font-size:12px;color:var(--muted-text);">
-                    {{ $k['default_workspace_id'] ?: 'Semua / Default' }}
+                  <td style="padding:12px 18px;font-size:12.5px;color:var(--body);">
+                    {{ $wsDisplay }}
                   </td>
-                  <td style="padding:10px 8px;font-size:12px;color:var(--muted-text);">
+                  <td style="padding:12px 18px;font-size:12px;color:var(--muted-text);">
                     @if (! empty($k['last_used_raw']))
                       <div>{{ $k['last_used_at'] }}</div>
                       @if (! empty($k['last_used_ip']))
@@ -295,27 +396,36 @@
                       <span>Belum pernah dipakai</span>
                     @endif
                   </td>
-                  <td style="padding:10px 8px;">
+                  <td style="padding:12px 18px;">
                     @if ($k['is_expired'])
-                      <span style="padding:3px 9px;border-radius:999px;font-size:11px;font-weight:700;background:#fef2f2;color:#b91c1c;border:1px solid #fecaca;">Kedaluwarsa</span>
+                      <span class="badge-status" style="background:#fef2f2;color:#b91c1c;border-color:#fecaca;">
+                        <span class="dot" style="background:#ef4444;"></span>
+                        <span>Kedaluwarsa</span>
+                      </span>
                     @elseif ($k['is_active'])
-                      <span style="padding:3px 9px;border-radius:999px;font-size:11px;font-weight:700;background:#ecfdf5;color:#047857;border:1px solid #a7f3d0;">Aktif</span>
+                      <span class="badge-status connected">
+                        <span class="dot"></span>
+                        <span>Aktif</span>
+                      </span>
                     @else
-                      <span style="padding:3px 9px;border-radius:999px;font-size:11px;font-weight:700;background:#f1f5f9;color:#475569;border:1px solid #cbd5e1;">Nonaktif</span>
+                      <span class="badge-status">
+                        <span class="dot"></span>
+                        <span>Nonaktif</span>
+                      </span>
                     @endif
                   </td>
-                  <td style="padding:10px 8px;text-align:right;white-space:nowrap;">
-                    <button type="button" class="btn-secondary btn-toggle-api-key" data-id="{{ $k['id'] }}" data-active="{{ $k['is_active'] ? '1' : '0' }}" data-name="{{ $k['name'] }}" style="padding:5px 9px;font-size:11.5px;">
+                  <td style="padding:12px 18px;text-align:right;white-space:nowrap;">
+                    <button type="button" class="btn-secondary btn-toggle-api-key" data-id="{{ $k['id'] }}" data-active="{{ $k['is_active'] ? '1' : '0' }}" data-name="{{ $k['name'] }}" style="height:30px;padding:0 10px;font-size:12px;">
                       {{ $k['is_active'] ? 'Nonaktifkan' : 'Aktifkan' }}
                     </button>
-                    <button type="button" class="btn-secondary btn-delete-api-key" data-id="{{ $k['id'] }}" data-name="{{ $k['name'] }}" style="padding:5px 9px;font-size:11.5px;color:#b91c1c;border-color:#fecaca;margin-left:4px;">
+                    <button type="button" class="btn-secondary btn-delete-api-key" data-id="{{ $k['id'] }}" data-name="{{ $k['name'] }}" style="height:30px;padding:0 10px;font-size:12px;color:#b91c1c;border-color:#fecaca;margin-left:4px;">
                       Hapus
                     </button>
                   </td>
                 </tr>
               @empty
                 <tr id="api-keys-empty-row">
-                  <td colspan="6" style="padding:26px 12px;text-align:center;color:var(--muted-text);">
+                  <td colspan="6" style="padding:36px 18px;text-align:center;color:var(--muted-text);font-size:13px;">
                     Belum ada API Key. Buat key baru di sebelah kiri untuk mulai menggunakan API TEBAR.
                   </td>
                 </tr>
@@ -329,35 +439,37 @@
 
   <!-- TAB 2: DOCUMENTATION & REFERENCE GUIDE -->
   <section id="api-panel-guide" style="{{ $initialTab === 'guide' ? '' : 'display:none;' }}">
-    <div class="card" style="padding:18px 20px;margin-bottom:16px;">
-      <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:14px;flex-wrap:wrap;margin-bottom:14px;">
+    <div class="card" style="margin-bottom:16px;">
+      <div class="card-header" style="border-bottom:1px solid var(--border);">
         <div>
-          <h2 style="margin:0 0 4px;font-size:16px;font-weight:800;color:var(--heading);">Panduan Autentikasi &amp; Quick Start</h2>
-          <p style="margin:0;font-size:12.5px;color:var(--muted-text);">Seluruh endpoint berada di bawah <code>{{ $baseUrl }}</code> dan mendukung CORS lintas domain.</p>
+          <h2 style="margin:0;font-size:15.5px;font-weight:700;color:var(--heading);">Panduan Autentikasi &amp; Quick Start</h2>
+          <p style="margin:2px 0 0;font-size:12px;color:var(--muted-text);">Seluruh endpoint berada di bawah <code>{{ $baseUrl }}</code> dan mendukung CORS lintas domain.</p>
         </div>
         <div style="display:flex;gap:6px;flex-wrap:wrap;">
-          <button type="button" class="btn-secondary snippet-lang-btn active" data-lang="curl" style="padding:6px 10px;font-size:12px;">cURL</button>
-          <button type="button" class="btn-secondary snippet-lang-btn" data-lang="js" style="padding:6px 10px;font-size:12px;">JavaScript</button>
-          <button type="button" class="btn-secondary snippet-lang-btn" data-lang="python" style="padding:6px 10px;font-size:12px;">Python</button>
-          <button type="button" class="btn-secondary snippet-lang-btn" data-lang="php" style="padding:6px 10px;font-size:12px;">PHP Laravel</button>
-          <button type="button" class="btn-primary" style="padding:6px 11px;font-size:12px;" data-copy-target="quickstart-code-block">Salin Contoh</button>
+          <button type="button" class="btn-primary snippet-lang-btn" data-lang="curl" style="height:32px;padding:0 11px;font-size:12px;">cURL</button>
+          <button type="button" class="btn-secondary snippet-lang-btn" data-lang="js" style="height:32px;padding:0 11px;font-size:12px;">JavaScript</button>
+          <button type="button" class="btn-secondary snippet-lang-btn" data-lang="python" style="height:32px;padding:0 11px;font-size:12px;">Python</button>
+          <button type="button" class="btn-secondary snippet-lang-btn" data-lang="php" style="height:32px;padding:0 11px;font-size:12px;">PHP Laravel</button>
+          <button type="button" class="btn-secondary" style="height:32px;padding:0 11px;font-size:12px;" data-copy-target="quickstart-code-block">Salin Contoh</button>
         </div>
       </div>
 
-      <pre class="api-code" id="quickstart-code-block"></pre>
+      <div class="api-card-body">
+        <pre class="api-code" id="quickstart-code-block"></pre>
 
-      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;margin-top:12px;">
-        <div style="padding:10px 12px;border-radius:8px;background:#f8fafc;border:1px solid #e2e8f0;font-size:12px;">
-          <div style="font-weight:700;color:var(--heading);margin-bottom:3px;">1. Header Autentikasi</div>
-          Gunakan <code>Authorization: Bearer tbr_live_...</code> atau <code>X-API-Key: tbr_live_...</code>.
-        </div>
-        <div style="padding:10px 12px;border-radius:8px;background:#f8fafc;border:1px solid #e2e8f0;font-size:12px;">
-          <div style="font-weight:700;color:var(--heading);margin-bottom:3px;">2. Switch Workspace</div>
-          Kirim header <code>X-Workspace-Id: &lt;id&gt;</code> untuk memilih workspace per request (selama user punya akses).
-        </div>
-        <div style="padding:10px 12px;border-radius:8px;background:#f8fafc;border:1px solid #e2e8f0;font-size:12px;">
-          <div style="font-weight:700;color:var(--heading);margin-bottom:3px;">3. Schema JSON Live</div>
-          Panggil <code>GET /api/v1/schema</code> untuk mengunduh katalog endpoint terstruktur secara otomatis.
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;">
+          <div style="padding:12px 14px;border-radius:8px;background:var(--surface-subtle);border:1px solid var(--border);font-size:12px;line-height:1.5;">
+            <div style="font-weight:700;color:var(--heading);margin-bottom:4px;">1. Header Autentikasi</div>
+            Kirim <code>Authorization: Bearer tbr_live_...</code> atau <code>X-API-Key: tbr_live_...</code>.
+          </div>
+          <div style="padding:12px 14px;border-radius:8px;background:var(--surface-subtle);border:1px solid var(--border);font-size:12px;line-height:1.5;">
+            <div style="font-weight:700;color:var(--heading);margin-bottom:4px;">2. Switch Workspace</div>
+            Kirim header <code>X-Workspace-Id: &lt;id&gt;</code> untuk memilih workspace per request (sesuai hak akses).
+          </div>
+          <div style="padding:12px 14px;border-radius:8px;background:var(--surface-subtle);border:1px solid var(--border);font-size:12px;line-height:1.5;">
+            <div style="font-weight:700;color:var(--heading);margin-bottom:4px;">3. Schema JSON Live</div>
+            Panggil <code>GET /api/v1/schema</code> untuk mengunduh katalog endpoint terstruktur.
+          </div>
         </div>
       </div>
     </div>
@@ -365,8 +477,8 @@
     <!-- Filter & Search Endpoints -->
     <div class="card" style="padding:14px 18px;margin-bottom:16px;">
       <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
-        <input type="search" id="guide-search-input" class="form-control" placeholder="Cari endpoint, path, atau kata kunci fitur (cth: posts, instagram, dm, agent, contacts)..." style="flex:1;min-width:240px;" />
-        <select id="guide-module-filter" class="form-control" style="min-width:230px;">
+        <input type="search" id="guide-search-input" class="field-control" placeholder="Cari endpoint, path, atau kata kunci fitur (cth: posts, instagram, dm, agent, contacts)..." style="flex:1;min-width:240px;" />
+        <select id="guide-module-filter" class="field-control" style="min-width:240px;">
           <option value="all">Semua Modul ({{ count($catalogGroups) }})</option>
           @foreach ($catalogGroups as $grp)
             <option value="{{ $grp['id'] }}">{{ $grp['title'] }}</option>
@@ -377,18 +489,16 @@
 
     <div id="guide-groups-container" style="display:flex;flex-direction:column;gap:16px;">
       @foreach ($catalogGroups as $grp)
-        <div class="card guide-group-card" data-group-id="{{ $grp['id'] }}" style="padding:18px 20px;">
-          <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
+        <div class="card guide-group-card" data-group-id="{{ $grp['id'] }}">
+          <div class="card-header" style="border-bottom:1px solid var(--border);">
             <div>
-              <h3 style="margin:0;font-size:16px;font-weight:800;color:var(--heading);">{{ $grp['title'] }}</h3>
-              <p style="margin:4px 0 0;font-size:12.5px;color:var(--muted-text);">{{ $grp['description'] }}</p>
+              <h3 style="margin:0;font-size:15.5px;font-weight:700;color:var(--heading);">{{ $grp['title'] }}</h3>
+              <p style="margin:3px 0 0;font-size:12px;color:var(--muted-text);">{{ $grp['description'] }}</p>
             </div>
-            <span style="padding:3px 9px;border-radius:999px;font-size:11px;font-weight:600;background:#f1f5f9;color:#334155;border:1px solid #e2e8f0;">
-              Scope default: <code>{{ $grp['scope'] }}</code>
-            </span>
+            <span class="badge-type">Scope default: <code>{{ $grp['scope'] }}</code></span>
           </div>
 
-          <div style="display:flex;flex-direction:column;gap:10px;">
+          <div class="api-card-body" style="gap:10px;">
             @foreach ($grp['endpoints'] as $ep)
               @php
                 $epScope = $ep['scope'] ?? $grp['scope'];
@@ -400,34 +510,34 @@
                   <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0;">
                     <span class="api-method api-method-{{ $ep['method'] }}">{{ $ep['method'] }}</span>
                     <code style="font-family:'JetBrains Mono',monospace;font-size:13px;font-weight:700;color:var(--heading);word-break:break-all;">{{ $ep['path'] }}</code>
-                    <span style="font-size:11px;padding:2px 7px;border-radius:999px;background:#fff7ed;color:#c2410c;border:1px solid #fed7aa;">scope: {{ $epScope }}</span>
+                    <span class="badge-type" style="background:#eff6ff;color:#1d4ed8;border-color:#bfdbfe;">scope: {{ $epScope }}</span>
                   </div>
                   <div style="display:flex;gap:6px;flex-shrink:0;">
                     <button type="button" class="btn-secondary btn-copy-curl"
                       data-method="{{ $ep['method'] }}"
                       data-path="{{ $ep['path'] }}"
                       data-body="{{ $epSampleJson }}"
-                      style="padding:4px 9px;font-size:11.5px;">Copy cURL</button>
+                      style="height:30px;padding:0 10px;font-size:11.5px;">Copy cURL</button>
                     <button type="button" class="btn-primary btn-try-playground"
                       data-method="{{ $ep['method'] }}"
                       data-path="{{ $ep['path'] }}"
                       data-body="{{ $epSampleJson }}"
-                      style="padding:4px 9px;font-size:11.5px;">Uji Coba</button>
+                      style="height:30px;padding:0 10px;font-size:11.5px;">Uji Coba</button>
                   </div>
                 </div>
-                <div style="font-size:12.5px;color:var(--foreground);">{{ $ep['summary'] }}</div>
+                <div style="font-size:12.5px;color:var(--body);">{{ $ep['summary'] }}</div>
                 @if (! empty($ep['params']))
-                  <div style="font-size:11.5px;color:var(--muted-text);display:flex;gap:6px;flex-wrap:wrap;">
+                  <div style="font-size:11.5px;color:var(--muted-text);display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
                     <strong>Parameter:</strong>
                     @foreach ($ep['params'] as $pKey => $pDesc)
-                      <span style="background:#f8fafc;border:1px solid #e2e8f0;padding:1px 7px;border-radius:6px;">
+                      <span style="background:var(--surface-subtle);border:1px solid var(--border);padding:2px 8px;border-radius:6px;">
                         <code>{{ $pKey }}</code>: {{ $pDesc }}
                       </span>
                     @endforeach
                   </div>
                 @endif
                 @if ($epSampleJson !== '')
-                  <pre class="api-code" style="font-size:11.5px;padding:8px 10px;">{{ $epSampleJson }}</pre>
+                  <pre class="api-code" style="font-size:11.5px;padding:10px 12px;">{{ $epSampleJson }}</pre>
                 @endif
               </div>
             @endforeach
@@ -440,53 +550,63 @@
   <!-- TAB 3: LIVE PLAYGROUND -->
   <section id="api-panel-playground" style="{{ $initialTab === 'playground' ? '' : 'display:none;' }}">
     <div class="api-split">
-      <div class="card" style="padding:18px;display:flex;flex-direction:column;gap:12px;">
-        <h2 style="margin:0;font-size:15.5px;font-weight:700;color:var(--heading);">Request Tester</h2>
-        <div>
-          <label for="pg-api-key" style="display:block;font-size:12px;font-weight:600;margin-bottom:4px;">API Key (`Bearer`) *</label>
-          <input type="text" id="pg-api-key" class="form-control" placeholder="Tempel key tbr_live_... Anda di sini" style="width:100%;font-family:'JetBrains Mono',monospace;font-size:12px;" />
-        </div>
-
-        <div>
-          <label for="pg-workspace-id" style="display:block;font-size:12px;font-weight:600;margin-bottom:4px;">Header `X-Workspace-Id` (Opsional)</label>
-          <select id="pg-workspace-id" class="form-control" style="width:100%;">
-            <option value="">Ikuti default API Key</option>
-            @foreach ($workspaces as $ws)
-              <option value="{{ $ws['id'] }}" {{ $activeWorkspaceId === $ws['id'] ? 'selected' : '' }}>{{ $ws['name'] }} ({{ $ws['id'] }})</option>
-            @endforeach
-          </select>
-        </div>
-
-        <div style="display:grid;grid-template-columns:110px 1fr;gap:8px;">
+      <div class="card">
+        <div class="card-header" style="border-bottom:1px solid var(--border);">
           <div>
-            <label for="pg-method" style="display:block;font-size:12px;font-weight:600;margin-bottom:4px;">Method</label>
-            <select id="pg-method" class="form-control" style="width:100%;">
-              <option value="GET">GET</option>
-              <option value="POST">POST</option>
-              <option value="PATCH">PATCH</option>
-              <option value="DELETE">DELETE</option>
+            <h2 style="margin:0;font-size:15px;font-weight:700;color:var(--heading);">Request Tester</h2>
+            <p style="margin:2px 0 0;font-size:12px;color:var(--muted-text);">Uji endpoint `/api/v1/*` langsung dengan API Key Anda.</p>
+          </div>
+        </div>
+
+        <div class="api-card-body">
+          <div class="field-group">
+            <label for="pg-api-key">API Key (Bearer) <span style="color:#dc2626;">*</span></label>
+            <input type="text" id="pg-api-key" class="field-control" placeholder="Tempel key tbr_live_... Anda di sini" style="font-family:'JetBrains Mono',monospace;font-size:12.5px;" />
+          </div>
+
+          <div class="field-group">
+            <label for="pg-workspace-id">Header <code>X-Workspace-Id</code> (Opsional)</label>
+            <select id="pg-workspace-id" class="field-control">
+              <option value="">Ikuti default API Key</option>
+              @foreach ($workspaces as $ws)
+                <option value="{{ $ws['id'] }}" {{ $activeWorkspaceId === $ws['id'] ? 'selected' : '' }}>{{ $ws['name'] }}</option>
+              @endforeach
             </select>
           </div>
-          <div>
-            <label for="pg-path" style="display:block;font-size:12px;font-weight:600;margin-bottom:4px;">Endpoint Path</label>
-            <input type="text" id="pg-path" class="form-control" value="/api/v1/me" style="width:100%;font-family:'JetBrains Mono',monospace;font-size:12px;" />
+
+          <div style="display:grid;grid-template-columns:110px 1fr;gap:10px;">
+            <div class="field-group">
+              <label for="pg-method">Method</label>
+              <select id="pg-method" class="field-control">
+                <option value="GET">GET</option>
+                <option value="POST">POST</option>
+                <option value="PATCH">PATCH</option>
+                <option value="DELETE">DELETE</option>
+              </select>
+            </div>
+            <div class="field-group">
+              <label for="pg-path">Endpoint Path</label>
+              <input type="text" id="pg-path" class="field-control" value="/api/v1/me" style="font-family:'JetBrains Mono',monospace;font-size:12.5px;" />
+            </div>
           </div>
-        </div>
 
-        <div>
-          <label for="pg-body" style="display:block;font-size:12px;font-weight:600;margin-bottom:4px;">JSON Body (untuk POST / PATCH / DELETE)</label>
-          <textarea id="pg-body" rows="6" class="form-control" style="width:100%;font-family:'JetBrains Mono',monospace;font-size:12px;" placeholder='{"name": "Contoh"}'></textarea>
-        </div>
+          <div class="field-group">
+            <label for="pg-body">JSON Body (untuk POST / PATCH / DELETE)</label>
+            <textarea id="pg-body" rows="6" class="field-control field-control-textarea" style="font-family:'JetBrains Mono',monospace;font-size:12.5px;" placeholder='{"name": "Contoh"}'></textarea>
+          </div>
 
-        <button type="button" id="btn-pg-send" class="btn-primary" style="width:100%;justify-content:center;">Kirim Request ke API</button>
+          <button type="button" id="btn-pg-send" class="btn-primary" style="width:100%;height:40px;">Kirim Request ke API</button>
+        </div>
       </div>
 
-      <div class="card" style="padding:18px;">
-        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px;">
-          <h2 style="margin:0;font-size:15.5px;font-weight:700;color:var(--heading);">Response Output</h2>
-          <span id="pg-status-badge" style="padding:3px 9px;border-radius:999px;font-size:11.5px;font-weight:700;background:#f1f5f9;color:#475569;">Siap</span>
+      <div class="card">
+        <div class="card-header" style="border-bottom:1px solid var(--border);">
+          <h2 style="margin:0;font-size:15px;font-weight:700;color:var(--heading);">Response Output</h2>
+          <span id="pg-status-badge" class="badge-type">Siap</span>
         </div>
-        <pre class="api-code" id="pg-response-output" style="min-height:320px;max-height:580px;overflow:auto;">// Klik "Kirim Request ke API" untuk melihat hasil JSON di sini.</pre>
+        <div class="api-card-body">
+          <pre class="api-code" id="pg-response-output" style="min-height:360px;max-height:580px;overflow:auto;">// Klik "Kirim Request ke API" untuk melihat hasil JSON di sini.</pre>
+        </div>
       </div>
     </div>
   </section>
@@ -496,6 +616,7 @@
       const BASE_URL = @json($baseUrl);
       const ORIGIN_URL = @json(url('/'));
       const CSRF = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
+      const WORKSPACE_NAMES = @json(collect($workspaces)->pluck('name', 'id')->all());
       const SWAL_CLASSES = {
         popup: 'tebar-swal-popup',
         title: 'tebar-swal-title',
@@ -529,7 +650,6 @@
         document.getElementById('api-key-name')?.focus();
       });
 
-      // Copy helpers
       async function copyText(text, btn) {
         try {
           await navigator.clipboard.writeText(text);
@@ -558,9 +678,13 @@
 
       // Wildcard vs granular scopes toggle
       const wildcardToggle = document.getElementById('scope-wildcard-toggle');
+      const scopeListBox = document.getElementById('api-scope-list');
       const scopeCheckboxes = document.querySelectorAll('.scope-item-checkbox');
       function syncScopeCheckboxes() {
         const isAll = !!wildcardToggle?.checked;
+        if (scopeListBox) {
+          scopeListBox.style.display = isAll ? 'none' : 'grid';
+        }
         scopeCheckboxes.forEach((cb) => {
           cb.disabled = isAll;
           if (isAll) cb.checked = false;
@@ -656,27 +780,29 @@
 
         const scopesHtml = (k.scopes || ['*']).map((sc) => {
           const isAll = sc === '*';
-          return `<span style="display:inline-block;padding:2px 7px;margin:1px 2px 1px 0;border-radius:999px;font-size:11px;font-weight:600;background:${isAll ? '#fff7ed' : '#f1f5f9'};color:${isAll ? '#c2410c' : '#334155'};border:1px solid ${isAll ? '#fdba74' : '#e2e8f0'};">${isAll ? 'Full (*)' : escapeHtml(sc)}</span>`;
+          const extra = isAll ? 'background:#eff6ff;color:#1d4ed8;border-color:#bfdbfe;' : '';
+          return `<span class="badge-type" style="display:inline-block;margin:2px 3px 2px 0;${extra}">${isAll ? 'Full (*)' : escapeHtml(sc)}</span>`;
         }).join('');
+
+        const wsName = k.default_workspace_id ? (WORKSPACE_NAMES[k.default_workspace_id] || k.default_workspace_id) : 'Semua / Default';
 
         const tr = document.createElement('tr');
         tr.dataset.keyRowId = k.id;
-        tr.style.borderBottom = '1px solid #f1f5f9';
         tr.innerHTML = `
-          <td style="padding:10px 8px;">
-            <div style="font-weight:700;color:var(--heading);">${escapeHtml(k.name)}</div>
+          <td style="padding:12px 18px;">
+            <div style="font-weight:700;color:var(--heading);font-size:13px;">${escapeHtml(k.name)}</div>
             <code style="font-family:'JetBrains Mono',monospace;font-size:11.5px;color:var(--muted-text);">${escapeHtml(k.token_prefix)}••••••••</code>
-            ${k.expires_at ? `<div style="font-size:11px;color:var(--muted-text);">Exp: ${escapeHtml(k.expires_at)}</div>` : ''}
+            ${k.expires_at ? `<div style="font-size:11px;color:var(--muted-text);margin-top:2px;">Exp: ${escapeHtml(k.expires_at)}</div>` : ''}
           </td>
-          <td style="padding:10px 8px;">${scopesHtml}</td>
-          <td style="padding:10px 8px;font-size:12px;color:var(--muted-text);">${escapeHtml(k.default_workspace_id || 'Semua / Default')}</td>
-          <td style="padding:10px 8px;font-size:12px;color:var(--muted-text);">Baru dibuat</td>
-          <td style="padding:10px 8px;">
-            <span style="padding:3px 9px;border-radius:999px;font-size:11px;font-weight:700;background:#ecfdf5;color:#047857;border:1px solid #a7f3d0;">Aktif</span>
+          <td style="padding:12px 18px;">${scopesHtml}</td>
+          <td style="padding:12px 18px;font-size:12.5px;color:var(--body);">${escapeHtml(wsName)}</td>
+          <td style="padding:12px 18px;font-size:12px;color:var(--muted-text);">Baru dibuat</td>
+          <td style="padding:12px 18px;">
+            <span class="badge-status connected"><span class="dot"></span><span>Aktif</span></span>
           </td>
-          <td style="padding:10px 8px;text-align:right;white-space:nowrap;">
-            <button type="button" class="btn-secondary btn-toggle-api-key" data-id="${k.id}" data-active="1" data-name="${escapeHtml(k.name)}" style="padding:5px 9px;font-size:11.5px;">Nonaktifkan</button>
-            <button type="button" class="btn-secondary btn-delete-api-key" data-id="${k.id}" data-name="${escapeHtml(k.name)}" style="padding:5px 9px;font-size:11.5px;color:#b91c1c;border-color:#fecaca;margin-left:4px;">Hapus</button>
+          <td style="padding:12px 18px;text-align:right;white-space:nowrap;">
+            <button type="button" class="btn-secondary btn-toggle-api-key" data-id="${k.id}" data-active="1" data-name="${escapeHtml(k.name)}" style="height:30px;padding:0 10px;font-size:12px;">Nonaktifkan</button>
+            <button type="button" class="btn-secondary btn-delete-api-key" data-id="${k.id}" data-name="${escapeHtml(k.name)}" style="height:30px;padding:0 10px;font-size:12px;color:#b91c1c;border-color:#fecaca;margin-left:4px;">Hapus</button>
           </td>
         `;
         tbody.prepend(tr);
@@ -699,7 +825,6 @@
         switchTab('playground');
       });
 
-      // Toggle & Delete handlers via event delegation (SweetAlert2)
       document.getElementById('api-keys-tbody')?.addEventListener('click', async (e) => {
         const toggleBtn = e.target.closest('.btn-toggle-api-key');
         if (toggleBtn) {
@@ -868,6 +993,7 @@
           statusEl.textContent = 'Mengirim...';
           statusEl.style.background = '#fffbeb';
           statusEl.style.color = '#b45309';
+          statusEl.style.borderColor = '#fde68a';
         }
 
         try {
@@ -883,6 +1009,7 @@
             statusEl.textContent = `HTTP ${res.status}`;
             statusEl.style.background = res.ok ? '#ecfdf5' : '#fef2f2';
             statusEl.style.color = res.ok ? '#047857' : '#b91c1c';
+            statusEl.style.borderColor = res.ok ? '#a7f3d0' : '#fecaca';
           }
         } catch (err) {
           if (outEl) outEl.textContent = String(err);
@@ -890,6 +1017,7 @@
             statusEl.textContent = 'Network Error';
             statusEl.style.background = '#fef2f2';
             statusEl.style.color = '#b91c1c';
+            statusEl.style.borderColor = '#fecaca';
           }
         }
       });
