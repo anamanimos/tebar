@@ -648,6 +648,231 @@ class TebarPostService
         ];
     }
 
+    /**
+     * Bulk reschedule multiple unpublished/scheduled posts with sequential or per-account interval slots.
+     *
+     * @param  array<string, mixed>  $params
+     * @return array{
+     *   ok: bool,
+     *   status: int,
+     *   total_targets: int,
+     *   succeeded_count: int,
+     *   failed_count: int,
+     *   errors: array<int, array{post_id: string, message: string}>,
+     *   error: array{code: string, message: string}|null
+     * }
+     */
+    public function bulkSchedulePosts(array $params, ?string $overrideKey = null, ?string $overrideProfile = null): array
+    {
+        $creds = $this->client->resolveEffectiveCredentials($overrideKey, $overrideProfile);
+        $scope = ($params['scope'] ?? 'all_scheduled') === 'selected' ? 'selected' : 'all_scheduled';
+
+        try {
+            $startAtWib = Carbon::parse((string) ($params['start_at'] ?? ''), 'Asia/Jakarta');
+        } catch (\Throwable) {
+            return [
+                'ok' => false,
+                'status' => 422,
+                'total_targets' => 0,
+                'succeeded_count' => 0,
+                'failed_count' => 0,
+                'errors' => [],
+                'error' => ['code' => 'validation_error', 'message' => 'Format waktu mulai terbit tidak valid.'],
+            ];
+        }
+
+        if ($startAtWib->copy()->setTimezone('UTC')->lessThanOrEqualTo(now())) {
+            return [
+                'ok' => false,
+                'status' => 422,
+                'total_targets' => 0,
+                'succeeded_count' => 0,
+                'failed_count' => 0,
+                'errors' => [],
+                'error' => ['code' => 'validation_error', 'message' => 'Waktu mulai jadwal baru harus lebih lambat dari waktu sekarang.'],
+            ];
+        }
+
+        $intervalMin = max(1, min(10080, (int) ($params['interval_min'] ?? 1)));
+        $intervalMax = max($intervalMin, min(10080, (int) ($params['interval_max'] ?? $intervalMin)));
+        $intervalUnit = ($params['interval_unit'] ?? 'hours') === 'minutes' ? 'minutes' : 'hours';
+        $distMode = ($params['distribution_mode'] ?? 'sequential') === 'per_account' ? 'per_account' : 'sequential';
+        $orderMode = ($params['order_mode'] ?? 'existing') === 'random' ? 'random' : 'existing';
+
+        /** @var array<string, array{post_id: string, account_id: string, scheduled_ts: int}> $uniquePosts */
+        $uniquePosts = [];
+
+        if ($scope === 'selected') {
+            foreach ((array) ($params['items'] ?? []) as $item) {
+                if (! is_array($item)) {
+                    continue;
+                }
+                $pid = trim((string) ($item['post_id'] ?? ''));
+                if ($pid === '' || isset($uniquePosts[$pid])) {
+                    continue;
+                }
+                $uniquePosts[$pid] = [
+                    'post_id' => $pid,
+                    'account_id' => trim((string) ($item['account_id'] ?? '')),
+                    'scheduled_ts' => (int) ($item['scheduled_ts'] ?? 0),
+                ];
+            }
+        } else {
+            $rawFilters = is_array($params['filters'] ?? null) ? $params['filters'] : [];
+            $effectiveFilters = [
+                'platforms' => array_values(array_filter(array_map('strval', (array) ($rawFilters['platforms'] ?? [])))),
+                'accounts' => array_values(array_filter(array_map('strval', (array) ($rawFilters['accounts'] ?? [])))),
+                'statuses' => ['scheduled'],
+                'schedules' => [],
+                'q' => trim((string) ($rawFilters['q'] ?? '')),
+                'counts_only' => false,
+            ];
+
+            $allPayload = $this->listPosts($overrideKey, $overrideProfile, true, 100, null, 1, true, $effectiveFilters);
+            if (($allPayload['source'] ?? '') === 'live_error') {
+                return [
+                    'ok' => false,
+                    'status' => 422,
+                    'total_targets' => 0,
+                    'succeeded_count' => 0,
+                    'failed_count' => 0,
+                    'errors' => [],
+                    'error' => $allPayload['error'] ?? ['code' => 'fetch_error', 'message' => 'Gagal memuat daftar post terjadwal.'],
+                ];
+            }
+
+            foreach ((array) ($allPayload['posts'] ?? []) as $row) {
+                if (! is_array($row)) {
+                    continue;
+                }
+                if (($row['status'] ?? '') !== 'scheduled') {
+                    continue;
+                }
+                $pid = trim((string) ($row['post_id'] ?? ''));
+                if ($pid === '' || isset($uniquePosts[$pid])) {
+                    continue;
+                }
+                $uniquePosts[$pid] = [
+                    'post_id' => $pid,
+                    'account_id' => trim((string) ($row['account_id'] ?? '')),
+                    'scheduled_ts' => (int) ($row['scheduled_ts'] ?? 0),
+                ];
+            }
+        }
+
+        $queue = array_values($uniquePosts);
+        if ($queue === []) {
+            return [
+                'ok' => false,
+                'status' => 422,
+                'total_targets' => 0,
+                'succeeded_count' => 0,
+                'failed_count' => 0,
+                'errors' => [],
+                'error' => ['code' => 'no_targets', 'message' => 'Tidak ada post berstatus Terjadwal untuk dijadwalkan ulang.'],
+            ];
+        }
+
+        if ($orderMode === 'random') {
+            shuffle($queue);
+        } else {
+            usort($queue, fn (array $a, array $b) => $a['scheduled_ts'] <=> $b['scheduled_ts']);
+        }
+
+        $hasRemote = collect($queue)->contains(fn (array $q) => ! str_starts_with($q['post_id'], 'local_sched:'));
+        if ($hasRemote && $creds['api_key'] === '') {
+            return [
+                'ok' => false,
+                'status' => 401,
+                'total_targets' => count($queue),
+                'succeeded_count' => 0,
+                'failed_count' => count($queue),
+                'errors' => [],
+                'error' => ['code' => 'unconfigured', 'message' => 'TEBAR_API_KEY belum dikonfigurasi.'],
+            ];
+        }
+
+        $multMinutes = $intervalUnit === 'minutes' ? 1 : 60;
+        $minStepMins = max(1, $intervalMin * $multMinutes);
+        $maxStepMins = max($minStepMins, $intervalMax * $multMinutes);
+
+        /** @var array<string, Carbon> $cursorPerBucket */
+        $cursorPerBucket = [];
+        $succeededCount = 0;
+        $failedCount = 0;
+        $errors = [];
+
+        foreach ($queue as $entry) {
+            $bucketKey = $distMode === 'per_account'
+                ? ($entry['account_id'] !== '' ? $entry['account_id'] : 'default')
+                : '__global__';
+
+            if (! isset($cursorPerBucket[$bucketKey])) {
+                $slotAt = $startAtWib->copy();
+            } else {
+                $stepMins = $maxStepMins > $minStepMins
+                    ? random_int($minStepMins, $maxStepMins)
+                    : $minStepMins;
+                $slotAt = $cursorPerBucket[$bucketKey]->copy()->addMinutes($stepMins);
+            }
+            $cursorPerBucket[$bucketKey] = $slotAt;
+
+            $slotInputWib = $slotAt->format('Y-m-d\TH:i');
+            $pid = $entry['post_id'];
+
+            if (str_starts_with($pid, 'local_sched:')) {
+                $res = $this->updateLocalSchedule($pid, ['scheduled_at' => $slotInputWib], $overrideProfile);
+            } else {
+                $res = $this->client->request(
+                    'PATCH',
+                    '/posts/'.urlencode($pid),
+                    $creds['api_key'],
+                    $creds['profile_id'],
+                    ['scheduled_at' => $slotAt->copy()->toIso8601String()]
+                );
+            }
+
+            if ($res['ok']) {
+                $succeededCount++;
+            } else {
+                $failedCount++;
+                $errors[] = [
+                    'post_id' => $pid,
+                    'message' => (string) ($res['error']['message'] ?? 'Gagal memperbarui jadwal post.'),
+                ];
+            }
+        }
+
+        if ($succeededCount > 0 && $creds['api_key'] !== '') {
+            $this->forgetPostsCache($creds['api_key'], $creds['profile_id']);
+        }
+
+        if ($succeededCount === 0 && $failedCount > 0) {
+            return [
+                'ok' => false,
+                'status' => 422,
+                'total_targets' => count($queue),
+                'succeeded_count' => 0,
+                'failed_count' => $failedCount,
+                'errors' => $errors,
+                'error' => [
+                    'code' => 'bulk_schedule_failed',
+                    'message' => $errors[0]['message'] ?? 'Gagal menjadwalkan ulang post.',
+                ],
+            ];
+        }
+
+        return [
+            'ok' => true,
+            'status' => 200,
+            'total_targets' => count($queue),
+            'succeeded_count' => $succeededCount,
+            'failed_count' => $failedCount,
+            'errors' => $errors,
+            'error' => null,
+        ];
+    }
+
     private function forgetPostsCache(string $apiKey, string $profileId): void
     {
         $endpoint = $this->client->baseUrl().'/posts';

@@ -491,6 +491,157 @@ class TebarPostsTest extends TestCase
         Http::assertNotSent(fn ($req) => str_contains($req->url(), 'api.tebar.app/v1/posts'));
     }
 
+    public function test_bulk_schedule_reschedules_all_scheduled_posts_across_tebar_and_local_aiograpi(): void
+    {
+        $user = User::query()->first();
+        $ws = \App\Models\Workspace::query()->create([
+            'id' => 'ws-bulk-resched',
+            'name' => 'Bulk Reschedule WS',
+            'owner_user_id' => $user->id,
+        ]);
+        session(['tebar_profile_id' => $ws->id]);
+
+        config([
+            'services.tebar.base_url' => 'https://api.tebar.app/v1',
+            'services.tebar.api_key' => 'tb_live_resched',
+            'services.tebar.profile_id' => $ws->id,
+        ]);
+
+        $igConn = \App\Models\InstagramConnection::query()->create([
+            'user_id' => $user->id,
+            'workspace_id' => $ws->id,
+            'session_name' => 'ig_bulk_sched',
+            'username' => 'akun_ig_resched',
+            'status' => 'active',
+        ]);
+
+        $localSched1 = \App\Models\RecurringPostSchedule::query()->create([
+            'workspace_id' => $ws->id,
+            'user_id' => $user->id,
+            'title' => 'Lokal 1',
+            'content' => 'Lokal 1',
+            'targets' => [['account_id' => 'ig_priv:'.$igConn->id, 'platform' => 'instagram', 'publish_via' => 'aiograpi']],
+            'interval_minutes' => 0,
+            'start_at' => now()->addHour(),
+            'max_runs' => 1,
+            'status' => \App\Models\RecurringPostSchedule::STATUS_ACTIVE,
+            'next_run_at' => now()->addHour(),
+        ]);
+
+        $localSched2 = \App\Models\RecurringPostSchedule::query()->create([
+            'workspace_id' => $ws->id,
+            'user_id' => $user->id,
+            'title' => 'Lokal 2',
+            'content' => 'Lokal 2',
+            'targets' => [['account_id' => 'ig_priv:'.$igConn->id, 'platform' => 'instagram', 'publish_via' => 'aiograpi']],
+            'interval_minutes' => 0,
+            'start_at' => now()->addHours(2),
+            'max_runs' => 1,
+            'status' => \App\Models\RecurringPostSchedule::STATUS_ACTIVE,
+            'next_run_at' => now()->addHours(2),
+        ]);
+
+        $localPublished = \App\Models\RecurringPostSchedule::query()->create([
+            'workspace_id' => $ws->id,
+            'user_id' => $user->id,
+            'title' => 'Sudah Selesai',
+            'content' => 'Sudah Selesai',
+            'targets' => [['account_id' => 'ig_priv:'.$igConn->id, 'platform' => 'instagram', 'publish_via' => 'aiograpi']],
+            'interval_minutes' => 0,
+            'start_at' => now()->subDay(),
+            'max_runs' => 1,
+            'runs_count' => 1,
+            'status' => \App\Models\RecurringPostSchedule::STATUS_COMPLETED,
+            'next_run_at' => null,
+        ]);
+
+        Http::fake([
+            'https://api.tebar.app/v1/accounts' => Http::response(['data' => [
+                ['id' => 'acc-tb-1', 'profile_id' => $ws->id, 'platform' => 'instagram', 'username' => 'toko_tebar', 'display_name' => 'Toko Tebar', 'status' => 'active'],
+            ]], 200),
+            'https://api.tebar.app/v1/posts/post-tb-sched-1' => Http::response(['data' => ['id' => 'post-tb-sched-1']], 200),
+            'https://api.tebar.app/v1/posts*' => Http::response([
+                'data' => [
+                    [
+                        'id' => 'post-tb-sched-1',
+                        'content' => 'Post Tebar terjadwal',
+                        'status' => 'scheduled',
+                        'scheduled_at' => now()->addHours(3)->toIso8601String(),
+                        'targets' => [['id' => 't1', 'account_id' => 'acc-tb-1', 'platform' => 'instagram', 'status' => 'pending']],
+                    ],
+                    [
+                        'id' => 'post-tb-pub-1',
+                        'content' => 'Post Tebar sudah terbit',
+                        'status' => 'published',
+                        'scheduled_at' => now()->subHours(2)->toIso8601String(),
+                        'targets' => [['id' => 't2', 'account_id' => 'acc-tb-1', 'platform' => 'instagram', 'status' => 'published']],
+                    ],
+                ],
+                'next_cursor' => null,
+            ], 200),
+        ]);
+
+        $this->get('/posts')
+            ->assertOk()
+            ->assertSee('id="btn-open-bulk-schedule"', false)
+            ->assertSee('id="posts-bulk-schedule-modal"', false)
+            ->assertSee('id="btn-posts-bulk-schedule-selected"', false);
+
+        // Past start time rejected
+        $this->postJson('/api/posts/bulk-schedule', [
+            'scope' => 'all_scheduled',
+            'start_at' => '2020-01-01T10:00',
+            'interval_min' => 1,
+            'interval_max' => 1,
+            'interval_unit' => 'hours',
+            'distribution_mode' => 'per_account',
+        ])->assertStatus(422);
+
+        // Valid per_account bulk reschedule of ALL scheduled posts (2 local Aiograpi + 1 Tebar scheduled; ignores completed/published)
+        $this->postJson('/api/posts/bulk-schedule', [
+            'scope' => 'all_scheduled',
+            'start_at' => '2027-06-01T09:00',
+            'interval_min' => 2,
+            'interval_max' => 2,
+            'interval_unit' => 'hours',
+            'distribution_mode' => 'per_account',
+            'order_mode' => 'existing',
+        ])
+            ->assertOk()
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('total_targets', 3)
+            ->assertJsonPath('succeeded_count', 3)
+            ->assertJsonPath('failed_count', 0);
+
+        $this->assertSame('2027-06-01 09:00', $localSched1->fresh()->next_run_at->setTimezone('Asia/Jakarta')->format('Y-m-d H:i'));
+        $this->assertSame('2027-06-01 11:00', $localSched2->fresh()->next_run_at->setTimezone('Asia/Jakarta')->format('Y-m-d H:i'));
+        $this->assertNull($localPublished->fresh()->next_run_at);
+
+        Http::assertSent(fn ($req) => $req->method() === 'PATCH'
+            && str_ends_with($req->url(), '/v1/posts/post-tb-sched-1')
+            && str_contains((string) $req['scheduled_at'], '2027-06-01T09:00:00'));
+
+        // Scope selected reschedules only selected posts sequentially
+        $this->postJson('/api/posts/bulk-schedule', [
+            'scope' => 'selected',
+            'items' => [
+                ['post_id' => 'local_sched:'.$localSched1->id, 'account_id' => 'ig_priv:'.$igConn->id, 'scheduled_ts' => 100],
+                ['post_id' => 'local_sched:'.$localSched2->id, 'account_id' => 'ig_priv:'.$igConn->id, 'scheduled_ts' => 200],
+            ],
+            'start_at' => '2027-07-10T10:00',
+            'interval_min' => 30,
+            'interval_max' => 30,
+            'interval_unit' => 'minutes',
+            'distribution_mode' => 'sequential',
+            'order_mode' => 'existing',
+        ])
+            ->assertOk()
+            ->assertJsonPath('succeeded_count', 2);
+
+        $this->assertSame('2027-07-10 10:00', $localSched1->fresh()->next_run_at->setTimezone('Asia/Jakarta')->format('Y-m-d H:i'));
+        $this->assertSame('2027-07-10 10:30', $localSched2->fresh()->next_run_at->setTimezone('Asia/Jakarta')->format('Y-m-d H:i'));
+    }
+
     public function test_create_post_and_media_upload_endpoints_proxy_to_tebar_api(): void
     {
         config([

@@ -72,6 +72,10 @@
         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
         <span>CSV</span>
       </a>
+      <button type="button" class="btn-secondary" id="btn-open-bulk-schedule" style="height:32px;padding:0 11px;font-size:12px;" title="Atur ulang jadwal secara massal untuk semua post yang masih berstatus Terjadwal">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+        <span>Bulk Schedule</span>
+      </button>
       <button type="button" class="btn-secondary" id="btn-posts-local-drafts" style="height:32px;padding:0 11px;font-size:12px;">
         <span>Draft Lokal (<span id="posts-local-drafts-count">{{ $localDraftsCount ?? 0 }}</span>)</span>
       </button>
@@ -123,6 +127,10 @@
       <button type="button" class="filter-clear-link" id="btn-posts-bulk-clear">Batal pilih</button>
     </div>
     <div class="gallery-bulk-right">
+      <button type="button" class="btn-secondary" id="btn-posts-bulk-schedule-selected" style="height:32px;padding:0 12px;font-size:12.5px;">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+        <span>Bulk Schedule Terpilih</span>
+      </button>
       <button type="button" class="btn-danger-outline" id="btn-posts-bulk-cancel">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg>
         <span>Batalkan Terpilih</span>
@@ -324,6 +332,77 @@
     </div>
   </div>
 
+  <!-- Modal Bulk Schedule / Jadwal Ulang Massal -->
+  <div class="modal-backdrop" id="posts-bulk-schedule-modal" role="dialog" aria-modal="true" aria-labelledby="posts-bulk-sched-title">
+    <div class="modal-card" style="max-width:540px;">
+      <div class="modal-head">
+        <h3 id="posts-bulk-sched-title">Bulk Schedule (Jadwalkan Ulang Massal)</h3>
+        <button type="button" class="btn-icon" style="width:30px;height:30px;" id="btn-close-posts-bulk-sched" aria-label="Tutup">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <form id="posts-bulk-schedule-form">
+        <div class="modal-body" style="gap:12px;">
+          <div class="field-group">
+            <label for="bulk-sched-scope">Target Post</label>
+            <select id="bulk-sched-scope" class="field-control">
+              <option value="all_scheduled">Semua post yang masih Terjadwal (lintas halaman &amp; sesuai filter aktif)</option>
+              <option value="selected">Hanya post yang sedang dicentang (<span id="bulk-sched-sel-count-opt">0</span> post)</option>
+            </select>
+            <div id="bulk-sched-scope-note" style="font-size:11.5px;color:var(--muted-text);margin-top:4px;"></div>
+          </div>
+
+          <div class="field-group">
+            <label for="bulk-sched-start-at">Waktu Mulai Baru (WIB)</label>
+            <input type="datetime-local" id="bulk-sched-start-at" class="field-control" required />
+          </div>
+
+          <div class="field-group">
+            <label for="bulk-sched-interval-min">Jeda Interval Antar Post (Acak Min s/d Maks)</label>
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <input type="number" id="bulk-sched-interval-min" class="field-control" min="1" max="10080" value="1" style="width:82px;flex:1;" />
+              <span style="font-size:12px;color:var(--muted-text);font-weight:600;">s/d</span>
+              <input type="number" id="bulk-sched-interval-max" class="field-control" min="1" max="10080" value="2" style="width:82px;flex:1;" />
+              <select id="bulk-sched-interval-unit" class="field-control" style="flex:1.2;">
+                <option value="hours" selected>Jam</option>
+                <option value="minutes">Menit</option>
+              </select>
+            </div>
+            <span style="font-size:11px;color:var(--muted-text);">Samakan angka Min dan Maks jika ingin jeda tetap.</span>
+          </div>
+
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+            <div class="field-group">
+              <label for="bulk-sched-dist-mode">Pola Jadwal</label>
+              <select id="bulk-sched-dist-mode" class="field-control">
+                <option value="per_account" selected>Per Akun Sejajar (tiap akun berinterval)</option>
+                <option value="sequential">Berurutan Global (semua antrean 1 jalur)</option>
+              </select>
+            </div>
+            <div class="field-group">
+              <label for="bulk-sched-order-mode">Urutan Post</label>
+              <select id="bulk-sched-order-mode" class="field-control">
+                <option value="existing" selected>Urutan Jadwal Lama</option>
+                <option value="random">Acak Urutan</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="api-notice" style="margin:0;background:#f8fafc;border-color:#cbd5e1;color:#334155;">
+            <div class="api-notice-left">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+              <span id="bulk-sched-preview-summary" style="font-size:12px;">Siap menjadwalkan ulang post terjadwal.</span>
+            </div>
+          </div>
+        </div>
+        <div class="modal-foot">
+          <button type="button" class="btn-secondary" id="btn-cancel-posts-bulk-sched">Batal</button>
+          <button type="submit" class="btn-primary" id="btn-submit-posts-bulk-sched">Terapkan Jadwal Baru</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <!-- Modal Draft Lokal (Satuan & Bulk) -->
   <div class="modal-backdrop" id="posts-local-drafts-modal" role="dialog" aria-modal="true" aria-labelledby="posts-drafts-modal-title">
     <div class="modal-card" style="max-width:640px;">
@@ -346,6 +425,7 @@
     window.__TEBAR_POSTS_API__ = @json(route('api.posts'));
     window.__TEBAR_POST_UPDATE_BASE__ = @json(url('/api/posts'));
     window.__TEBAR_POST_BULK_CANCEL_URL__ = @json(route('api.posts.bulk-cancel'));
+    window.__TEBAR_POST_BULK_SCHEDULE_URL__ = @json(route('api.posts.bulk-schedule'));
     window.__TEBAR_POST_DUPLICATE_URL__ = @json(route('api.posts.duplicate'));
     window.__TEBAR_DRAFTS_API__ = @json(route('api.drafts.index'));
   </script>

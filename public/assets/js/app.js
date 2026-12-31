@@ -1130,10 +1130,12 @@
     const countEl = document.getElementById("posts-bulk-selected-count");
     const selectAllEl = document.getElementById("posts-select-all");
     const bulkCancelBtn = document.getElementById("btn-posts-bulk-cancel");
+    const bulkSchedSelectedBtn = document.getElementById("btn-posts-bulk-schedule-selected");
 
     if (bulkBar) bulkBar.hidden = count === 0;
     if (countEl) countEl.textContent = `${count} post dipilih`;
     if (bulkCancelBtn) bulkCancelBtn.disabled = count === 0;
+    if (bulkSchedSelectedBtn) bulkSchedSelectedBtn.disabled = count === 0;
 
     if (selectAllEl) {
       if (cancelablePosts.length === 0) {
@@ -1445,6 +1447,248 @@
 
     document.getElementById("btn-posts-bulk-cancel")?.addEventListener("click", () => {
       confirmAndBulkCancelPosts();
+    });
+
+    const bulkSchedModal = document.getElementById("posts-bulk-schedule-modal");
+    const bulkSchedForm = document.getElementById("posts-bulk-schedule-form");
+    const bulkSchedScopeEl = document.getElementById("bulk-sched-scope");
+    const bulkSchedScopeNoteEl = document.getElementById("bulk-sched-scope-note");
+    const bulkSchedStartEl = document.getElementById("bulk-sched-start-at");
+    const bulkSchedMinEl = document.getElementById("bulk-sched-interval-min");
+    const bulkSchedMaxEl = document.getElementById("bulk-sched-interval-max");
+    const bulkSchedUnitEl = document.getElementById("bulk-sched-interval-unit");
+    const bulkSchedDistEl = document.getElementById("bulk-sched-dist-mode");
+    const bulkSchedOrderEl = document.getElementById("bulk-sched-order-mode");
+    const bulkSchedPreviewEl = document.getElementById("bulk-sched-preview-summary");
+    const bulkSchedSubmitBtn = document.getElementById("btn-submit-posts-bulk-sched");
+
+    function defaultWibBulkStartValue() {
+      const dt = new Date(Date.now() + 10 * 60000);
+      const parts = new Intl.DateTimeFormat("en-CA", {
+        timeZone: "Asia/Jakarta",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: false
+      }).formatToParts(dt);
+      const m = {};
+      parts.forEach((p) => { m[p.type] = p.value; });
+      const hh = m.hour === "24" ? "00" : m.hour;
+      return `${m.year}-${m.month}-${m.day}T${hh}:${m.minute}`;
+    }
+
+    function updateBulkScheduleModalSummary() {
+      if (!bulkSchedScopeEl) return;
+      const selectedList = posts.filter((p) => p.can_cancel && selectedPostRowIds.has(p.id));
+      const optSelected = bulkSchedScopeEl.querySelector('option[value="selected"]');
+      if (optSelected) {
+        optSelected.textContent = `Hanya post yang sedang dicentang (${selectedList.length} post)`;
+        optSelected.disabled = selectedList.length === 0;
+      }
+
+      const scope = bulkSchedScopeEl.value;
+      const scheduledGlobalCount = globalFilterCounts?.statuses?.scheduled ?? null;
+      const pageScheduledCount = posts.filter((p) => p.status === "scheduled").length;
+      const minVal = Math.max(1, Number(bulkSchedMinEl?.value || 1));
+      const maxVal = Math.max(minVal, Number(bulkSchedMaxEl?.value || minVal));
+      const unitLabel = (bulkSchedUnitEl?.value || "hours") === "minutes" ? "menit" : "jam";
+      const rangeText = maxVal > minVal ? `${minVal}–${maxVal} ${unitLabel}` : `${minVal} ${unitLabel}`;
+      const startStr = (bulkSchedStartEl?.value || "").replace("T", " ");
+
+      if (bulkSchedScopeNoteEl) {
+        if (scope === "selected") {
+          bulkSchedScopeNoteEl.textContent = `${selectedList.length} post terpilih pada halaman ini akan dijadwalkan ulang.`;
+        } else {
+          const filterNotes = [];
+          if (postsState.accounts.length > 0) filterNotes.push(`${postsState.accounts.length} akun difilter`);
+          if (postsState.platforms.length > 0) filterNotes.push(`${postsState.platforms.length} platform difilter`);
+          if (postsState.search.trim() !== "") filterNotes.push(`pencarian "${postsState.search.trim()}"`);
+          const countInfo = scheduledGlobalCount !== null && filterNotes.length === 0
+            ? `${scheduledGlobalCount} post berstatus Terjadwal`
+            : `minimal ${pageScheduledCount}+ post berstatus Terjadwal`;
+          bulkSchedScopeNoteEl.textContent = filterNotes.length > 0
+            ? `Mengambil semua post Terjadwal sesuai filter (${filterNotes.join(", ")}).`
+            : `Berlaku untuk seluruh ${countInfo} di workspace aktif (termasuk halaman lain & Aiograpi/Tebar API).`;
+        }
+      }
+
+      if (bulkSchedPreviewEl) {
+        const distDesc = (bulkSchedDistEl?.value || "per_account") === "per_account"
+          ? "per akun mulai sejajar"
+          : "berurutan global";
+        bulkSchedPreviewEl.textContent = startStr
+          ? `Mulai ${startStr} WIB · jeda ${rangeText} · pola ${distDesc}.`
+          : `Jeda ${rangeText} · pola ${distDesc}.`;
+      }
+    }
+
+    function openPostsBulkScheduleModal(defaultScope = "all_scheduled") {
+      if (!bulkSchedModal) return;
+      const selectedCount = posts.filter((p) => p.can_cancel && selectedPostRowIds.has(p.id)).length;
+      if (bulkSchedScopeEl) {
+        bulkSchedScopeEl.value = defaultScope === "selected" && selectedCount > 0 ? "selected" : "all_scheduled";
+      }
+      if (bulkSchedStartEl && !bulkSchedStartEl.value) {
+        bulkSchedStartEl.value = defaultWibBulkStartValue();
+      }
+      updateBulkScheduleModalSummary();
+      bulkSchedModal.classList.add("open");
+    }
+
+    const closeBulkSchedModal = () => bulkSchedModal?.classList.remove("open");
+
+    document.getElementById("btn-open-bulk-schedule")?.addEventListener("click", () => {
+      openPostsBulkScheduleModal("all_scheduled");
+    });
+    document.getElementById("btn-posts-bulk-schedule-selected")?.addEventListener("click", () => {
+      openPostsBulkScheduleModal("selected");
+    });
+    document.getElementById("btn-close-posts-bulk-sched")?.addEventListener("click", closeBulkSchedModal);
+    document.getElementById("btn-cancel-posts-bulk-sched")?.addEventListener("click", closeBulkSchedModal);
+    bulkSchedModal?.addEventListener("click", (e) => {
+      if (e.target === bulkSchedModal) closeBulkSchedModal();
+    });
+
+    [bulkSchedScopeEl, bulkSchedStartEl, bulkSchedMinEl, bulkSchedMaxEl, bulkSchedUnitEl, bulkSchedDistEl, bulkSchedOrderEl]
+      .filter(Boolean)
+      .forEach((el) => el.addEventListener("change", updateBulkScheduleModalSummary));
+    bulkSchedStartEl?.addEventListener("input", updateBulkScheduleModalSummary);
+
+    bulkSchedForm?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const scope = bulkSchedScopeEl?.value === "selected" ? "selected" : "all_scheduled";
+      const selectedPosts = posts.filter((p) => p.can_cancel && selectedPostRowIds.has(p.id));
+      if (scope === "selected" && selectedPosts.length === 0) {
+        showToast("Pilih minimal 1 post terlebih dahulu.");
+        return;
+      }
+
+      const startAt = bulkSchedStartEl?.value || "";
+      if (!startAt) {
+        showToast("Waktu mulai terbit (WIB) wajib diisi.");
+        return;
+      }
+
+      const intervalMin = Math.max(1, Number(bulkSchedMinEl?.value || 1));
+      const intervalMax = Math.max(intervalMin, Number(bulkSchedMaxEl?.value || intervalMin));
+      const intervalUnit = bulkSchedUnitEl?.value === "minutes" ? "minutes" : "hours";
+      const distributionMode = bulkSchedDistEl?.value === "sequential" ? "sequential" : "per_account";
+      const orderMode = bulkSchedOrderEl?.value === "random" ? "random" : "existing";
+
+      const swalClass = {
+        popup: "tebar-swal-popup",
+        title: "tebar-swal-title",
+        htmlContainer: "tebar-swal-html",
+        actions: "tebar-swal-actions",
+        confirmButton: "btn-primary",
+        cancelButton: "btn-secondary",
+      };
+
+      const confirmRes = typeof Swal !== "undefined"
+        ? await Swal.fire({
+            icon: "question",
+            title: scope === "selected" ? `Jadwalkan Ulang ${selectedPosts.length} Post?` : "Bulk Schedule Semua Post Terjadwal?",
+            text: `Jadwal terbit akan diperbarui mulai ${startAt.replace("T", " ")} WIB (${distributionMode === "per_account" ? "per akun sejajar" : "berurutan global"}).`,
+            showCancelButton: true,
+            confirmButtonText: "Ya, Terapkan",
+            cancelButtonText: "Batal",
+            reverseButtons: true,
+            buttonsStyling: false,
+            customClass: swalClass,
+          })
+        : { isConfirmed: true };
+
+      if (!confirmRes.isConfirmed) return;
+
+      if (bulkSchedSubmitBtn) bulkSchedSubmitBtn.disabled = true;
+      if (typeof Swal !== "undefined") {
+        Swal.fire({
+          title: "Memperbarui Jadwal...",
+          text: "Mengatur ulang jadwal post via Tebar API & Aiograpi...",
+          allowOutsideClick: false,
+          showConfirmButton: false,
+          customClass: swalClass,
+          didOpen: () => Swal.showLoading(),
+        });
+      }
+
+      try {
+        const res = await fetch(window.__TEBAR_POST_BULK_SCHEDULE_URL__ || "/api/posts/bulk-schedule", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Accept: "application/json",
+            "X-CSRF-TOKEN": csrfToken(),
+          },
+          body: JSON.stringify({
+            scope,
+            items: scope === "selected"
+              ? selectedPosts.map((p) => ({
+                  post_id: p.post_id || p.id,
+                  account_id: p.account_id || null,
+                  scheduled_ts: Number(p.scheduled_ts || 0),
+                }))
+              : [],
+            filters: {
+              platforms: postsState.platforms,
+              accounts: postsState.accounts,
+              q: postsState.search.trim(),
+            },
+            start_at: startAt,
+            interval_min: intervalMin,
+            interval_max: intervalMax,
+            interval_unit: intervalUnit,
+            distribution_mode: distributionMode,
+            order_mode: orderMode,
+          }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.ok) {
+          const msg = data?.error?.message || data?.message || `HTTP ${res.status}`;
+          if (typeof Swal !== "undefined") {
+            await Swal.fire({
+              icon: "error",
+              title: "Gagal Bulk Schedule",
+              text: msg,
+              buttonsStyling: false,
+              customClass: swalClass,
+            });
+          } else {
+            showToast(`Gagal bulk schedule: ${msg}`);
+          }
+          return;
+        }
+
+        if (typeof Swal !== "undefined") Swal.close();
+        closeBulkSchedModal();
+        if (scope === "selected") selectedPostRowIds.clear();
+
+        if (typeof window.__TEBAR_RELOAD_POSTS_PAGE__ === "function") {
+          await window.__TEBAR_RELOAD_POSTS_PAGE__({ resetCounts: true });
+        } else if (data.payload) {
+          payload = data.payload;
+          posts = Array.isArray(payload.posts) ? payload.posts : [];
+          updatePostsCounts();
+          renderPostsTable();
+        }
+        showToast(data.message || "Jadwal massal berhasil diperbarui.");
+      } catch (err) {
+        if (typeof Swal !== "undefined") {
+          await Swal.fire({
+            icon: "error",
+            title: "Gagal Bulk Schedule",
+            text: err?.message || "Terjadi kesalahan jaringan.",
+            buttonsStyling: false,
+            customClass: swalClass,
+          });
+        } else {
+          showToast(`Gagal bulk schedule: ${err.message}`);
+        }
+      } finally {
+        if (bulkSchedSubmitBtn) bulkSchedSubmitBtn.disabled = false;
+      }
     });
 
     let globalFilterCounts = payload.filter_counts || null;

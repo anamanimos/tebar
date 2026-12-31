@@ -96,6 +96,7 @@ Route::middleware(['auth', 'active.user'])->group(function () {
     Route::patch('/api/posts/{id}', [PostController::class, 'update'])->name('api.posts.update');
     Route::delete('/api/posts/{id}', [PostController::class, 'destroy'])->name('api.posts.destroy');
     Route::post('/api/posts/bulk-cancel', [PostController::class, 'bulkCancel'])->name('api.posts.bulk-cancel');
+    Route::post('/api/posts/bulk-schedule', [PostController::class, 'bulkSchedule'])->name('api.posts.bulk-schedule');
     Route::post('/api/posts/duplicate', [PostController::class, 'duplicate'])->name('api.posts.duplicate');
 
     Route::get('/api/drafts', [DraftController::class, 'index'])->name('api.drafts.index');

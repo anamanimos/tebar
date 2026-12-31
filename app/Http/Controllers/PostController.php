@@ -746,6 +746,55 @@ class PostController extends Controller
     }
 
     /**
+     * Bulk reschedule scheduled posts (either selected rows or all currently scheduled posts).
+     */
+    public function bulkSchedule(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'scope' => ['required', 'in:selected,all_scheduled'],
+            'items' => ['required_if:scope,selected', 'nullable', 'array', 'max:500'],
+            'items.*.post_id' => ['required_with:items', 'string', 'max:120'],
+            'items.*.account_id' => ['nullable', 'string', 'max:120'],
+            'items.*.scheduled_ts' => ['nullable', 'integer'],
+            'filters' => ['nullable', 'array'],
+            'start_at' => ['required', 'string', 'max:40'],
+            'interval_min' => ['required', 'integer', 'min:1', 'max:10080'],
+            'interval_max' => ['required', 'integer', 'min:1', 'max:10080'],
+            'interval_unit' => ['required', 'in:minutes,hours'],
+            'distribution_mode' => ['required', 'in:sequential,per_account'],
+            'order_mode' => ['nullable', 'in:existing,random'],
+        ]);
+
+        [$sessionKey, $sessionProfile] = $this->sessionCredentials($request);
+        $result = $this->postService->bulkSchedulePosts($validated, $sessionKey, $sessionProfile);
+
+        if (! $result['ok']) {
+            return response()->json([
+                'ok' => false,
+                'total_targets' => $result['total_targets'],
+                'succeeded_count' => $result['succeeded_count'],
+                'failed_count' => $result['failed_count'],
+                'errors' => $result['errors'],
+                'error' => $result['error'],
+            ], $result['status'] >= 400 ? $result['status'] : 422);
+        }
+
+        $msg = $result['failed_count'] > 0
+            ? "{$result['succeeded_count']} post berhasil dijadwalkan ulang, {$result['failed_count']} gagal."
+            : "{$result['succeeded_count']} post berhasil dijadwalkan ulang.";
+
+        return response()->json([
+            'ok' => true,
+            'total_targets' => $result['total_targets'],
+            'succeeded_count' => $result['succeeded_count'],
+            'failed_count' => $result['failed_count'],
+            'errors' => $result['errors'],
+            'message' => $msg,
+            'payload' => $this->fetchPosts($request, true),
+        ]);
+    }
+
+    /**
      * Duplicate an existing post via Tebar API or local Aiograpi/GOWA dispatcher & scheduler.
      */
     public function duplicate(Request $request): JsonResponse
