@@ -449,4 +449,61 @@ class TebarStatisticsTest extends TestCase
             ->assertSee('@akunpertama')
             ->assertSee('@akunkedua');
     }
+
+    public function test_account_info_cache_and_non_numeric_user_id_uses_username_lookup(): void
+    {
+        $user = User::factory()->create(['role' => User::ROLE_USER]);
+        $ws = Workspace::query()->create([
+            'id' => 'ws-stats-safe',
+            'name' => 'Safe Timeout',
+            'owner_id' => $user->id,
+        ]);
+
+        $ig = InstagramConnection::query()->create([
+            'user_id' => $user->id,
+            'workspace_id' => $ws->id,
+            'session_name' => 'safe_sess',
+            'ig_user_id' => 'ig_priv:bad_non_numeric',
+            'username' => 'tokoaman',
+            'status' => 'active',
+        ]);
+
+        Http::fake([
+            'https://aiograpi.test/api/call/account_info' => Http::response([
+                'ok' => true,
+                'result' => ['pk' => '777888', 'username' => 'tokoaman', 'full_name' => 'Toko Aman'],
+            ], 200),
+            'https://aiograpi.test/api/call/user_info_by_username' => Http::response([
+                'ok' => true,
+                'result' => [
+                    'pk' => '777888',
+                    'username' => 'tokoaman',
+                    'follower_count' => 321,
+                    'following_count' => 10,
+                    'media_count' => 0,
+                    'is_business' => false,
+                ],
+            ], 200),
+            'https://aiograpi.test/api/call/user_medias' => Http::response(['ok' => true, 'result' => []], 200),
+            'https://aiograpi.test/api/call/insights_account' => Http::response(['detail' => 'Account is not business account'], 400),
+            'https://aiograpi.test/api/call/user_stories' => Http::response(['ok' => true, 'result' => []], 200),
+        ]);
+
+        /** @var \App\Services\AiograpiService $svc */
+        $svc = app(\App\Services\AiograpiService::class);
+        $first = $svc->fetchAccountInfo('safe_sess');
+        $second = $svc->fetchAccountInfo('safe_sess');
+        $this->assertSame('777888', $first['user_id']);
+        $this->assertSame('777888', $second['user_id']);
+        Http::assertSentCount(1); // Second call served from cache
+
+        // Sync should resolve via user_info_by_username and never send bad non-numeric id to /api/call/user_info
+        $this->actingAs($user)
+            ->withSession(['tebar_profile_id' => $ws->id])
+            ->postJson(route('api.statistics.sync'), ['account_id' => $ig->id])
+            ->assertOk()
+            ->assertJsonPath('stats.summary.followers', 321);
+
+        Http::assertNotSent(fn ($req) => str_contains($req->url(), '/api/call/user_info') && ! str_contains($req->url(), 'user_info_by_username'));
+    }
 }

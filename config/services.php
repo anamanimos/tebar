@@ -46,7 +46,8 @@ return [
     'aiograpi' => [
         'base_url' => env('AIOGRAPI_BASE_URL', 'https://aiograpi.nams.my.id'),
         'api_key' => env('AIOGRAPI_API_KEY', ''),
-        'timeout' => (int) env('AIOGRAPI_TIMEOUT', 25),
+        'timeout' => (int) env('AIOGRAPI_TIMEOUT', 90),
+        'call_timeout' => (int) env('AIOGRAPI_CALL_TIMEOUT', 120),
     ],
 
     'ai' => [

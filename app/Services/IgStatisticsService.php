@@ -44,17 +44,51 @@ class IgStatisticsService
             throw new RuntimeException('Akun sedang dalam masa jeda hingga '.$conn->cooldown_until->setTimezone(self::TZ_WIB)->format('d M H:i').' WIB.');
         }
 
+        $syncLock = Cache::lock('ig_stats_sync_v1:'.$conn->id, 180);
+        if (! $syncLock->get()) {
+            throw new RuntimeException('Sinkronisasi akun @'.($conn->username ?: $conn->session_name).' sedang berlangsung. Tunggu sebentar.');
+        }
+
+        if (function_exists('set_time_limit')) {
+            @set_time_limit(180);
+        }
+
+        try {
+            return $this->performSyncConnection($conn, $range, $includeStories, $includeCommentsCheck);
+        } finally {
+            $syncLock->release();
+        }
+    }
+
+    /**
+     * Execute sequential synchronization steps for an Instagram connection.
+     *
+     * @return array<string, mixed>
+     */
+    private function performSyncConnection(
+        InstagramConnection $conn,
+        string $range,
+        bool $includeStories,
+        bool $includeCommentsCheck
+    ): array {
         $nowWib = Carbon::now(self::TZ_WIB);
         $todayDate = $nowWib->toDateString();
 
-        // 1. Fetch profile metrics (user_info gives follower_count/following_count/media_count/is_business)
+        // 1. Fetch profile metrics (user_info strictly expects numeric user_id; fallback to user_info_by_username / account_info)
         $igUserId = trim((string) $conn->ig_user_id);
+        $usernameClean = ltrim(trim((string) $conn->username), '@');
         $userProfile = [];
 
-        if ($igUserId !== '') {
+        if ($igUserId !== '' && ctype_digit($igUserId)) {
             $uRes = $this->callOrHandleRestriction($conn, 'user_info', [], ['user_id' => $igUserId, 'use_cache' => false]);
             if ($uRes['ok'] && is_array($uRes['result'])) {
                 $userProfile = $uRes['result'];
+            }
+        } elseif ($usernameClean !== '') {
+            $uRes = $this->callOrHandleRestriction($conn, 'user_info_by_username', [], ['username' => $usernameClean, 'use_cache' => true]);
+            if ($uRes['ok'] && is_array($uRes['result'])) {
+                $userProfile = $uRes['result'];
+                $igUserId = (string) ($userProfile['pk'] ?? $userProfile['id'] ?? $igUserId);
             }
         }
 
@@ -65,7 +99,7 @@ class IgStatisticsService
             }
             $accInfo = $accRes['result'];
             $igUserId = (string) ($accInfo['pk'] ?? $accInfo['id'] ?? $igUserId);
-            if ($igUserId !== '') {
+            if ($igUserId !== '' && ctype_digit($igUserId)) {
                 $uRes = $this->callOrHandleRestriction($conn, 'user_info', [], ['user_id' => $igUserId, 'use_cache' => false]);
                 $userProfile = ($uRes['ok'] && is_array($uRes['result'])) ? $uRes['result'] : $accInfo;
             } else {
@@ -104,12 +138,12 @@ class IgStatisticsService
             $conn->update($connUpdates);
         }
 
-        // 2. Fetch recent posts (`user_medias`)
+        // 2. Fetch recent posts (`user_medias`, capped at 20 to keep session lock duration short)
         $medias = [];
         if ($igUserId !== '') {
             $mRes = $this->callOrHandleRestriction($conn, 'user_medias', [], [
                 'user_id' => $igUserId,
-                'amount' => 50,
+                'amount' => 20,
                 'sleep' => 0,
             ]);
             if ($mRes['ok'] && is_array($mRes['result'])) {
@@ -169,19 +203,19 @@ class IgStatisticsService
             $syncedMediaRows[$pkOnly] = $row;
         }
 
-        // 3. Optional unanswered comments check on up to 8 newest posts that have comments
+        // 3. Optional unanswered comments check on up to 2 newest posts that have comments (avoids long session lock queues)
         $unansweredTotal = 0;
         if ($includeCommentsCheck && $syncedMediaRows !== []) {
             $candidates = collect($syncedMediaRows)
                 ->filter(fn (IgMediaSnapshot $r) => $r->comment_count > 0)
                 ->sortByDesc(fn (IgMediaSnapshot $r) => $r->taken_at?->timestamp ?? 0)
-                ->take(8);
+                ->take(2);
 
             foreach ($candidates as $postRow) {
                 $mediaArg = $postRow->media_id ?: $postRow->media_pk;
                 $cRes = $this->aiograpi->callMethod('media_comments', $conn->session_name, [], [
                     'media_id' => $mediaArg,
-                    'amount' => 20,
+                    'amount' => 10,
                 ]);
                 if (! $cRes['ok'] || ! is_array($cRes['result'])) {
                     continue;
@@ -235,7 +269,7 @@ class IgStatisticsService
                 'post_type' => 'ALL',
                 'time_frame' => $timeFrame,
                 'data_ordering' => 'REACH_COUNT',
-                'count' => 50,
+                'count' => 20,
             ], false);
 
             if ($insFeedRes['ok'] && is_array($insFeedRes['result'])) {
@@ -924,7 +958,8 @@ class IgStatisticsService
 
             $summary['processed']++;
             try {
-                $this->syncConnection($conn, '30d', false, true);
+                // Skip slow media_comments calls during background cron snapshots
+                $this->syncConnection($conn, '30d', false, false);
                 $summary['ok']++;
             } catch (Throwable) {
                 $summary['failed']++;

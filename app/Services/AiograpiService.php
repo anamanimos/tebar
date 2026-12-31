@@ -7,8 +7,10 @@ use App\Models\MediaAsset;
 use App\Models\Setting;
 use App\Models\User;
 use App\Models\Workspace;
+use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
@@ -25,7 +27,7 @@ class AiograpiService
     /**
      * Resolve global Aiograpi REST wrapper configuration (stored under user_id=0, fallback to config/.env).
      *
-     * @return array{base_url: string, api_key: string, is_configured: bool, timeout: int}
+     * @return array{base_url: string, api_key: string, is_configured: bool, timeout: int, call_timeout: int}
      */
     public function resolveConfig(): array
     {
@@ -50,7 +52,8 @@ class AiograpiService
             'base_url' => $cleanUrl,
             'api_key' => $apiKey,
             'is_configured' => $cleanUrl !== '' && $apiKey !== '',
-            'timeout' => max(10, (int) config('services.aiograpi.timeout', 25)),
+            'timeout' => max(60, (int) config('services.aiograpi.timeout', 90)),
+            'call_timeout' => max(90, (int) config('services.aiograpi.call_timeout', 120)),
         ];
     }
 
@@ -462,10 +465,29 @@ class AiograpiService
      *
      * @return array{user_id: string|null, username: string|null, full_name: string|null, avatar_url: string|null}
      */
-    public function fetchAccountInfo(string $sessionName, ?string $proxy = null): array
+    public function fetchAccountInfo(string $sessionName, ?string $proxy = null, bool $forceRefresh = false): array
     {
+        $cacheKey = 'aiograpi_account_info_v1:'.sha1($sessionName);
+        if (! $forceRefresh) {
+            $cached = Cache::get($cacheKey);
+            if (is_array($cached) && (! empty($cached['user_id']) || ! empty($cached['username']))) {
+                return $cached;
+            }
+        }
+
         $res = $this->callMethod('account_info', $sessionName, [], [], true, $proxy);
         if (! $res['ok']) {
+            if (! $forceRefresh && InstagramConnection::tableReady()) {
+                $existing = InstagramConnection::query()->where('session_name', $sessionName)->first();
+                if ($existing && ($existing->ig_user_id || $existing->username)) {
+                    return [
+                        'user_id' => $existing->ig_user_id ?: null,
+                        'username' => $existing->username ?: null,
+                        'full_name' => $existing->display_name ?: null,
+                        'avatar_url' => $existing->avatar_url ?: null,
+                    ];
+                }
+            }
             throw new RuntimeException($res['message'] ?? 'Gagal mengambil info akun Instagram.');
         }
 
@@ -481,16 +503,23 @@ class AiograpiService
                 ? trim((string) $info['profile_pic_url'])
                 : null);
 
-        return [
+        $out = [
             'user_id' => $userId !== '' ? $userId : null,
             'username' => $username !== '' ? $username : null,
             'full_name' => $fullName,
             'avatar_url' => $avatar,
         ];
+
+        if ($out['user_id'] !== null || $out['username'] !== null) {
+            Cache::put($cacheKey, $out, now()->addMinutes(15));
+        }
+
+        return $out;
     }
 
     /**
      * Execute any public aiograpi.Client method via POST /api/call/{methodName}.
+     * Enforces sequential per-session locking and extended timeout (90-120s) to align with Aiograpi's per-session _get_lock.
      *
      * @param  array<int, mixed>  $args
      * @param  array<string, mixed>  $kwargs
@@ -518,31 +547,43 @@ class AiograpiService
             ? (trim($proxy) !== '' ? trim($proxy) : null)
             : $this->resolveStoredProxyForSession($sessionName);
 
-        try {
-            $res = $this->httpClient($cfg['api_key'], $cfg['timeout'])
-                ->post($cfg['base_url'].'/api/call/'.urlencode($methodName), [
-                    'session_name' => $sessionName,
-                    'proxy' => $effectiveProxy,
-                    'args' => array_values($args),
-                    'kwargs' => (object) $kwargs,
-                    'auto_save_session' => $autoSaveSession,
-                ]);
+        $callTimeout = max(60, (int) ($cfg['call_timeout'] ?? $cfg['timeout'] ?? 120));
+        $lock = Cache::lock('aiograpi_session_exec_v1:'.sha1($sessionName), $callTimeout + 15);
 
-            $body = $res->json();
-            if (! $res->successful() || empty($body['ok'])) {
+        try {
+            $lock->block(max(30, $callTimeout - 10), function () use ($cfg, $methodName, $sessionName, $effectiveProxy, $args, $kwargs, $autoSaveSession, $callTimeout, &$response): void {
+                $response = $this->httpClient($cfg['api_key'], $callTimeout)
+                    ->post($cfg['base_url'].'/api/call/'.urlencode($methodName), [
+                        'session_name' => $sessionName,
+                        'proxy' => $effectiveProxy,
+                        'args' => array_values($args),
+                        'kwargs' => (object) $kwargs,
+                        'auto_save_session' => $autoSaveSession,
+                    ]);
+            });
+
+            $body = $response->json();
+            if (! $response->successful() || empty($body['ok'])) {
                 return [
                     'ok' => false,
-                    'status_code' => $res->status(),
+                    'status_code' => $response->status(),
                     'result' => null,
-                    'message' => $this->extractError($body, 'Method '.$methodName.' gagal (HTTP '.$res->status().').'),
+                    'message' => $this->extractError($body, 'Method '.$methodName.' gagal (HTTP '.$response->status().').'),
                 ];
             }
 
             return [
                 'ok' => true,
-                'status_code' => $res->status(),
+                'status_code' => $response->status(),
                 'result' => $body['result'] ?? null,
-            'message' => null,
+                'message' => null,
+            ];
+        } catch (LockTimeoutException $e) {
+            return [
+                'ok' => false,
+                'status_code' => 429,
+                'result' => null,
+                'message' => "Sesi Aiograpi '{$sessionName}' sedang memproses antrean permintaan lain. Coba lagi dalam beberapa saat.",
             ];
         } catch (Throwable $e) {
             return [
@@ -1055,7 +1096,7 @@ class AiograpiService
             'avatar_url' => null,
         ];
         try {
-            $fetched = $this->fetchAccountInfo($sessionName, $proxy);
+            $fetched = $this->fetchAccountInfo($sessionName, $proxy, true);
             $info['user_id'] = $fetched['user_id'] ?: $info['user_id'];
             $info['username'] = $fetched['username'] ?: $info['username'];
             $info['full_name'] = $fetched['full_name'] ?: $info['full_name'];
@@ -1316,7 +1357,7 @@ class AiograpiService
         return $cfg;
     }
 
-    private function httpClient(string $apiKey, int $timeout = 25): PendingRequest
+    private function httpClient(string $apiKey, int $timeout = 90): PendingRequest
     {
         return Http::timeout($timeout)
             ->acceptJson()
