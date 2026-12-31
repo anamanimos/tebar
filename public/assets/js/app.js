@@ -1858,6 +1858,7 @@
       usage: "all",
       inUseIds: [],
       emptySlots: 0,
+      limitToEmptySlots: false,
       items: [],
       selectedIds: new Set(),
       selectedMap: new Map(),
@@ -1873,13 +1874,31 @@
         confirmBtn.disabled = count === 0;
         confirmBtn.textContent = count > 0 ? `Terapkan Gambar (${count})` : "Terapkan Gambar";
       }
+      if (selectVisibleBtn && state.mode === "multiple") {
+        if (state.limitToEmptySlots) {
+          if (state.emptySlots <= 0) {
+            selectVisibleBtn.textContent = "Semua Item Terisi";
+            selectVisibleBtn.disabled = true;
+          } else {
+            const avail = state.items.length;
+            const targetPick = avail > 0 ? Math.min(state.emptySlots, avail) : state.emptySlots;
+            selectVisibleBtn.textContent = avail > state.emptySlots
+              ? `Pilih ${targetPick} Gambar Tampil`
+              : `Pilih Semua Tampil (${targetPick})`;
+            selectVisibleBtn.disabled = count >= state.emptySlots || avail === 0;
+          }
+        } else {
+          selectVisibleBtn.textContent = "Pilih Semua Tampil";
+          selectVisibleBtn.disabled = state.items.length === 0;
+        }
+      }
       if (statusEl) {
         if (count === 0) {
           statusEl.textContent = state.mode === "multiple" && state.emptySlots > 0
             ? `Belum ada gambar dipilih · Item kosong saat ini: ${state.emptySlots}`
             : "Belum ada gambar dipilih";
         } else if (state.mode === "multiple" && state.emptySlots > 0) {
-          statusEl.textContent = `Terpilih: ${count} gambar (untuk ${state.emptySlots} item kosong)`;
+          statusEl.textContent = `Terpilih: ${count} / ${state.emptySlots} gambar (sesuai item kosong)`;
         } else {
           statusEl.textContent = `Terpilih: ${count} gambar`;
         }
@@ -1941,6 +1960,10 @@
             state.selectedIds.delete(id);
             state.selectedMap.delete(id);
           } else {
+            if (state.limitToEmptySlots && state.emptySlots > 0 && state.selectedIds.size >= state.emptySlots) {
+              showToast(`Maksimal ${state.emptySlots} gambar sesuai jumlah post yang belum memiliki gambar.`);
+              return;
+            }
             state.selectedIds.add(id);
             state.selectedMap.set(id, found);
           }
@@ -2003,6 +2026,26 @@
     });
 
     selectVisibleBtn?.addEventListener("click", () => {
+      if (state.limitToEmptySlots) {
+        if (state.emptySlots <= 0) {
+          showToast("Semua item pada antrean sudah memiliki gambar.");
+          return;
+        }
+        if (state.selectedIds.size >= state.emptySlots) {
+          showToast(`Sudah terpilih ${state.emptySlots} gambar sesuai jumlah item kosong.`);
+          return;
+        }
+        for (const it of state.items) {
+          if (state.selectedIds.size >= state.emptySlots) break;
+          if (!state.selectedIds.has(it.id)) {
+            state.selectedIds.add(it.id);
+            state.selectedMap.set(it.id, it);
+          }
+        }
+        renderGrid();
+        return;
+      }
+
       state.items.forEach((it) => {
         state.selectedIds.add(it.id);
         state.selectedMap.set(it.id, it);
@@ -2035,6 +2078,7 @@
         state.usage = opts.defaultUsage || "all";
         state.inUseIds = Array.isArray(opts.inUseIds) ? opts.inUseIds : [];
         state.emptySlots = Number(opts.emptySlots || 0);
+        state.limitToEmptySlots = Boolean(opts.limitToEmptySlots);
         state.selectedIds.clear();
         state.selectedMap.clear();
         state.onConfirm = opts.onConfirm || null;
@@ -5342,7 +5386,6 @@
     const pickBulkGalleryBtn = document.getElementById("btn-bulk-pick-gallery");
     const manualSingleInput = document.getElementById("bulk-manual-single-input");
     const manualBulkInput = document.getElementById("bulk-manual-bulk-input");
-    const generateBtn = document.getElementById("btn-bulk-generate");
     const publishAllBtn = document.getElementById("btn-bulk-publish-all");
     let pendingSingleUploadUid = null;
     let manualAssetId = null;
@@ -5370,7 +5413,7 @@
       2: "Atur data kata kunci kolom & variasi spintax judul, deskripsi, dan hashtag.",
       3: "Upload gambar acuan, pilih Opsi A/B, dan tentukan format nama file.",
       4: "Tentukan jam mulai terbit dan interval waktu antar postingan.",
-      5: "Pilih Generate per baris (satuan) atau klik Generate Semua, lalu jadwalkan sesuai koneksi akun."
+      5: "Isi gambar lewat Upload Gambar Bulk atau Pilih dari Galeri, lalu jadwalkan sesuai koneksi akun."
     };
 
     function getScheduleSignature() {
@@ -6751,9 +6794,8 @@
     function renderBatchPreviewTable() {
       if (!previewTbody) return;
       if (batchItems.length === 0) {
-        previewTbody.innerHTML = `<tr><td colspan="7" style="text-align:center;padding:34px 16px;color:var(--muted-text);font-size:13px;">Siapkan akun, data kata kunci, dan gambar acuan, lalu klik <strong>Muat Daftar</strong> untuk generate satuan atau <strong>Generate Semua</strong>.</td></tr>`;
+        previewTbody.innerHTML = `<tr><td colspan="7" style="text-align:center;padding:34px 16px;color:var(--muted-text);font-size:13px;">Siapkan akun, data kata kunci, dan jadwal, lalu klik <strong>Muat Daftar</strong> kemudian isi gambar lewat <strong>Upload Gambar Bulk</strong> atau <strong>Pilih dari Galeri</strong>.</td></tr>`;
         if (publishAllBtn) publishAllBtn.disabled = true;
-        if (generateBtn) generateBtn.textContent = "Generate Semua";
         return;
       }
 
@@ -6761,12 +6803,7 @@
       const readyCount = batchItems.filter((it) => it.status === "ready").length;
       const publishedCount = batchItems.filter((it) => it.status === "published").length;
       if (previewSub) {
-        previewSub.textContent = `${batchItems.length} item (${pendingCount} menunggu gambar, ${readyCount} siap jadwal, ${publishedCount} terjadwal). Judul & caption sudah terisi otomatis — klik Generate atau Upload gambar.`;
-      }
-      if (generateBtn) {
-        generateBtn.textContent = pendingCount > 0 && pendingCount < batchItems.length
-          ? `Generate Sisa (${pendingCount})`
-          : "Generate Semua";
+        previewSub.textContent = `${batchItems.length} item (${pendingCount} menunggu gambar, ${readyCount} siap jadwal, ${publishedCount} terjadwal). Judul & caption sudah terisi otomatis — klik Upload Gambar Bulk atau Pilih dari Galeri.`;
       }
       if (publishAllBtn) {
         publishAllBtn.disabled = isBusy || readyCount === 0;
@@ -7012,34 +7049,6 @@
         return;
       }
 
-      if (action === "regen") {
-        showBulkError("");
-        isBusy = true;
-        if (generateBtn) generateBtn.disabled = true;
-        renderBatchPreviewTable();
-
-        try {
-          if (!item.manual_file) {
-            const ready = await ensureAssetsUploaded();
-            if (!ready) {
-              setProgress(false, "", 0, 0);
-              return;
-            }
-          }
-          setProgress(true, `Men-generate satuan item #${item.index} (${item.variables.keyword || "konten"})...`, 0, 1);
-          await generateSingleItem(item);
-          if (item.status === "error" && item.error) {
-            showBulkError(`Item #${item.index}: ${item.error}`);
-          }
-          setProgress(true, item.status === "error" ? `Item #${item.index} gagal digenerate.` : `Generate satuan item #${item.index} selesai.`, 1, 1);
-        } finally {
-          isBusy = false;
-          if (generateBtn) generateBtn.disabled = false;
-          renderBatchPreviewTable();
-        }
-        return;
-      }
-
       if (action === "publish") {
         showBulkError("");
         if (isPastSchedule(item.scheduled_at)) {
@@ -7054,14 +7063,12 @@
         }
 
         isBusy = true;
-        if (generateBtn) generateBtn.disabled = true;
         setProgress(true, `Mengunggah & menjadwalkan item #${item.index}...`, 0, 1);
         const ok = await publishSingleItem(item);
         setProgress(true, ok ? `Item #${item.index} berhasil dijadwalkan.` : `Gagal menjadwalkan item #${item.index}.`, 1, 1);
         if (ok) showToast(item.error ? `Item #${item.index} selesai dengan catatan: ${item.error}` : `Item #${item.index} berhasil dijadwalkan.`);
         else if (item.error) showBulkError(`Item #${item.index}: ${item.error}`);
         isBusy = false;
-        if (generateBtn) generateBtn.disabled = false;
         renderBatchPreviewTable();
       }
     }
@@ -7079,17 +7086,13 @@
       const isOpen = expandedRows.has(uid);
       const isPending = item.status === "pending" || item.status === "error";
       const locked = isBusy || item.status === "published";
-      const genLabel = isPending ? "Generate AI" : "Regen AI";
 
       rowActionMenu.innerHTML = `
         <button type="button" class="bulk-action-item" role="menuitem" data-menu-action="toggle-detail">
           <span>${isOpen ? "Tutup Detail" : "Lihat Detail"}</span>
         </button>
         <div class="bulk-action-divider"></div>
-        <button type="button" class="bulk-action-item ${isPending ? "is-primary" : ""}" role="menuitem" data-menu-action="regen" ${locked ? "disabled" : ""}>
-          <span>${genLabel}</span>
-        </button>
-        <button type="button" class="bulk-action-item" role="menuitem" data-menu-action="upload" ${locked ? "disabled" : ""}>
+        <button type="button" class="bulk-action-item ${isPending ? "is-primary" : ""}" role="menuitem" data-menu-action="upload" ${locked ? "disabled" : ""}>
           <span>Upload Gambar</span>
         </button>
         <button type="button" class="bulk-action-item" role="menuitem" data-menu-action="gallery" ${locked ? "disabled" : ""}>
@@ -7727,7 +7730,6 @@
       if (!ensureBulkQueueReadyForMedia()) return;
       showBulkError("");
       isBusy = true;
-      if (generateBtn) generateBtn.disabled = true;
       setProgress(true, `Menyiapkan ${chosenAssets.length} gambar dari Galeri...`, 0, chosenAssets.length);
 
       try {
@@ -7759,7 +7761,6 @@
         setProgress(false, "", 0, 0);
       } finally {
         isBusy = false;
-        if (generateBtn) generateBtn.disabled = false;
         renderBatchPreviewTable();
       }
     }
@@ -7773,7 +7774,6 @@
 
       showBulkError("");
       isBusy = true;
-      if (generateBtn) generateBtn.disabled = true;
       setProgress(true, `Mengunggah gambar satuan...`, 0, 1);
 
       try {
@@ -7791,7 +7791,6 @@
         setProgress(false, "", 0, 0);
       } finally {
         isBusy = false;
-        if (generateBtn) generateBtn.disabled = false;
         renderBatchPreviewTable();
       }
     });
@@ -7813,9 +7812,10 @@
         defaultUsage: "unused",
         inUseIds: getBatchInUseMediaAssetIds(),
         emptySlots,
+        limitToEmptySlots: true,
         title: "Pilih Gambar dari Galeri (Bulk)",
         subtitle: emptySlots > 0
-          ? `Pilih gambar dari galeri untuk mengisi ${emptySlots} item yang masih kosong`
+          ? `Pilih hingga ${emptySlots} gambar dari galeri untuk mengisi ${emptySlots} item yang masih kosong`
           : "Semua item sudah memiliki gambar (Anda masih bisa memilih per baris lewat tombol Galeri)",
         onConfirm: async (chosen) => {
           if (!chosen.length) return;
@@ -7835,7 +7835,6 @@
 
       showBulkError("");
       isBusy = true;
-      if (generateBtn) generateBtn.disabled = true;
 
       try {
         if (!ensureBulkQueueReadyForMedia()) return;
@@ -7864,7 +7863,6 @@
         setProgress(false, "", 0, 0);
       } finally {
         isBusy = false;
-        if (generateBtn) generateBtn.disabled = false;
         renderBatchPreviewTable();
       }
     });
@@ -7885,50 +7883,7 @@
       expandedRows.clear();
       setProgress(false, "", 0, 0);
       renderBatchPreviewTable();
-      showToast(`${batchItems.length} item siap digenerate satuan atau semua.`);
-    });
-
-    generateBtn?.addEventListener("click", async () => {
-      if (isBusy) return;
-      showBulkError("");
-
-      isBusy = true;
-      generateBtn.disabled = true;
-
-      try {
-        const ready = await ensureAssetsUploaded();
-        if (!ready) {
-          setProgress(false, "", 0, 0);
-          return;
-        }
-
-        if (batchItems.length === 0) {
-          batchItems = buildPlannedAssignments();
-          expandedRows.clear();
-          renderBatchPreviewTable();
-        }
-
-        let queue = batchItems.filter((it) => it.status === "pending" || it.status === "error");
-        if (queue.length === 0) {
-          queue = batchItems.filter((it) => it.status !== "published");
-        }
-
-        for (let i = 0; i < queue.length; i++) {
-          const itemLabel = queue[i].accounts && queue[i].accounts.length > 1
-            ? `${queue[i].accounts.length} platform`
-            : queue[i].account.platform_label;
-          setProgress(true, `Men-generate konten ${i + 1} dari ${queue.length} (${itemLabel})...`, i, queue.length);
-          await generateSingleItem(queue[i]);
-          renderBatchPreviewTable();
-        }
-        setProgress(true, `Proses generate selesai (${queue.length} item).`, queue.length, queue.length);
-      } catch (err) {
-        showBulkError(`Terjadi error saat generate: ${err.message}`);
-      } finally {
-        isBusy = false;
-        generateBtn.disabled = false;
-        renderBatchPreviewTable();
-      }
+      showToast(`${batchItems.length} item siap diisi gambar via Upload Bulk atau Galeri.`);
     });
 
     function promptPastScheduleReschedule(pastItems, singleItem = null) {
@@ -8015,7 +7970,6 @@
 
       isBusy = true;
       publishAllBtn.disabled = true;
-      if (generateBtn) generateBtn.disabled = true;
 
       let successCount = 0;
       for (let i = 0; i < readyItems.length; i++) {
@@ -8030,7 +7984,6 @@
       setProgress(true, `Selesai: ${successCount}/${readyItems.length} post berhasil dijadwalkan.`, readyItems.length, readyItems.length);
       showToast(`${successCount} post berhasil dijadwalkan sesuai koneksi akun.`);
       isBusy = false;
-      if (generateBtn) generateBtn.disabled = false;
       renderBatchPreviewTable();
     });
 

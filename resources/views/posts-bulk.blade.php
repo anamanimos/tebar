@@ -538,7 +538,7 @@
           </div>
           <div>
             <h2 class="section-title" style="font-size:15px;">5. Preview Batch &amp; Eksekusi Jadwal</h2>
-            <p class="section-sub" id="bulk-preview-sub">Pilih <strong>Generate</strong> / <strong>Upload</strong> satuan per baris, atau klik <strong>Upload Gambar Bulk</strong> (multi-foto atau <code>.ZIP</code> dari Gemini Canvas) untuk disebar merata</p>
+            <p class="section-sub" id="bulk-preview-sub">Isi gambar lewat <strong>Upload Gambar</strong> / <strong>Pilih dari Galeri</strong> per baris, atau klik <strong>Upload Gambar Bulk (.ZIP / Foto)</strong> untuk disebar merata</p>
           </div>
         </div>
 
@@ -552,11 +552,8 @@
           <button type="button" class="btn-secondary" id="btn-bulk-upload-images" title="Upload banyak gambar atau 1/beberapa file .ZIP hasil Gemini Canvas untuk mengisi item kosong secara otomatis">
             <span>Upload Gambar Bulk (.ZIP / Foto)</span>
           </button>
-          <button type="button" class="btn-secondary" id="btn-bulk-pick-gallery" title="Pilih banyak gambar dari Galeri lokal untuk mengisi item yang masih kosong">
+          <button type="button" class="btn-secondary" id="btn-bulk-pick-gallery" title="Pilih gambar dari Galeri lokal untuk mengisi item yang belum memiliki gambar">
             <span>Pilih dari Galeri</span>
-          </button>
-          <button type="button" class="btn-secondary" id="btn-bulk-generate">
-            <span>Generate Semua</span>
           </button>
           <button type="button" class="btn-secondary" id="btn-bulk-save-draft-step5" title="Simpan seluruh antrean &amp; konfigurasi bulk sebagai draft lokal di aplikasi">
             <span>Simpan Draft</span>
@@ -595,7 +592,7 @@
           <tbody id="bulk-preview-tbody">
             <tr>
               <td colspan="7" style="text-align:center;padding:34px 16px;color:var(--muted-text);font-size:13px;">
-                Siapkan akun dan data kata kunci, lalu klik <strong>Muat Daftar</strong> untuk generate/upload satuan, <strong>Upload Gambar Bulk</strong>, atau <strong>Generate Semua</strong>.
+                Siapkan akun dan data kata kunci, lalu klik <strong>Muat Daftar</strong>, kemudian isi gambar lewat <strong>Upload Gambar Bulk</strong> atau <strong>Pilih dari Galeri</strong>.
               </td>
             </tr>
           </tbody>
