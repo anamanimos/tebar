@@ -1037,8 +1037,8 @@ class AiograpiService
                 } elseif ($tebarStatus === 'active' && $aiStatus === 'suspended') {
                     $acc['status'] = 'expired';
                     $acc['status_label'] = 'Tebar Aktif · Aiograpi Dibatasi';
-                    $acc['badge_class'] = 'warning';
-                    $acc['square_class'] = 'warn';
+                    $acc['badge_class'] = 'danger';
+                    $acc['square_class'] = 'off';
                     $acc['status_order'] = 2;
                     $acc['expired_reason'] = $matchedConn->last_error;
                 } elseif ($tebarStatus === 'active' && $aiStatus !== 'active') {
@@ -1116,7 +1116,7 @@ class AiograpiService
                 'status' => $isActive ? 'active' : ($isSuspended ? 'suspended' : 'expired'),
                 'raw_status' => $conn->status,
                 'status_label' => $isActive ? 'Terhubung (Aiograpi)' : ($isSuspended ? 'Dibatasi (Aiograpi)' : 'Perlu Cek Sesi (Aiograpi)'),
-                'badge_class' => $isActive ? 'connected' : ($isSuspended ? 'offline' : 'warning'),
+                'badge_class' => $isActive ? 'connected' : ($isSuspended ? 'danger' : 'warning'),
                 'square_class' => $isActive ? 'ok' : ($isSuspended ? 'off' : 'warn'),
                 'status_order' => $isActive ? 1 : ($isSuspended ? 3 : 2),
                 'plan_suspended' => false,

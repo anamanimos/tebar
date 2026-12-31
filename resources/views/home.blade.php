@@ -193,9 +193,15 @@
                 <div class="connected-ago">{{ $acc['connected_at_relative'] }}</div>
               </td>
               <td>
-                <span class="badge-status {{ $acc['badge_class'] }}">
+                @php
+                  $statusDetail = $acc['expired_reason'] ?? (($acc['permission_issues_count'] ?? 0) > 0 ? $acc['permission_issues_count'] . ' izin perlu diperiksa' : null);
+                @endphp
+                <span class="badge-status {{ $acc['badge_class'] }}{{ $statusDetail ? ' has-detail' : '' }}"@if($statusDetail) data-status-detail="{{ $statusDetail }}" tabindex="0"@endif>
                   <span class="dot"></span>
                   <span>{{ $acc['status_label'] }}</span>
+                  @if($statusDetail)
+                    <svg class="status-info-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>
+                  @endif
                 </span>
               </td>
             </tr>

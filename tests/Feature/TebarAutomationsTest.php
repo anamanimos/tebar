@@ -888,10 +888,20 @@ class TebarAutomationsTest extends TestCase
             'status' => 'failed',
         ]);
 
-        // 2. /akun displays clear Dibatasi (Aiograpi) label for suspended account
+        // 2. /akun displays red danger badge + hover detail attribute (without inline text clutter)
         $this->get('/akun')
             ->assertOk()
-            ->assertSee('Dibatasi (Aiograpi)');
+            ->assertSee('Dibatasi (Aiograpi)')
+            ->assertSee('badge-status danger has-detail', false)
+            ->assertSee('data-status-detail="', false);
+
+        $this->getJson('/api/accounts')
+            ->assertOk()
+            ->assertJsonFragment([
+                'username' => '@arema_style',
+                'status_label' => 'Dibatasi (Aiograpi)',
+                'badge_class' => 'danger',
+            ]);
 
         // 3. Re-activate momentarily and verify scheduled ig-sessions:check-health also detects & quarantines suspended accounts
         $ig->update(['status' => 'active', 'cooldown_until' => null, 'last_error' => null]);

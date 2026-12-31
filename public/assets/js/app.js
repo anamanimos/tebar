@@ -286,10 +286,10 @@
      /akun Page
      ======================================================================== */
   function renderAccountRow(acc) {
-    const issueNote = acc.expired_reason
-      ? `<div class="connected-ago" style="color:#b45309;max-width:260px;white-space:normal;">${escapeHtml(acc.expired_reason)}</div>`
+    const statusDetail = acc.expired_reason
+      ? String(acc.expired_reason)
       : acc.permission_issues_count > 0
-        ? `<div class="connected-ago" style="color:#b45309;">${acc.permission_issues_count} izin perlu diperiksa</div>`
+        ? `${acc.permission_issues_count} izin perlu diperiksa`
         : "";
 
     const followersText = typeof acc.followers_count === "number"
@@ -351,11 +351,11 @@
           <div class="connected-ago">${escapeHtml(acc.connected_at_relative)}</div>
         </td>
         <td>
-          <span class="badge-status ${escapeHtml(acc.badge_class)}">
+          <span class="badge-status ${escapeHtml(acc.badge_class)}${statusDetail ? " has-detail" : ""}"${statusDetail ? ` data-status-detail="${escapeHtml(statusDetail)}" tabindex="0"` : ""}>
             <span class="dot"></span>
             <span>${escapeHtml(acc.status_label)}</span>
+            ${statusDetail ? `<svg class="status-info-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>` : ""}
           </span>
-          ${issueNote}
         </td>
         ${actionCell}
       </tr>
@@ -7877,6 +7877,74 @@
     }
   }
 
+  function initStatusDetailPopover() {
+    let popover = document.getElementById("status-detail-popover");
+    if (!popover) {
+      popover = document.createElement("div");
+      popover.id = "status-detail-popover";
+      popover.className = "status-detail-popover";
+      popover.setAttribute("role", "tooltip");
+      document.body.appendChild(popover);
+    }
+
+    let activeBadge = null;
+
+    function hidePopover() {
+      activeBadge = null;
+      popover.classList.remove("visible");
+    }
+
+    function showPopover(badge) {
+      const detail = badge?.getAttribute("data-status-detail");
+      if (!detail) return;
+      activeBadge = badge;
+      popover.textContent = detail;
+      popover.classList.add("visible");
+
+      const rect = badge.getBoundingClientRect();
+      const popWidth = popover.offsetWidth || 320;
+      const popHeight = popover.offsetHeight || 80;
+      const margin = 10;
+
+      let left = rect.left;
+      if (left + popWidth > window.innerWidth - margin) {
+        left = window.innerWidth - popWidth - margin;
+      }
+      left = Math.max(margin, left);
+
+      let top = rect.bottom + 8;
+      if (top + popHeight > window.innerHeight - margin) {
+        top = Math.max(margin, rect.top - popHeight - 8);
+      }
+
+      popover.style.left = `${left}px`;
+      popover.style.top = `${top}px`;
+    }
+
+    document.addEventListener("mouseover", (e) => {
+      const badge = e.target.closest?.("[data-status-detail]");
+      if (badge) {
+        if (badge !== activeBadge) showPopover(badge);
+      } else if (activeBadge) {
+        hidePopover();
+      }
+    });
+
+    document.addEventListener("focusin", (e) => {
+      const badge = e.target.closest?.("[data-status-detail]");
+      if (badge) showPopover(badge);
+    });
+
+    document.addEventListener("focusout", (e) => {
+      if (activeBadge && !e.relatedTarget?.closest?.("[data-status-detail]")) {
+        hidePopover();
+      }
+    });
+
+    window.addEventListener("scroll", hidePopover, true);
+    window.addEventListener("resize", hidePopover);
+  }
+
   function initSidebarToggle() {
     const toggleBtn = document.getElementById("btn-toggle-sidebar");
     const shell = document.getElementById("app-shell");
@@ -7892,6 +7960,7 @@
   document.addEventListener("DOMContentLoaded", () => {
     galleryPickerController = initGalleryPickerModal();
     window.TebarGalleryPicker = galleryPickerController;
+    initStatusDetailPopover();
     initSidebarToggle();
     initWorkspaceUI();
     initConfigModal();
