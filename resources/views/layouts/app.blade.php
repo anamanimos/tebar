@@ -202,19 +202,6 @@
         </div>
       </nav>
 
-      @if ($isAdminUser)
-        <button type="button" class="sidebar-ai-card" data-open-api-modal>
-          <div class="sidebar-ai-icon">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z"/></svg>
-          </div>
-          <div style="flex:1;min-width:0;">
-            <div class="sidebar-ai-title">Tebar API Key</div>
-            <div class="sidebar-ai-sub">{{ ($payload['has_api_key'] ?? false) ? 'Terhubung ke v1' : 'Belum dikonfigurasi' }}</div>
-          </div>
-          <span style="color:var(--subtle-text);font-size:13px;">&#8599;</span>
-        </button>
-      @endif
-
       @php
         $authName = $authUser?->name ?: 'Admin Tebar';
         $authEmail = $authUser?->email ?: '';
@@ -321,15 +308,6 @@
             <span class="dot" style="{{ $sourceMode === 'live_error' ? 'background:#ef4444;' : ($sourceMode === 'unconfigured' ? 'background:#f59e0b;' : '') }}"></span>
             <span id="topbar-live-text">{{ $liveLabel }}</span>
           </span>
-          <a href="{{ route('workspace.index') }}/" class="btn-icon" title="Kelola Workspace">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18"/><path d="M9 10v10"/></svg>
-          </a>
-          @if ($isAdminUser)
-            <button type="button" class="topbar-ai-btn" data-open-api-modal>
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z"/></svg>
-              <span>{{ ($payload['has_api_key'] ?? false) ? 'API Terkonfigurasi' : 'Set API Key' }}</span>
-            </button>
-          @endif
         </div>
       </header>
 
@@ -367,12 +345,6 @@
         </a>
       </nav>
     </div>
-
-    @if ($isAdminUser)
-      <button type="button" class="fab-ai" aria-label="Konfigurasi API Tebar" data-open-api-modal>
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z"/></svg>
-      </button>
-    @endif
 
     <!-- Modal Buat Workspace Baru -->
     <div class="modal-backdrop" id="create-workspace-modal" role="dialog" aria-modal="true" aria-labelledby="ws-modal-title">
