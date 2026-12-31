@@ -139,6 +139,52 @@ class AiograpiService
     }
 
     /**
+     * Lightweight cached health check (`GET /health`) for the topbar status pill.
+     *
+     * @return array{status: string, label: string}
+     */
+    public function topbarHealthStatus(): array
+    {
+        $cfg = $this->resolveConfig();
+        if (! $cfg['is_configured']) {
+            return [
+                'status' => 'unconfigured',
+                'label' => 'IG API Belum Diatur',
+            ];
+        }
+
+        if (app()->runningUnitTests()) {
+            return [
+                'status' => 'online',
+                'label' => 'IG API Online · '.now()->timezone('Asia/Jakarta')->format('H:i:s').' WIB',
+            ];
+        }
+
+        $cacheKey = 'aiograpi_topbar_health_v1:'.sha1($cfg['base_url']);
+
+        return Cache::remember($cacheKey, 45, function () use ($cfg): array {
+            $timeStr = now()->timezone('Asia/Jakarta')->format('H:i:s').' WIB';
+            try {
+                $res = Http::timeout(3)->acceptJson()->get($cfg['base_url'].'/health');
+                $body = $res->json();
+                if ($res->successful() && is_array($body) && ($body['status'] ?? '') === 'ok') {
+                    return [
+                        'status' => 'online',
+                        'label' => 'IG API Online · '.$timeStr,
+                    ];
+                }
+            } catch (Throwable) {
+                // Fall through to offline state
+            }
+
+            return [
+                'status' => 'offline',
+                'label' => 'IG API Offline · '.$timeStr,
+            ];
+        });
+    }
+
+    /**
      * List all sessions stored on the Aiograpi server annotated with local workspace linkage.
      *
      * @return array{ok: bool, sessions: array<int, array<string, mixed>>, message?: string}

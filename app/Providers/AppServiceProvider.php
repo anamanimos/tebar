@@ -2,6 +2,7 @@
 
 namespace App\Providers;
 
+use App\Services\AiograpiService;
 use App\Services\TebarWorkspaceService;
 use App\Services\WorkspaceContextResolver;
 use Illuminate\Support\Facades\Auth;
@@ -63,6 +64,8 @@ class AppServiceProvider extends ServiceProvider
                 'active_initial' => $activeWorkspace ? $activeWorkspace['initial'] : 'TB',
                 'source' => $wsPayload['source'],
             ]);
+
+            $view->with('igApiStatus', app(AiograpiService::class)->topbarHealthStatus());
         });
     }
 }

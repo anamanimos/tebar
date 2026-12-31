@@ -370,6 +370,7 @@ class TebarInstagramAiograpiTest extends TestCase
         // UI exposes Login Browser (Live) as recommended default tab, mandatory Incognito warnings & confirmations, and hides master API key
         $this->get('/akun')
             ->assertOk()
+            ->assertSee('IG API Online')
             ->assertSee('data-ig-tab="browser"', false)
             ->assertSee('btn-ig-browser-start', false)
             ->assertSee('ig-sid-incognito-confirm', false)

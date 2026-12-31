@@ -24,6 +24,12 @@
     $wsActiveId = $workspaceContext['active_id'] ?? '';
     $wsActiveName = $workspaceContext['active_name'] ?? 'Workspace Utama';
     $wsActiveInitial = $workspaceContext['active_initial'] ?? 'TB';
+    $igApiState = $igApiStatus ?? ['status' => 'unconfigured', 'label' => 'IG API Belum Diatur'];
+    $igDotStyle = match ($igApiState['status'] ?? 'unconfigured') {
+        'online' => '',
+        'offline' => 'background:#ef4444;',
+        default => 'background:#f59e0b;',
+    };
   @endphp
 
   <div class="app-shell" id="app-shell">
@@ -304,7 +310,16 @@
         </div>
 
         <div class="topbar-right">
-          <span class="live-pill">
+          <a
+            href="{{ $isAdminUser ? route('admin.instagram') : route('akun.index') }}"
+            class="live-pill"
+            title="Status API Instagram (Aiograpi)"
+            style="text-decoration:none;color:inherit;"
+          >
+            <span class="dot" style="{{ $igDotStyle }}"></span>
+            <span id="topbar-ig-text">{{ $igApiState['label'] }}</span>
+          </a>
+          <span class="live-pill" title="Status Tebar REST API">
             <span class="dot" style="{{ $sourceMode === 'live_error' ? 'background:#ef4444;' : ($sourceMode === 'unconfigured' ? 'background:#f59e0b;' : '') }}"></span>
             <span id="topbar-live-text">{{ $liveLabel }}</span>
           </span>
