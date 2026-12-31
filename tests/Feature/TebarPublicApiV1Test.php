@@ -45,11 +45,25 @@ class TebarPublicApiV1Test extends TestCase
             ->assertSee(route('profile.api'), false)
             ->assertSee('API Keys &amp; Panduan', false);
 
-        $this->get('/profile/api')
+        $this->get('/profile/api?tab=guide')
             ->assertOk()
             ->assertSee('TEBAR Public API v1')
+            ->assertSee('Spesifikasi Siap Pakai untuk AI Agent &amp; LLM', false)
+            ->assertSee('Alur Kerja (Workflow Recipes) &amp; Kontrak Error JSON', false)
             ->assertSee('/api/v1/posts')
             ->assertSee('Playground Uji Coba');
+
+        // Authenticated AI downloads include user workspace IDs (and exclude admin routes for regular user)
+        $this->get('/profile/api/llms.txt')
+            ->assertOk()
+            ->assertSee('# TEBAR Public API v1', false)
+            ->assertSee($ws->id, false)
+            ->assertDontSee('/api/v1/admin/users', false);
+
+        $this->getJson('/profile/api/openapi.json')
+            ->assertOk()
+            ->assertJsonPath('openapi', '3.0.3')
+            ->assertJsonPath('paths./api/v1/posts.get.tags.0', 'posts');
 
         // Reject issuing key locked to another user's workspace
         $this->postJson('/profile/api/keys', [
@@ -148,6 +162,19 @@ class TebarPublicApiV1Test extends TestCase
             'scopes' => ['*'],
             'expires_at' => now()->subMinute(),
         ]);
+
+        // 0. Public AI-ready specs are readable without auth & never leak tenant workspace IDs or admin routes
+        $this->get('/api/v1/llms.txt')
+            ->assertOk()
+            ->assertSee('# TEBAR Public API v1', false)
+            ->assertSee('/api/v1/posts', false)
+            ->assertDontSee($ws->id, false)
+            ->assertDontSee('/api/v1/admin/users', false);
+
+        $this->get('/api/v1/openapi.json')
+            ->assertOk()
+            ->assertJsonPath('openapi', '3.0.3')
+            ->assertJsonPath('paths./api/v1/posts.get.tags.0', 'posts');
 
         // 1. Missing, invalid, or expired keys return 401 JSON
         $this->get('/api/v1/me')->assertStatus(401)->assertJsonPath('error', 'api_key_required');

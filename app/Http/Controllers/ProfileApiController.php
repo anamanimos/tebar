@@ -9,6 +9,7 @@ use App\Services\ApiCatalogService;
 use App\Services\WorkspaceContextResolver;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response as HttpResponse;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\View\View;
 
@@ -36,36 +37,85 @@ class ProfileApiController extends Controller
                 ->all()
             : [];
 
-        $workspaces = Schema::hasTable('workspaces')
-            ? $user->accessibleWorkspacesQuery()
-                ->orderByDesc('is_default')
-                ->orderBy('created_at')
-                ->get(['id', 'name', 'is_default'])
-                ->map(fn (Workspace $w) => [
-                    'id' => (string) $w->id,
-                    'name' => (string) $w->name,
-                    'is_default' => (bool) $w->is_default,
-                ])
-                ->values()
-                ->all()
-            : [];
+        $workspaces = $this->accessibleWorkspaces($user);
 
         $tab = in_array($request->query('tab'), ['keys', 'guide', 'playground'], true)
             ? (string) $request->query('tab')
             : 'keys';
 
+        $baseUrl = url('/api/v1');
+
         return view('profile.api', [
             'activeNav' => 'profile.api',
             'payload' => ['source' => 'local'],
             'initialTab' => $tab,
-            'baseUrl' => url('/api/v1'),
+            'baseUrl' => $baseUrl,
+            'llmsUrl' => url('/api/v1/llms.txt'),
+            'openApiUrl' => url('/api/v1/openapi.json'),
             'activeWorkspaceId' => $activeWorkspaceId,
             'apiKeys' => $keys,
             'workspaces' => $workspaces,
             'availableScopes' => $this->catalogService->availableScopes($isAdmin),
             'catalogGroups' => $this->catalogService->groups($isAdmin),
+            'workflows' => $this->catalogService->workflows(),
+            'errorContract' => $this->catalogService->errorContract(),
+            'aiPromptWithWs' => $this->catalogService->toLlmsMarkdown($baseUrl, $isAdmin, $workspaces, $activeWorkspaceId),
+            'aiPromptNoWs' => $this->catalogService->toLlmsMarkdown($baseUrl, $isAdmin, null, null),
             'isAdminUser' => $isAdmin,
         ]);
+    }
+
+    public function downloadLlmsTxt(Request $request): HttpResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $isAdmin = $user->isAdmin();
+        $activeWorkspaceId = $this->workspaceResolver->activeWorkspaceId($request, $user);
+        $workspaces = $request->boolean('include_workspaces', true)
+            ? $this->accessibleWorkspaces($user)
+            : null;
+
+        $markdown = $this->catalogService->toLlmsMarkdown(url('/api/v1'), $isAdmin, $workspaces, $activeWorkspaceId);
+
+        return response($markdown, 200, [
+            'Content-Type' => 'text/plain; charset=utf-8',
+            'Content-Disposition' => 'attachment; filename="tebar-api-v1-llms.txt"',
+        ]);
+    }
+
+    public function downloadOpenApi(Request $request): JsonResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+
+        return response()->json(
+            $this->catalogService->toOpenApiSpec(url('/api/v1'), $user->isAdmin()),
+            200,
+            ['Content-Disposition' => 'attachment; filename="tebar-api-v1-openapi.json"'],
+            JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT
+        );
+    }
+
+    /**
+     * @return array<int, array<string, mixed>>
+     */
+    private function accessibleWorkspaces(User $user): array
+    {
+        if (! Schema::hasTable('workspaces')) {
+            return [];
+        }
+
+        return $user->accessibleWorkspacesQuery()
+            ->orderByDesc('is_default')
+            ->orderBy('created_at')
+            ->get(['id', 'name', 'is_default'])
+            ->map(fn (Workspace $w) => [
+                'id' => (string) $w->id,
+                'name' => (string) $w->name,
+                'is_default' => (bool) $w->is_default,
+            ])
+            ->values()
+            ->all();
     }
 
     public function storeKey(Request $request): JsonResponse

@@ -439,6 +439,58 @@
 
   <!-- TAB 2: DOCUMENTATION & REFERENCE GUIDE -->
   <section id="api-panel-guide" style="{{ $initialTab === 'guide' ? '' : 'display:none;' }}">
+    <!-- AI-Ready Export & Machine-Readable Endpoints -->
+    <div class="card" style="margin-bottom:16px;border-color:#bfdbfe;background:linear-gradient(180deg,#f8fbff 0%,var(--surface) 100%);">
+      <div class="card-header" style="border-bottom:1px solid var(--border);">
+        <div>
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <h2 style="margin:0;font-size:15.5px;font-weight:700;color:var(--heading);">Spesifikasi Siap Pakai untuk AI Agent &amp; LLM</h2>
+            <span class="badge-type" style="background:#eff6ff;color:#1d4ed8;border-color:#bfdbfe;">llms.txt &amp; OpenAPI 3.0</span>
+          </div>
+          <p style="margin:3px 0 0;font-size:12px;color:var(--muted-text);">Salin paket dokumentasi Markdown lengkap ini atau berikan URL spesifikasi publik ke ChatGPT, Claude, Cursor, Gemini, atau n8n AI Agent.</p>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button type="button" class="btn-primary" id="btn-copy-ai-spec">Salin Spec Lengkap untuk AI (.md)</button>
+          <a href="{{ route('profile.api.llms_txt') }}" class="btn-secondary" style="text-decoration:none;">Download llms.txt</a>
+          <a href="{{ route('profile.api.openapi') }}" class="btn-secondary" style="text-decoration:none;">Download OpenAPI (.json)</a>
+        </div>
+      </div>
+
+      <div class="api-card-body">
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px;">
+          <div style="padding:10px 12px;border-radius:8px;background:var(--surface);border:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;gap:8px;">
+            <div style="min-width:0;">
+              <div style="font-size:11px;font-weight:700;color:var(--muted-text);text-transform:uppercase;">URL AI Docs (llms.txt)</div>
+              <code id="ai-llms-public-url" style="font-family:'JetBrains Mono',monospace;font-size:12px;color:var(--heading);word-break:break-all;">{{ $llmsUrl }}</code>
+            </div>
+            <button type="button" class="btn-secondary" style="height:30px;padding:0 10px;font-size:11.5px;flex-shrink:0;" data-copy-target="ai-llms-public-url">Salin URL</button>
+          </div>
+          <div style="padding:10px 12px;border-radius:8px;background:var(--surface);border:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;gap:8px;">
+            <div style="min-width:0;">
+              <div style="font-size:11px;font-weight:700;color:var(--muted-text);text-transform:uppercase;">URL OpenAPI Schema (JSON)</div>
+              <code id="ai-openapi-public-url" style="font-family:'JetBrains Mono',monospace;font-size:12px;color:var(--heading);word-break:break-all;">{{ $openApiUrl }}</code>
+            </div>
+            <button type="button" class="btn-secondary" style="height:30px;padding:0 10px;font-size:11.5px;flex-shrink:0;" data-copy-target="ai-openapi-public-url">Salin URL</button>
+          </div>
+        </div>
+
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding-top:2px;">
+          <label class="tebar-switch-wrap" style="font-size:12.5px;font-weight:600;color:var(--body);">
+            <input type="checkbox" id="ai-include-ws-toggle" checked />
+            <span class="tebar-switch-track"></span>
+            <span>Sertakan daftar ID Workspace saya ke teks yang disalin</span>
+          </label>
+          <button type="button" class="btn-secondary" id="btn-toggle-ai-preview" style="height:32px;padding:0 12px;font-size:12px;">
+            Lihat Preview Dokumen AI (.md)
+          </button>
+        </div>
+
+        <div id="ai-llms-preview-wrap" style="display:none;">
+          <pre class="api-code" id="ai-llms-preview-code" style="max-height:380px;overflow:auto;">{{ $aiPromptWithWs }}</pre>
+        </div>
+      </div>
+    </div>
+
     <div class="card" style="margin-bottom:16px;">
       <div class="card-header" style="border-bottom:1px solid var(--border);">
         <div>
@@ -470,6 +522,52 @@
             <div style="font-weight:700;color:var(--heading);margin-bottom:4px;">3. Schema JSON Live</div>
             Panggil <code>GET /api/v1/schema</code> untuk mengunduh katalog endpoint terstruktur.
           </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Workflows & Error Contract for AI Agents -->
+    <div class="card" style="margin-bottom:16px;">
+      <div class="card-header" style="border-bottom:1px solid var(--border);">
+        <div>
+          <h2 style="margin:0;font-size:15.5px;font-weight:700;color:var(--heading);">Alur Kerja (Workflow Recipes) &amp; Kontrak Error JSON</h2>
+          <p style="margin:2px 0 0;font-size:12px;color:var(--muted-text);">Panduan urutan pemanggilan endpoint dan format respon standar agar AI Agent mengeksekusi tugas dengan akurat.</p>
+        </div>
+      </div>
+      <div class="api-card-body">
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px;">
+          @foreach ($workflows as $wf)
+            <div style="padding:12px 14px;border-radius:8px;background:var(--surface-subtle);border:1px solid var(--border);display:flex;flex-direction:column;gap:6px;">
+              <div style="font-size:13px;font-weight:700;color:var(--heading);">{{ $wf['title'] }}</div>
+              <div style="font-size:12px;color:var(--muted-text);">{{ $wf['goal'] }}</div>
+              <ol style="margin:4px 0 0;padding-left:18px;font-size:12px;color:var(--body);line-height:1.55;">
+                @foreach ($wf['steps'] as $step)
+                  <li>{{ $step }}</li>
+                @endforeach
+              </ol>
+            </div>
+          @endforeach
+        </div>
+
+        <div class="table-wrap" style="border:1px solid var(--border);border-radius:8px;">
+          <table class="hidro-table" style="min-width:560px;">
+            <thead>
+              <tr>
+                <th>HTTP STATUS</th>
+                <th>KODE ERROR</th>
+                <th>ARTI &amp; PENANGANAN</th>
+              </tr>
+            </thead>
+            <tbody>
+              @foreach ($errorContract as $err)
+                <tr>
+                  <td style="padding:9px 16px;"><code style="font-family:'JetBrains Mono',monospace;font-weight:700;">{{ $err['status'] }}</code></td>
+                  <td style="padding:9px 16px;"><code style="font-family:'JetBrains Mono',monospace;">{{ $err['code'] }}</code></td>
+                  <td style="padding:9px 16px;font-size:12.5px;color:var(--body);">{{ $err['meaning'] }}</td>
+                </tr>
+              @endforeach
+            </tbody>
+          </table>
         </div>
       </div>
     </div>
@@ -1020,6 +1118,33 @@
             statusEl.style.borderColor = '#fecaca';
           }
         }
+      });
+
+      // AI-ready documentation helpers
+      const AI_PROMPT_WITH_WS = @json($aiPromptWithWs);
+      const AI_PROMPT_NO_WS = @json($aiPromptNoWs);
+      const aiWsToggle = document.getElementById('ai-include-ws-toggle');
+      const aiPreviewCode = document.getElementById('ai-llms-preview-code');
+      const aiPreviewWrap = document.getElementById('ai-llms-preview-wrap');
+      const btnTogglePreview = document.getElementById('btn-toggle-ai-preview');
+
+      function getCurrentAiMarkdown() {
+        return aiWsToggle?.checked ? AI_PROMPT_WITH_WS : AI_PROMPT_NO_WS;
+      }
+
+      aiWsToggle?.addEventListener('change', () => {
+        if (aiPreviewCode) aiPreviewCode.textContent = getCurrentAiMarkdown();
+      });
+
+      btnTogglePreview?.addEventListener('click', () => {
+        if (!aiPreviewWrap) return;
+        const hidden = aiPreviewWrap.style.display === 'none';
+        aiPreviewWrap.style.display = hidden ? '' : 'none';
+        btnTogglePreview.textContent = hidden ? 'Sembunyikan Preview (.md)' : 'Lihat Preview Dokumen AI (.md)';
+      });
+
+      document.getElementById('btn-copy-ai-spec')?.addEventListener('click', function () {
+        copyText(getCurrentAiMarkdown(), this);
       });
     })();
   </script>

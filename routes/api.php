@@ -39,6 +39,10 @@ use Illuminate\Support\Facades\Route;
 Route::prefix('v1')->middleware([ExternalApiCors::class])->group(function () {
     Route::options('/{any?}', [IgDmExtensionController::class, 'preflight'])->where('any', '.*');
 
+    // Public AI-readable API documentation (llms.txt & OpenAPI 3.0.3 JSON, zero user secrets)
+    Route::get('/llms.txt', [ApiV1Controller::class, 'llmsTxt'])->name('api.v1.llms_txt');
+    Route::get('/openapi.json', [ApiV1Controller::class, 'openApiJson'])->name('api.v1.openapi');
+
     // Core identity, dashboard & live JSON schema
     Route::middleware('api.key')->group(function () {
         Route::get('/me', [ApiV1Controller::class, 'me'])->name('api.v1.me');

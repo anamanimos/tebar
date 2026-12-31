@@ -1120,4 +1120,306 @@ class ApiCatalogService
             ->filter(fn (array $meta) => $includeAdmin || empty($meta['admin_only']))
             ->all();
     }
+
+    /**
+     * Common multi-step workflows so AI agents understand how endpoints chain together.
+     *
+     * @return array<int, array{title: string, goal: string, steps: array<int, string>}>
+     */
+    public function workflows(): array
+    {
+        return [
+            [
+                'title' => 'Publish / Jadwalkan Post dengan Media',
+                'goal' => 'Mengunggah media (atau memakai Galeri) lalu menerbitkan/menjadwalkan post ke satu atau banyak akun.',
+                'steps' => [
+                    'GET /api/v1/accounts -> ambil daftar ID akun target yang statusnya aktif.',
+                    'POST /api/v1/media/upload (multipart field `file`) ATAU POST /api/v1/media/upload-from-gallery (`media_asset_id`) -> dapatkan URL/payload media.',
+                    'POST /api/v1/posts -> kirim `mode` ("now", "schedule", atau "recurring"), `content`, `accounts`, serta `media_items` / `scheduled_for`.',
+                ],
+            ],
+            [
+                'title' => 'Riset Target & Jalankan Kampanye IG DM Otomatis',
+                'goal' => 'Mencari akun target relevan, menyaring dengan AI, lalu menjalankan kampanye DM Instagram.',
+                'steps' => [
+                    'GET /api/v1/accounts -> pilih koneksi Instagram (Aiograpi) yang aktif dan catat `instagram_connection_id`.',
+                    'POST /api/v1/dm-automation/search -> cari username target berdasarkan kata kunci/hashtag.',
+                    'POST /api/v1/dm-automation/targets/groups -> simpan target ke dalam grup.',
+                    'POST /api/v1/dm-automation/targets/groups/{groupId}/ai-filter -> saring akun target agar relevan secara otomatis.',
+                    'POST /api/v1/dm-automation/ai-variants -> buat beberapa variasi pesan DM agar natural.',
+                    'POST /api/v1/dm-automation/campaigns -> buat kampanye dengan `target_group_id` dan `instagram_connection_ids`.',
+                ],
+            ],
+            [
+                'title' => 'Login Ulang / Sinkronisasi Sesi Instagram (Aiograpi)',
+                'goal' => 'Memeriksa dan memulihkan sesi Instagram yang expired atau terkena logout tanpa membuat duplikat sesi.',
+                'steps' => [
+                    'GET /api/v1/accounts -> cek akun dengan `aiograpi_status` bukan `active` dan ambil `session_name` serta `id`.',
+                    'POST /api/v1/instagram/{connectionId}/sync -> coba sinkronkan sesi terlebih dahulu.',
+                    'Jika gagal dan butuh login ulang: panggil POST /api/v1/instagram/browser-login/ticket dengan `session_name` yang sama atau POST /api/v1/instagram/connect (`mode=sessionid` / `session_json`, `session_name`).',
+                ],
+            ],
+            [
+                'title' => 'Balas Chat WhatsApp Inbox & Kelola AI Agent',
+                'goal' => 'Membaca percakapan WhatsApp masuk, membalas chat, dan menguji respons AI Agent.',
+                'steps' => [
+                    'GET /api/v1/inbox/conversations?status=open -> ambil daftar percakapan yang perlu ditangani.',
+                    'GET /api/v1/inbox/conversations/{conversationId} -> baca riwayat pesan lengkap.',
+                    'POST /api/v1/inbox/conversations/{conversationId}/reply -> kirim balasan teks ke kontak.',
+                    'PATCH /api/v1/inbox/conversations/{conversationId}/status -> tandai `resolved` setelah selesai.',
+                ],
+            ],
+        ];
+    }
+
+    /**
+     * Standard HTTP status & error JSON format.
+     *
+     * @return array<int, array{status: int, code: string, meaning: string}>
+     */
+    public function errorContract(): array
+    {
+        return [
+            ['status' => 401, 'code' => 'api_key_required', 'meaning' => 'Header Authorization: Bearer <key> atau X-API-Key belum dikirim.'],
+            ['status' => 401, 'code' => 'invalid_api_key', 'meaning' => 'API Key salah, dinonaktifkan, atau melewati expires_at.'],
+            ['status' => 403, 'code' => 'insufficient_scope', 'meaning' => 'API Key tidak memiliki izin scope modul yang diminta.'],
+            ['status' => 403, 'code' => 'workspace_forbidden', 'meaning' => 'Pemilik API Key tidak memiliki akses ke X-Workspace-Id tersebut.'],
+            ['status' => 403, 'code' => 'admin_required', 'meaning' => 'Endpoint khusus Admin dipanggil oleh API Key milik user non-admin.'],
+            ['status' => 422, 'code' => 'validation_error', 'meaning' => 'Payload tidak lolos validasi; cek field `errors` pada body JSON.'],
+        ];
+    }
+
+    /**
+     * Generate a clean, AI-ready Markdown guide (llms.txt / system-prompt friendly).
+     *
+     * @param  array<int, array<string, mixed>>|null  $workspaces
+     */
+    public function toLlmsMarkdown(
+        string $baseUrl,
+        bool $includeAdmin = true,
+        ?array $workspaces = null,
+        ?string $activeWorkspaceId = null
+    ): string {
+        $base = rtrim($baseUrl, '/');
+        $rootUrl = preg_replace('#/api/v1$#', '', $base) ?: $base;
+        $lines = [];
+
+        $lines[] = '# TEBAR Public API v1 — AI Integration Specification';
+        $lines[] = '';
+        $lines[] = '> Unified REST API for TEBAR social media, WhatsApp GOWA, Instagram Aiograpi, Bulk AI Posts, Media Gallery, Content Ideas, AI Agents, Automations, IG DM Campaigns, Statistics, and Workspaces.';
+        $lines[] = '';
+        $lines[] = '## Connection & Authentication';
+        $lines[] = '- **Base URL**: `'.$base.'`';
+        $lines[] = '- **Root Origin**: `'.$rootUrl.'`';
+        $lines[] = '- **OpenAPI Schema (JSON)**: `'.$base.'/openapi.json`';
+        $lines[] = '- **Live Authenticated Schema**: `GET '.$base.'/schema`';
+        $lines[] = '- **Auth Header (required on all endpoints except `/llms.txt` & `/openapi.json`)**:';
+        $lines[] = '  - `Authorization: Bearer tbr_live_<YOUR_API_KEY>`';
+        $lines[] = '  - OR `X-API-Key: tbr_live_<YOUR_API_KEY>`';
+        $lines[] = '- **Workspace Selection (optional per request)**:';
+        $lines[] = '  - Header `X-Workspace-Id: <workspace_id>` or query/body `workspace_id`.';
+        $lines[] = '  - Falls back to the API Key `default_workspace_id` or user default workspace.';
+        $lines[] = '- **Content-Type**: `application/json` (use `multipart/form-data` only for file upload endpoints like `/media/upload`, `/gallery/upload`, `/bulk-posts/parse-excel`, `/contacts/import`).';
+        $lines[] = '';
+
+        if ($workspaces !== null && $workspaces !== []) {
+            $lines[] = '## Accessible Workspaces Context';
+            if ($activeWorkspaceId !== null && $activeWorkspaceId !== '') {
+                $lines[] = '- Active Workspace ID: `'.$activeWorkspaceId.'`';
+            }
+            foreach ($workspaces as $ws) {
+                $wsId = (string) ($ws['id'] ?? '');
+                $wsName = (string) ($ws['name'] ?? 'Workspace');
+                $lines[] = '- `'.$wsId.'` — '.$wsName;
+            }
+            $lines[] = '';
+        }
+
+        $lines[] = '## Response & Error Contract';
+        $lines[] = '- Success responses always return JSON with `"ok": true` (except gallery binary preview `/api/v1/gallery/{mediaAssetId}/preview`).';
+        $lines[] = '- Error responses return JSON `{"ok": false, "error": "<code>", "message": "<human readable detail>"}`:';
+        foreach ($this->errorContract() as $err) {
+            $lines[] = '  - `HTTP '.$err['status'].'` (`'.$err['code'].'`): '.$err['meaning'];
+        }
+        $lines[] = '';
+
+        $lines[] = '## Recommended Multi-Step Workflows for AI Agents';
+        foreach ($this->workflows() as $idx => $wf) {
+            $lines[] = '### '.($idx + 1).'. '.$wf['title'];
+            $lines[] = $wf['goal'];
+            foreach ($wf['steps'] as $stepIdx => $step) {
+                $lines[] = ($stepIdx + 1).'. '.$step;
+            }
+            $lines[] = '';
+        }
+
+        $lines[] = '## Available Scopes';
+        foreach ($this->availableScopes($includeAdmin) as $scopeKey => $meta) {
+            $lines[] = '- `'.$scopeKey.'` (**'.$meta['label'].'**): '.$meta['description'];
+        }
+        $lines[] = '';
+
+        $lines[] = '## Endpoints Reference';
+        foreach ($this->groups($includeAdmin) as $grp) {
+            $lines[] = '### '.$grp['title'].' (default scope: `'.$grp['scope'].'`)';
+            $lines[] = $grp['description'];
+            $lines[] = '';
+
+            foreach ($grp['endpoints'] as $ep) {
+                $epScope = (string) ($ep['scope'] ?? $grp['scope']);
+                $lines[] = '- **`'.$ep['method'].' '.$ep['path'].'` (scope: `'.$epScope.'`)** — '.$ep['summary'];
+                if (! empty($ep['params'])) {
+                    $paramParts = [];
+                    foreach ($ep['params'] as $pName => $pDesc) {
+                        $paramParts[] = '`'.$pName.'` ('.$pDesc.')';
+                    }
+                    $lines[] = '  - Params: '.implode(', ', $paramParts);
+                }
+                if (! empty($ep['sample_body'])) {
+                    $lines[] = '  - Example JSON: `'.json_encode($ep['sample_body'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES).'`';
+                }
+            }
+            $lines[] = '';
+        }
+
+        return implode("\n", $lines);
+    }
+
+    /**
+     * Build a valid OpenAPI 3.0.3 JSON specification for ChatGPT Actions, Postman, Cursor, and SDK generators.
+     *
+     * @return array<string, mixed>
+     */
+    public function toOpenApiSpec(string $serverUrl, bool $includeAdmin = true): array
+    {
+        $origin = rtrim(preg_replace('#/api/v1$#', '', rtrim($serverUrl, '/')) ?: rtrim($serverUrl, '/'), '/');
+        $paths = [];
+        $tags = [];
+
+        foreach ($this->groups($includeAdmin) as $grp) {
+            $tagName = (string) $grp['id'];
+            $tags[] = [
+                'name' => $tagName,
+                'description' => (string) $grp['title'].' — '.$grp['description'],
+            ];
+
+            foreach ($grp['endpoints'] as $ep) {
+                $fullPath = (string) $ep['path'];
+                $method = strtolower((string) $ep['method']);
+                $epScope = (string) ($ep['scope'] ?? $grp['scope']);
+
+                $parameters = [];
+                if (preg_match_all('/\{([a-zA-Z0-9_]+)\}/', $fullPath, $matches)) {
+                    foreach ($matches[1] as $paramName) {
+                        $parameters[] = [
+                            'name' => $paramName,
+                            'in' => 'path',
+                            'required' => true,
+                            'schema' => ['type' => 'string'],
+                        ];
+                    }
+                }
+
+                $parameters[] = [
+                    'name' => 'X-Workspace-Id',
+                    'in' => 'header',
+                    'required' => false,
+                    'description' => 'Optional workspace ID override for this request.',
+                    'schema' => ['type' => 'string'],
+                ];
+
+                $operation = [
+                    'tags' => [$tagName],
+                    'summary' => (string) $ep['summary'],
+                    'description' => 'Required scope: `'.$epScope.'`.',
+                    'parameters' => $parameters,
+                    'responses' => [
+                        '200' => ['description' => 'Successful JSON response'],
+                        '401' => ['description' => 'Missing or invalid API Key'],
+                        '403' => ['description' => 'Insufficient scope or forbidden workspace/role'],
+                        '422' => ['description' => 'Validation error'],
+                    ],
+                ];
+
+                if (in_array($method, ['get', 'delete'], true) && ! empty($ep['params'])) {
+                    foreach ($ep['params'] as $pName => $pDesc) {
+                        $cleanName = trim((string) $pName);
+                        if ($cleanName === '' || str_contains($fullPath, '{'.$cleanName.'}')) {
+                            continue;
+                        }
+                        $operation['parameters'][] = [
+                            'name' => $cleanName,
+                            'in' => 'query',
+                            'required' => false,
+                            'description' => (string) $pDesc,
+                            'schema' => ['type' => 'string'],
+                        ];
+                    }
+                }
+
+                if (in_array($method, ['post', 'put', 'patch'], true)) {
+                    $props = [];
+                    foreach ((array) ($ep['params'] ?? []) as $pName => $pDesc) {
+                        $props[(string) $pName] = [
+                            'type' => 'string',
+                            'description' => (string) $pDesc,
+                        ];
+                    }
+
+                    $jsonContent = [
+                        'schema' => [
+                            'type' => 'object',
+                            'properties' => $props !== [] ? $props : new \stdClass(),
+                        ],
+                    ];
+                    if (! empty($ep['sample_body'])) {
+                        $jsonContent['example'] = $ep['sample_body'];
+                    }
+
+                    $operation['requestBody'] = [
+                        'required' => ! empty($ep['sample_body']),
+                        'content' => [
+                            'application/json' => $jsonContent,
+                        ],
+                    ];
+                }
+
+                if (! isset($paths[$fullPath])) {
+                    $paths[$fullPath] = [];
+                }
+                $paths[$fullPath][$method] = $operation;
+            }
+        }
+
+        return [
+            'openapi' => '3.0.3',
+            'info' => [
+                'title' => 'TEBAR Public API v1',
+                'version' => '1.0.0',
+                'description' => 'REST API covering all TEBAR features, authenticated via Bearer or X-API-Key.',
+            ],
+            'servers' => [
+                ['url' => $origin, 'description' => 'TEBAR Application Server'],
+            ],
+            'tags' => $tags,
+            'components' => [
+                'securitySchemes' => [
+                    'BearerAuth' => [
+                        'type' => 'http',
+                        'scheme' => 'bearer',
+                    ],
+                    'ApiKeyHeader' => [
+                        'type' => 'apiKey',
+                        'in' => 'header',
+                        'name' => 'X-API-Key',
+                    ],
+                ],
+            ],
+            'security' => [
+                ['BearerAuth' => []],
+                ['ApiKeyHeader' => []],
+            ],
+            'paths' => $paths,
+        ];
+    }
 }

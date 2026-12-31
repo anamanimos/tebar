@@ -103,6 +103,8 @@ class ApiV1Controller extends Controller
             'ok' => true,
             'version' => 'v1',
             'base_url' => url('/api/v1'),
+            'llms_txt_url' => url('/api/v1/llms.txt'),
+            'openapi_url' => url('/api/v1/openapi.json'),
             'authentication' => [
                 'headers' => [
                     'Authorization' => 'Bearer tbr_live_<your_key>',
@@ -110,9 +112,51 @@ class ApiV1Controller extends Controller
                 ],
                 'workspace_override' => 'Header X-Workspace-Id: <workspace_id> atau query/body workspace_id',
             ],
+            'error_contract' => $this->catalogService->errorContract(),
+            'workflows' => $this->catalogService->workflows(),
             'scopes' => $this->catalogService->availableScopes($isAdmin),
             'modules' => $this->catalogService->groups($isAdmin),
         ]);
+    }
+
+    /**
+     * Public AI-ready Markdown specification (`llms.txt` standard) with zero tenant secrets.
+     */
+    public function llmsTxt(Request $request): HttpResponse
+    {
+        $includeAdmin = $this->hasValidAdminApiKey($request);
+        $markdown = $this->catalogService->toLlmsMarkdown(url('/api/v1'), $includeAdmin);
+
+        return response($markdown, 200, [
+            'Content-Type' => 'text/plain; charset=utf-8',
+            'Cache-Control' => 'public, max-age=300',
+        ]);
+    }
+
+    /**
+     * Public OpenAPI 3.0.3 JSON specification for ChatGPT Actions, Postman, Cursor, and AI agents.
+     */
+    public function openApiJson(Request $request): JsonResponse
+    {
+        $includeAdmin = $this->hasValidAdminApiKey($request);
+
+        return response()->json(
+            $this->catalogService->toOpenApiSpec(url('/api/v1'), $includeAdmin),
+            200,
+            ['Cache-Control' => 'public, max-age=300'],
+            JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE
+        );
+    }
+
+    private function hasValidAdminApiKey(Request $request): bool
+    {
+        $raw = trim((string) ($request->bearerToken() ?: $request->header('X-API-Key', '')));
+        if ($raw === '') {
+            return false;
+        }
+        $key = UserApiKey::authenticatePlainKey($raw);
+
+        return $key !== null && $key->user && $key->user->isAdmin() && $key->allowsScope('admin');
     }
 
     public function dashboard(Request $request): JsonResponse

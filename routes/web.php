@@ -77,6 +77,8 @@ Route::get('/auth/sso/callback', [SsoController::class, 'callback'])->name('sso.
 Route::middleware(['auth', 'active.user'])->group(function () {
     Route::get('/', [AccountController::class, 'home'])->name('home');
     Route::get('/profile/api', [ProfileApiController::class, 'index'])->name('profile.api');
+    Route::get('/profile/api/llms.txt', [ProfileApiController::class, 'downloadLlmsTxt'])->name('profile.api.llms_txt');
+    Route::get('/profile/api/openapi.json', [ProfileApiController::class, 'downloadOpenApi'])->name('profile.api.openapi');
     Route::post('/profile/api/keys', [ProfileApiController::class, 'storeKey'])->name('profile.api.keys.store');
     Route::post('/profile/api/keys/{apiKey}/toggle', [ProfileApiController::class, 'toggleKey'])->name('profile.api.keys.toggle');
     Route::delete('/profile/api/keys/{apiKey}', [ProfileApiController::class, 'destroyKey'])->name('profile.api.keys.destroy');
