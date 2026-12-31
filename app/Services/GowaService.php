@@ -762,7 +762,7 @@ class GowaService
                 'status' => $isActive ? 'active' : 'expired',
                 'raw_status' => $conn->status,
                 'status_label' => $isActive ? 'Terhubung' : 'Terputus',
-                'badge_class' => $isActive ? 'connected' : 'expired',
+                'badge_class' => $isActive ? 'connected' : ($conn->last_error ? 'danger' : 'warning'),
                 'square_class' => $isActive ? 'ok' : 'warn',
                 'status_order' => $isActive ? 1 : 2,
                 'plan_suspended' => false,

@@ -326,15 +326,23 @@
             </thead>
             <tbody>
               @foreach ($runs as $run)
+                @php
+                  $runBadgeCls = $run->status === 'replied' ? 'connected' : ($run->status === 'handed_off' ? 'warning' : 'danger');
+                  $runStatusLabel = $run->status === 'replied' ? 'Dibalas' : ($run->status === 'handed_off' ? 'Butuh kamu' : 'Error');
+                  $runDetail = $run->status !== 'replied' ? trim((string) ($run->handoff_reason ?: $run->agent_reply)) : '';
+                @endphp
                 <tr>
                   <td style="white-space:nowrap;font-size:12px;color:var(--muted-text);">{{ $run->created_at?->timezone('Asia/Jakarta')->format('d M Y H:i') }} WIB</td>
                   <td style="font-size:12.5px;">{{ $run->source === 'whatsapp' ? 'WhatsApp' : 'Uji coba' }}</td>
                   <td style="max-width:260px;font-size:12.5px;">{{ $run->user_message }}</td>
-                  <td style="max-width:340px;font-size:12.5px;color:var(--muted-text);">{{ $run->handoff_reason ?: $run->agent_reply }}</td>
+                  <td style="max-width:340px;font-size:12.5px;color:var(--muted-text);">{{ $run->status === 'replied' ? $run->agent_reply : 'Lihat detail pada badge status' }}</td>
                   <td>
-                    <span class="badge-status {{ $run->status === 'replied' ? 'connected' : ($run->status === 'handed_off' ? 'warning' : 'disconnected') }}">
+                    <span class="badge-status {{ $runBadgeCls }}{{ $runDetail !== '' ? ' has-detail' : '' }}"@if($runDetail !== '') data-status-detail="{{ $runDetail }}" data-status-title="{{ $run->status === 'handed_off' ? 'Alasan Handoff' : 'Detail Error Agen' }}" role="button" tabindex="0"@endif>
                       <span class="dot"></span>
-                      <span>{{ $run->status === 'replied' ? 'Dibalas' : ($run->status === 'handed_off' ? 'Butuh kamu' : 'Error') }}</span>
+                      <span>{{ $runStatusLabel }}</span>
+                      @if ($runDetail !== '')
+                        <svg class="status-info-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>
+                      @endif
                     </span>
                   </td>
                 </tr>

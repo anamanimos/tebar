@@ -143,12 +143,16 @@
         if (!tbody) return;
 
         tbody.innerHTML = rows.map((r) => {
+          const errDetail = String(r.error_message || '').trim();
+          const infoSvg = errDetail ? '<svg class="status-info-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>' : '';
+          const detTitle = r.status === 'failed' ? 'Alasan Gagal Kirim DM' : 'Alasan Target Dilewati';
+          const detAttrs = errDetail ? ` data-status-detail="${esc(errDetail)}" data-status-title="${detTitle}" role="button" tabindex="0"` : '';
           const badge = r.status === 'sent'
             ? '<span class="badge-status connected"><span class="dot"></span><span>Terkirim</span></span>'
             : r.status === 'failed'
-              ? '<span class="badge-status offline"><span class="dot"></span><span>Gagal</span></span>'
+              ? `<span class="badge-status danger${errDetail ? ' has-detail' : ''}"${detAttrs}><span class="dot"></span><span>Gagal</span>${infoSvg}</span>`
               : r.status === 'skipped'
-                ? '<span class="badge-type">Dilewati</span>'
+                ? `<span class="badge-type${errDetail ? ' has-detail' : ''}"${detAttrs}${errDetail ? ' style="cursor:pointer;"' : ''}>Dilewati${infoSvg}</span>`
                 : '<span class="badge-type" style="background:var(--surface-blue-tint);color:var(--primary);">Antre</span>';
 
           return `
@@ -159,7 +163,6 @@
               </td>
               <td style="max-width:280px;">
                 <div style="font-size:12px;color:var(--body);white-space:normal;">${esc(r.rendered_message || '—')}</div>
-                ${r.error_message ? `<div style="font-size:11px;color:#b91c1c;margin-top:2px;">${esc(r.error_message)}</div>` : ''}
               </td>
               <td><span class="font-mono" style="font-size:12px;">${esc(r.sender_label)}</span></td>
               <td style="font-size:12px;"><a href="/dm-automation/campaigns/${r.campaign_id}" style="color:var(--primary);text-decoration:none;font-weight:600;">${esc(r.campaign_name)}</a></td>

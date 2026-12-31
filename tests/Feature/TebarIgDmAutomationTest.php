@@ -1283,4 +1283,83 @@ class TebarIgDmAutomationTest extends TestCase
         $this->assertSame('sent', $resWs2['status']);
         $this->assertSame('sent', $tWs2->fresh()->status);
     }
+
+    public function test_error_and_pause_badges_are_red_with_tooltip_and_modal_detail_attributes(): void
+    {
+        $user = User::factory()->admin()->create();
+        $this->actingAs($user);
+
+        $ws = Workspace::query()->create(['id' => 'ws-err-badge', 'owner_id' => $user->id, 'name' => 'Err Badge WS', 'is_default' => true]);
+        $this->session(['tebar_profile_id' => $ws->id]);
+
+        $sender = InstagramConnection::query()->create([
+            'user_id' => $user->id,
+            'workspace_id' => $ws->id,
+            'session_name' => 'ig_err_badge',
+            'ig_user_id' => '8100',
+            'username' => 'err_badge_ig',
+            'display_name' => 'Err Badge IG',
+            'status' => 'suspended',
+            'last_error' => 'AccountSuspended: challenge_required',
+        ]);
+
+        $pauseReason = 'Auto-pause demi keamanan akun [AccountSuspended]: challenge_required — Instagram mendeteksi aktivitas berisiko.';
+        $campaign = IgDmCampaign::query()->create([
+            'workspace_id' => $ws->id,
+            'user_id' => $user->id,
+            'name' => 'Camp Auto Paused Red Badge',
+            'sender_connection_id' => $sender->id,
+            'message_variants' => ['Halo'],
+            'status' => 'error_paused',
+            'pause_reason' => $pauseReason,
+        ]);
+
+        IgDmTarget::query()->create([
+            'campaign_id' => $campaign->id,
+            'workspace_id' => $ws->id,
+            'sender_connection_id' => $sender->id,
+            'ig_user_id' => '9911',
+            'username' => 'target_gagal',
+            'is_selected' => true,
+            'status' => 'failed',
+            'error_message' => 'Direct send gagal karena challenge_required.',
+        ]);
+
+        \App\Models\IgAutomationLog::query()->create([
+            'workspace_id' => $ws->id,
+            'instagram_connection_id' => $sender->id,
+            'event_type' => 'dm.message',
+            'actor_username' => 'target_gagal_auto',
+            'status' => 'failed',
+            'error_message' => 'Gagal kirim DM karena sesi dibatasi Instagram.',
+            'executed_at' => now(),
+        ]);
+
+        // 1. /automations/dm: red badge-status danger has-detail, pause_reason stored in data-status-detail, NOT cluttered inline text
+        $dmHtml = $this->get('/automations/dm')
+            ->assertOk()
+            ->assertSee('badge-status danger has-detail', false)
+            ->assertSee('data-status-detail="' . $pauseReason . '"', false)
+            ->assertSee('data-status-title="Alasan Auto-Pause Campaign"', false)
+            ->getContent();
+        $this->assertStringNotContainsString('style="font-size:11px;color:var(--warning-text);max-width:210px;margin-top:3px;"', $dmHtml);
+
+        // 2. /automations/dm/campaigns/{id}: header uses badge-status danger has-detail & JS renders badge-status danger for failed rows
+        $this->get('/automations/dm/campaigns/' . $campaign->id)
+            ->assertOk()
+            ->assertSee('badge-status danger has-detail', false)
+            ->assertSee('badge-status danger${errDetail ? \' has-detail\' : \'\'}', false);
+
+        // 3. /automations/dm/results: JS renders badge-status danger + has-detail
+        $this->get('/automations/dm/results')
+            ->assertOk()
+            ->assertSee('badge-status danger${errDetail ? \' has-detail\' : \'\'}', false);
+
+        // 4. /logs: error badge uses danger has-detail & error text lives in data-status-detail
+        $this->get('/logs')
+            ->assertOk()
+            ->assertSee('badge-status danger has-detail', false)
+            ->assertSee('data-status-detail="Gagal kirim DM karena sesi dibatasi Instagram."', false)
+            ->assertSee('data-status-title="Alasan Gagal / Detail Error"', false);
+    }
 }

@@ -1588,7 +1588,16 @@ a {
 .badge-status.info { background: var(--surface-blue-tint); color: var(--primary); }
 .badge-status.info .dot { background: var(--primary); }
 .badge-status.has-detail {
-  cursor: help;
+  cursor: pointer;
+  transition: filter 0.14s ease, box-shadow 0.14s ease;
+}
+.badge-status.has-detail:hover {
+  filter: brightness(0.95);
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.12);
+}
+.badge-status.has-detail:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
 }
 .badge-status .status-info-icon {
   opacity: 0.78;

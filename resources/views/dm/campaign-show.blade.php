@@ -33,14 +33,25 @@
       <div style="display:flex;align-items:center;gap:10px;margin-top:4px;flex-wrap:wrap;">
         <h2 style="margin:0;font-size:18px;font-weight:800;color:var(--heading);">{{ $c['name'] }}</h2>
         <span id="camp-status-badge">
+          @php
+            $campPauseDetail = trim((string) ($c['pause_reason'] ?? ''));
+            $hasCampPause = $campPauseDetail !== '';
+            $campPauseTitle = $c['status'] === 'error_paused' ? 'Alasan Auto-Pause Campaign' : 'Alasan Jeda Campaign';
+          @endphp
           @if ($c['status'] === 'running')
             <span class="badge-status connected"><span class="dot"></span><span>Berjalan</span></span>
           @elseif ($c['status'] === 'completed')
             <span class="badge-status connected"><span class="dot"></span><span>Selesai</span></span>
           @elseif ($c['status'] === 'error_paused')
-            <span class="badge-status offline"><span class="dot"></span><span>Auto-Pause</span></span>
+            <span class="badge-status danger{{ $hasCampPause ? ' has-detail' : '' }}"@if($hasCampPause) data-status-detail="{{ $campPauseDetail }}" data-status-title="{{ $campPauseTitle }}" role="button" tabindex="0"@endif>
+              <span class="dot"></span>
+              <span>Auto-Pause</span>
+              @if ($hasCampPause)
+                <svg class="status-info-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>
+              @endif
+            </span>
           @else
-            <span class="badge-type">{{ $c['status'] === 'paused' ? 'Dijeda' : 'Draft' }}</span>
+            <span class="badge-type{{ $hasCampPause ? ' has-detail' : '' }}"@if($hasCampPause) data-status-detail="{{ $campPauseDetail }}" data-status-title="{{ $campPauseTitle }}" role="button" tabindex="0" style="cursor:pointer;"@endif>{{ $c['status'] === 'paused' ? 'Dijeda' : 'Draft' }}</span>
           @endif
         </span>
       </div>
@@ -244,6 +255,22 @@
         document.getElementById('camp-rate-hour').textContent = c.sent_last_hour ?? 0;
         document.getElementById('camp-rate-day').textContent = c.sent_today ?? 0;
 
+        const statusBadgeWrap = document.getElementById('camp-status-badge');
+        if (statusBadgeWrap) {
+          const pReason = String(c.pause_reason || '').trim();
+          const infoSvg = pReason ? '<svg class="status-info-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>' : '';
+          const detAttrs = pReason ? ` data-status-detail="${esc(pReason)}" data-status-title="${c.status === 'error_paused' ? 'Alasan Auto-Pause Campaign' : 'Alasan Jeda Campaign'}" role="button" tabindex="0"` : '';
+          if (c.status === 'running') {
+            statusBadgeWrap.innerHTML = '<span class="badge-status connected"><span class="dot"></span><span>Berjalan</span></span>';
+          } else if (c.status === 'completed') {
+            statusBadgeWrap.innerHTML = '<span class="badge-status connected"><span class="dot"></span><span>Selesai</span></span>';
+          } else if (c.status === 'error_paused') {
+            statusBadgeWrap.innerHTML = `<span class="badge-status danger${pReason ? ' has-detail' : ''}"${detAttrs}><span class="dot"></span><span>Auto-Pause</span>${infoSvg}</span>`;
+          } else {
+            statusBadgeWrap.innerHTML = `<span class="badge-type${pReason ? ' has-detail' : ''}"${detAttrs}${pReason ? ' style="cursor:pointer;"' : ''}>${c.status === 'paused' ? 'Dijeda' : 'Draft'}${infoSvg}</span>`;
+          }
+        }
+
         const banner = document.getElementById('camp-pause-banner');
         const pauseTxt = document.getElementById('camp-pause-text');
         const guideEl = document.getElementById('camp-recovery-guide');
@@ -277,12 +304,16 @@
         tbody.innerHTML = rows.map((t) => {
           const cleanUsername = String(t.username || '').replace(/^@+/, '');
           const igProfileUrl = `https://www.instagram.com/${encodeURIComponent(cleanUsername)}/`;
+          const errDetail = String(t.error_message || '').trim();
+          const infoSvg = errDetail ? '<svg class="status-info-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>' : '';
+          const detTitle = t.status === 'failed' ? 'Alasan Gagal Kirim DM' : 'Alasan Target Dilewati';
+          const detAttrs = errDetail ? ` data-status-detail="${esc(errDetail)}" data-status-title="${detTitle}" role="button" tabindex="0"` : '';
           const badge = t.status === 'sent'
             ? '<span class="badge-status connected"><span class="dot"></span><span>Terkirim</span></span>'
             : t.status === 'failed'
-              ? '<span class="badge-status offline"><span class="dot"></span><span>Gagal</span></span>'
+              ? `<span class="badge-status danger${errDetail ? ' has-detail' : ''}"${detAttrs}><span class="dot"></span><span>Gagal</span>${infoSvg}</span>`
               : t.status === 'skipped'
-                ? '<span class="badge-type">Dilewati</span>'
+                ? `<span class="badge-type${errDetail ? ' has-detail' : ''}"${detAttrs}${errDetail ? ' style="cursor:pointer;"' : ''}>Dilewati${infoSvg}</span>`
                 : '<span class="badge-type" style="background:var(--surface-blue-tint);color:var(--primary);">Antre</span>';
 
           const displayMsg = t.rendered_message || t.suggested_message || 'Menunggu giliran kirim...';
@@ -301,7 +332,6 @@
               </td>
               <td style="max-width:340px;">
                 <div style="font-size:12px;color:var(--body);white-space:normal;">${isDraftMsg ? '<span style="font-size:10.5px;color:var(--primary);font-weight:700;">[Draf] </span>' : ''}${esc(displayMsg)}</div>
-                ${t.error_message ? `<div style="font-size:11px;color:#b91c1c;margin-top:2px;">${esc(t.error_message)}</div>` : ''}
               </td>
               <td>
                 ${badge}

@@ -386,7 +386,7 @@
           <div class="connected-ago">${escapeHtml(acc.connected_at_relative)}</div>
         </td>
         <td>
-          <span class="badge-status ${escapeHtml(acc.badge_class)}${statusDetail ? " has-detail" : ""}"${statusDetail ? ` data-status-detail="${escapeHtml(statusDetail)}" tabindex="0"` : ""}>
+          <span class="badge-status ${escapeHtml(acc.badge_class)}${statusDetail ? " has-detail" : ""}"${statusDetail ? ` data-status-detail="${escapeHtml(statusDetail)}" data-status-title="Detail Status Akun" role="button" tabindex="0"` : ""}>
             <span class="dot"></span>
             <span>${escapeHtml(acc.status_label)}</span>
             ${statusDetail ? `<svg class="status-info-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>` : ""}
@@ -996,8 +996,12 @@
     const thumbHtml = post.thumb_url
       ? `<img class="post-thumb" src="${escapeHtml(post.thumb_url)}" alt="Media post" />`
       : "";
-    const errorNote = post.error_message
-      ? `<div class="connected-ago" style="color:#b91c1c;max-width:200px;white-space:normal;">${escapeHtml(post.error_message)}</div>`
+    const statusDetail = post.error_message ? String(post.error_message) : "";
+    const statusDetailAttrs = statusDetail
+      ? ` data-status-detail="${escapeHtml(statusDetail)}" data-status-title="Alasan Gagal Publish" role="button" tabindex="0"`
+      : "";
+    const statusInfoIcon = statusDetail
+      ? `<svg class="status-info-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>`
       : "";
     const canCancel = Boolean(post.can_cancel);
     const isChecked = canCancel && selectedPostRowIds.has(post.id);
@@ -1049,11 +1053,11 @@
           </div>
         </td>
         <td>
-          <span class="badge-status ${escapeHtml(post.badge_class)}">
+          <span class="badge-status ${escapeHtml(post.badge_class)}${statusDetail ? " has-detail" : ""}"${statusDetailAttrs}>
             <span class="dot"></span>
             <span>${escapeHtml(post.status_label)}</span>
+            ${statusInfoIcon}
           </span>
-          ${errorNote}
         </td>
         <td>
           <div class="connected-date">${escapeHtml(post.scheduled_at_formatted)}</div>
@@ -1512,11 +1516,15 @@
       }
     }
 
-    function openPostsBulkScheduleModal(defaultScope = "all_scheduled") {
+    function openPostsBulkScheduleModal() {
       if (!bulkSchedModal) return;
       const selectedCount = posts.filter((p) => p.can_cancel && selectedPostRowIds.has(p.id)).length;
+      if (selectedCount === 0) {
+        showToast("Pilih minimal 1 post terlebih dahulu.");
+        return;
+      }
       if (bulkSchedScopeEl) {
-        bulkSchedScopeEl.value = defaultScope === "selected" && selectedCount > 0 ? "selected" : "all_scheduled";
+        bulkSchedScopeEl.value = "selected";
       }
       if (bulkSchedStartEl && !bulkSchedStartEl.value) {
         bulkSchedStartEl.value = defaultWibBulkStartValue();
@@ -1527,11 +1535,8 @@
 
     const closeBulkSchedModal = () => bulkSchedModal?.classList.remove("open");
 
-    document.getElementById("btn-open-bulk-schedule")?.addEventListener("click", () => {
-      openPostsBulkScheduleModal("all_scheduled");
-    });
     document.getElementById("btn-posts-bulk-schedule-selected")?.addEventListener("click", () => {
-      openPostsBulkScheduleModal("selected");
+      openPostsBulkScheduleModal();
     });
     document.getElementById("btn-close-posts-bulk-sched")?.addEventListener("click", closeBulkSchedModal);
     document.getElementById("btn-cancel-posts-bulk-sched")?.addEventListener("click", closeBulkSchedModal);
@@ -7220,13 +7225,20 @@
             ? `<span class="badge-type" style="background:#fef3c7;color:#92400e;border-color:#fde68a;font-size:10px;padding:1px 6px;margin-left:4px;">Terlewat</span>`
             : "";
 
-          let statusHtml = `<span class="status-badge scheduled"><span class="dot"></span><span>Menunggu</span></span>`;
-          if (it.status === "generating") statusHtml = `<span class="status-badge scheduled"><span class="dot"></span><span>Generating...</span></span>`;
-          else if (it.status === "ready") statusHtml = `<span class="status-badge connected"><span class="dot"></span><span>Siap</span></span>`;
-          else if (it.status === "publishing") statusHtml = `<span class="status-badge scheduled"><span class="dot"></span><span>Mengirim...</span></span>`;
-          else if (it.status === "published") statusHtml = `<span class="status-badge connected"><span class="dot"></span><span>Terjadwal ✓</span></span>`;
-          else if (it.status === "partial") statusHtml = `<span class="status-badge warning" title="${escapeHtml(it.error)}" style="background:#fef3c7;color:#b45309;"><span class="dot" style="background:#f59e0b;"></span><span>Sebagian</span></span>`;
-          else if (it.status === "error") statusHtml = `<span class="status-badge failed" title="${escapeHtml(it.error)}"><span class="dot"></span><span>Error</span></span>`;
+          const bulkErrIcon = it.error
+            ? `<svg class="status-info-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>`
+            : "";
+          const bulkErrAttrs = it.error
+            ? ` has-detail" data-status-detail="${escapeHtml(it.error)}" data-status-title="Alasan Gagal Bulk Post" role="button" tabindex="0"`
+            : `"`;
+
+          let statusHtml = `<span class="badge-status info"><span class="dot"></span><span>Menunggu</span></span>`;
+          if (it.status === "generating") statusHtml = `<span class="badge-status info"><span class="dot"></span><span>Generating...</span></span>`;
+          else if (it.status === "ready") statusHtml = `<span class="badge-status connected"><span class="dot"></span><span>Siap</span></span>`;
+          else if (it.status === "publishing") statusHtml = `<span class="badge-status warning"><span class="dot"></span><span>Mengirim...</span></span>`;
+          else if (it.status === "published") statusHtml = `<span class="badge-status connected"><span class="dot"></span><span>Terjadwal &check;</span></span>`;
+          else if (it.status === "partial") statusHtml = `<span class="badge-status warning${bulkErrAttrs}><span class="dot"></span><span>Sebagian</span>${bulkErrIcon}</span>`;
+          else if (it.status === "error") statusHtml = `<span class="badge-status danger${bulkErrAttrs}><span class="dot"></span><span>Error</span>${bulkErrIcon}</span>`;
 
           const thumbHtml = it.preview_url
             ? `<img src="${escapeHtml(it.preview_url)}" alt="${escapeHtml(it.filename)}" class="bulk-preview-thumb" />`
@@ -7307,7 +7319,7 @@
 
       previewTbody.querySelectorAll("[data-row-toggle]").forEach((rowEl) => {
         rowEl.addEventListener("click", (e) => {
-          if (e.target.closest("[data-no-row-toggle], button, a, input, textarea, select")) return;
+          if (e.target.closest("[data-no-row-toggle], [data-status-detail], button, a, input, textarea, select")) return;
           toggleBulkRowDetail(rowEl.getAttribute("data-row-toggle"));
         });
       });
@@ -8816,6 +8828,36 @@
       popover.style.top = `${top}px`;
     }
 
+    function showStatusDetailModal(badge) {
+      const detail = badge?.getAttribute("data-status-detail");
+      if (!detail) return;
+      hidePopover();
+      const title = badge.getAttribute("data-status-title") || "Detail Status & Alasan Gagal";
+      const isDanger = badge.classList.contains("danger");
+      const isWarning = badge.classList.contains("warning");
+      const boxBg = isDanger ? "#fef2f2" : (isWarning ? "#fffbeb" : "#f8fafc");
+      const boxBorder = isDanger ? "#fecaca" : (isWarning ? "#fde68a" : "#e2e8f0");
+      const boxColor = isDanger ? "#991b1b" : (isWarning ? "#92400e" : "#1e293b");
+
+      if (typeof window.Swal !== "undefined") {
+        window.Swal.fire({
+          icon: isDanger ? "error" : (isWarning ? "warning" : "info"),
+          title,
+          html: `<div style="text-align:left;padding:12px 14px;border-radius:10px;background:${boxBg};border:1px solid ${boxBorder};color:${boxColor};font-size:13px;line-height:1.55;white-space:pre-wrap;word-break:break-word;max-height:360px;overflow-y:auto;">${escapeHtml(detail)}</div>`,
+          confirmButtonText: "Tutup",
+          buttonsStyling: false,
+          customClass: {
+            popup: "tebar-swal-popup",
+            title: "tebar-swal-title",
+            htmlContainer: "tebar-swal-html",
+            actions: "tebar-swal-actions",
+            confirmButton: "btn-primary",
+            cancelButton: "btn-secondary",
+          },
+        });
+      }
+    }
+
     document.addEventListener("mouseover", (e) => {
       const badge = e.target.closest?.("[data-status-detail]");
       if (badge) {
@@ -8834,6 +8876,23 @@
       if (activeBadge && !e.relatedTarget?.closest?.("[data-status-detail]")) {
         hidePopover();
       }
+    });
+
+    document.addEventListener("click", (e) => {
+      const badge = e.target.closest?.("[data-status-detail]");
+      if (!badge) return;
+      e.preventDefault();
+      e.stopPropagation();
+      showStatusDetailModal(badge);
+    }, true);
+
+    document.addEventListener("keydown", (e) => {
+      if (e.key !== "Enter" && e.key !== " ") return;
+      const badge = e.target.closest?.("[data-status-detail]");
+      if (!badge) return;
+      e.preventDefault();
+      e.stopPropagation();
+      showStatusDetailModal(badge);
     });
 
     window.addEventListener("scroll", hidePopover, true);

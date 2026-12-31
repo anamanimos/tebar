@@ -176,7 +176,7 @@
                 @php
                   $statusDetail = $acc['expired_reason'] ?? (($acc['permission_issues_count'] ?? 0) > 0 ? $acc['permission_issues_count'] . ' izin perlu diperiksa' : null);
                 @endphp
-                <span class="badge-status {{ $acc['badge_class'] }}{{ $statusDetail ? ' has-detail' : '' }}"@if($statusDetail) data-status-detail="{{ $statusDetail }}" tabindex="0"@endif>
+                <span class="badge-status {{ $acc['badge_class'] }}{{ $statusDetail ? ' has-detail' : '' }}"@if($statusDetail) data-status-detail="{{ $statusDetail }}" data-status-title="Detail Status Akun" role="button" tabindex="0"@endif>
                   <span class="dot"></span>
                   <span>{{ $acc['status_label'] }}</span>
                   @if($statusDetail)

@@ -213,9 +213,16 @@
           <div class="logs-warmup-item {{ $wu['is_enabled'] ? 'is-active-rule' : '' }}">
             <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
               <strong style="font-size:13px;color:var(--heading);">{{ $wu['handle'] }}</strong>
-              <span class="badge-status {{ $wu['is_enabled'] ? 'connected' : 'offline' }}">
+              @php
+                $wuErr = trim((string) ($wu['last_error'] ?? ''));
+                $wuBadgeCls = $wuErr !== '' ? ($wu['is_enabled'] ? 'warning' : 'danger') : ($wu['is_enabled'] ? 'connected' : 'offline');
+              @endphp
+              <span class="badge-status {{ $wuBadgeCls }}{{ $wuErr !== '' ? ' has-detail' : '' }}"@if($wuErr !== '') data-status-detail="{{ $wuErr }}" data-status-title="Alasan Error Warm-Up" role="button" tabindex="0"@endif>
                 <span class="dot"></span>
-                <span>{{ $wu['is_enabled'] ? 'Aktif' : 'Nonaktif' }}</span>
+                <span>{{ $wu['is_enabled'] ? 'Aktif' : ($wuErr !== '' ? 'Error / Nonaktif' : 'Nonaktif') }}</span>
+                @if ($wuErr !== '')
+                  <svg class="status-info-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>
+                @endif
               </span>
             </div>
             <div style="font-size:12px;color:var(--body);">
@@ -226,11 +233,6 @@
             </div>
             @if ($wu['next_run_wib'])
               <div style="font-size:11.5px;color:var(--muted-text);">Berikutnya: {{ $wu['next_run_wib'] }}</div>
-            @endif
-            @if ($wu['last_error'])
-              <div style="font-size:11.5px;color:#b91c1c;background:#fee2e2;padding:4px 8px;border-radius:6px;">
-                {{ \Illuminate\Support\Str::limit($wu['last_error'], 90) }}
-              </div>
             @endif
           </div>
         @endforeach
@@ -310,15 +312,20 @@
                 @endif
                 @if ($item['detail_text'] !== '')
                   <div style="font-size:12.5px;color:var(--body);">{{ \Illuminate\Support\Str::limit($item['detail_text'], 110) }}</div>
-                @endif
-                @if ($item['error_text'] !== '')
-                  <div style="font-size:12px;color:#b91c1c;margin-top:2px;">{{ \Illuminate\Support\Str::limit($item['error_text'], 110) }}</div>
+                @elseif ($item['error_text'] !== '')
+                  <span style="font-size:12px;color:var(--muted-text);">Lihat detail pada badge status</span>
                 @endif
               </td>
               <td>
-                <span class="badge-status {{ $statusClass }}">
+                @php
+                  $errTxt = trim((string) ($item['error_text'] ?? ''));
+                @endphp
+                <span class="badge-status {{ $statusClass }}{{ $errTxt !== '' ? ' has-detail' : '' }}"@if($errTxt !== '') data-status-detail="{{ $errTxt }}" data-status-title="Alasan Gagal / Detail Error" role="button" tabindex="0"@endif>
                   <span class="dot"></span>
                   <span>{{ $item['status_label'] }}</span>
+                  @if ($errTxt !== '')
+                    <svg class="status-info-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>
+                  @endif
                 </span>
               </td>
               <td class="col-actions">
@@ -650,6 +657,9 @@
                   ? `<a href="${esc(item.target_url)}" target="_blank" rel="noopener noreferrer" style="font-size:11.5px;color:var(--primary);text-decoration:underline;word-break:break-all;">${esc(truncate(item.target_url, 38))} &nearr;</a>`
                   : '';
                 const jsonAttr = esc(JSON.stringify(item));
+                const errDetail = String(item.error_text || '').trim();
+                const infoSvg = errDetail ? '<svg class="status-info-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>' : '';
+                const detAttrs = errDetail ? ` data-status-detail="${esc(errDetail)}" data-status-title="Alasan Gagal / Detail Error" role="button" tabindex="0"` : '';
                 return `
                   <tr>
                     <td style="white-space:nowrap;"><div class="connected-date">${esc(item.timestamp_wib)}</div></td>
@@ -664,11 +674,10 @@
                     </td>
                     <td style="max-width:340px;">
                       ${item.context_text ? `<div style="font-size:12px;color:var(--muted-text);margin-bottom:2px;">${esc(truncate(item.context_text, 90))}</div>` : ''}
-                      ${item.detail_text ? `<div style="font-size:12.5px;color:var(--body);">${esc(truncate(item.detail_text, 110))}</div>` : ''}
-                      ${item.error_text ? `<div style="font-size:12px;color:#b91c1c;margin-top:2px;">${esc(truncate(item.error_text, 110))}</div>` : ''}
+                      ${item.detail_text ? `<div style="font-size:12.5px;color:var(--body);">${esc(truncate(item.detail_text, 110))}</div>` : (errDetail ? `<span style="font-size:12px;color:var(--muted-text);">Lihat detail pada badge status</span>` : '')}
                     </td>
                     <td>
-                      <span class="badge-status ${statusClass}"><span class="dot"></span><span>${esc(item.status_label)}</span></span>
+                      <span class="badge-status ${statusClass}${errDetail ? ' has-detail' : ''}"${detAttrs}><span class="dot"></span><span>${esc(item.status_label)}</span>${infoSvg}</span>
                     </td>
                     <td class="col-actions">
                       <button type="button" class="btn-secondary js-log-detail" data-item="${jsonAttr}" style="height:28px;padding:0 10px;font-size:11.5px;">Detail</button>

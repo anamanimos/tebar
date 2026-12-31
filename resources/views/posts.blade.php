@@ -72,10 +72,6 @@
         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
         <span>CSV</span>
       </a>
-      <button type="button" class="btn-secondary" id="btn-open-bulk-schedule" style="height:32px;padding:0 11px;font-size:12px;" title="Atur ulang jadwal secara massal untuk semua post yang masih berstatus Terjadwal">
-        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
-        <span>Bulk Schedule</span>
-      </button>
       <button type="button" class="btn-secondary" id="btn-posts-local-drafts" style="height:32px;padding:0 11px;font-size:12px;">
         <span>Draft Lokal (<span id="posts-local-drafts-count">{{ $localDraftsCount ?? 0 }}</span>)</span>
       </button>
@@ -129,7 +125,7 @@
     <div class="gallery-bulk-right">
       <button type="button" class="btn-secondary" id="btn-posts-bulk-schedule-selected" style="height:32px;padding:0 12px;font-size:12.5px;">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
-        <span>Bulk Schedule Terpilih</span>
+        <span>Bulk Schedule</span>
       </button>
       <button type="button" class="btn-danger-outline" id="btn-posts-bulk-cancel">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg>
@@ -227,9 +223,15 @@
                 </div>
               </td>
               <td>
-                <span class="badge-status {{ $post['badge_class'] }}">
+                @php
+                  $postErr = trim((string) ($post['error_message'] ?? ''));
+                @endphp
+                <span class="badge-status {{ $post['badge_class'] }}{{ $postErr !== '' ? ' has-detail' : '' }}"@if($postErr !== '') data-status-detail="{{ $postErr }}" data-status-title="Alasan Gagal Publish" role="button" tabindex="0"@endif>
                   <span class="dot"></span>
                   <span>{{ $post['status_label'] }}</span>
+                  @if ($postErr !== '')
+                    <svg class="status-info-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>
+                  @endif
                 </span>
               </td>
               <td>
@@ -342,7 +344,7 @@
         </button>
       </div>
       <form id="posts-bulk-schedule-form">
-        <input type="hidden" id="bulk-sched-scope" value="all_scheduled" />
+        <input type="hidden" id="bulk-sched-scope" value="selected" />
         <div class="modal-body" style="gap:12px;">
           <div class="field-group">
             <label for="bulk-sched-start-at">Waktu Mulai Baru (WIB)</label>

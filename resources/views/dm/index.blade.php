@@ -124,20 +124,33 @@
                 </div>
               </td>
               <td>
+                @php
+                  $pauseDetail = trim((string) ($c['pause_reason'] ?? ''));
+                  $hasPauseDetail = $pauseDetail !== '';
+                  $pauseTitle = $c['status'] === 'error_paused' ? 'Alasan Auto-Pause Campaign' : 'Alasan Jeda Campaign';
+                @endphp
                 @if ($c['status'] === 'running')
                   <span class="badge-status connected"><span class="dot"></span><span>Berjalan</span></span>
                 @elseif ($c['status'] === 'completed')
                   <span class="badge-status connected"><span class="dot"></span><span>Selesai</span></span>
                 @elseif ($c['status'] === 'error_paused')
-                  <span class="badge-status offline"><span class="dot"></span><span>Auto-Pause</span></span>
+                  <span class="badge-status danger{{ $hasPauseDetail ? ' has-detail' : '' }}"@if($hasPauseDetail) data-status-detail="{{ $pauseDetail }}" data-status-title="{{ $pauseTitle }}" role="button" tabindex="0"@endif>
+                    <span class="dot"></span>
+                    <span>Auto-Pause</span>
+                    @if ($hasPauseDetail)
+                      <svg class="status-info-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>
+                    @endif
+                  </span>
                 @else
-                  <span class="badge-type">{{ $c['status'] === 'paused' ? 'Dijeda' : 'Draft' }}</span>
+                  <span class="badge-type{{ $hasPauseDetail ? ' has-detail' : '' }}"@if($hasPauseDetail) data-status-detail="{{ $pauseDetail }}" data-status-title="{{ $pauseTitle }}" role="button" tabindex="0" style="cursor:pointer;"@endif>
+                    {{ $c['status'] === 'paused' ? 'Dijeda' : 'Draft' }}
+                    @if ($hasPauseDetail)
+                      <svg class="status-info-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" style="vertical-align:-2px;margin-left:3px;" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>
+                    @endif
+                  </span>
                 @endif
                 @if (!empty($c['next_run_wib']))
                   <div style="font-size:11px;color:var(--muted-text);margin-top:3px;">Next: {{ $c['next_run_wib'] }}</div>
-                @endif
-                @if (!empty($c['pause_reason']))
-                  <div style="font-size:11px;color:var(--warning-text);max-width:210px;margin-top:3px;">{{ $c['pause_reason'] }}</div>
                 @endif
               </td>
               <td style="text-align:right;white-space:nowrap;">
