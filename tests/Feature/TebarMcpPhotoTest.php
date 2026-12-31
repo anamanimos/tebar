@@ -187,12 +187,25 @@ class TebarMcpPhotoTest extends TestCase
         $this->actingAs($admin);
         $this->session(['tebar_profile_id' => 'ws-mcp-1']);
 
-        // 1. Page renders and auto-creates a DB mcp.key
-        $this->get('/claude-media')
+        // 1. Admin page renders at both /admin/claude-media and /claude-media and auto-creates DB mcp.key
+        $this->get('/admin/claude-media')
             ->assertOk()
             ->assertSee('Terima Gambar Claude (MCP)')
             ->assertSee('Desain Banner Claude.png')
             ->assertSee('/api/mcp/');
+
+        $this->get('/claude-media')
+            ->assertOk()
+            ->assertSee('Terima Gambar Claude (MCP)');
+
+        // Non-admin user receives 403 Forbidden
+        $normalUser = User::factory()->create(['role' => User::ROLE_USER]);
+        $this->actingAs($normalUser)->get('/admin/claude-media')->assertForbidden();
+        $this->actingAs($normalUser)->get('/claude-media')->assertForbidden();
+
+        // Restore admin session for remaining assertions
+        $this->actingAs($admin);
+        $this->session(['tebar_profile_id' => 'ws-mcp-1']);
 
         $firstKey = Setting::getValue('mcp.key', '', 0);
         $this->assertNotEmpty($firstKey);

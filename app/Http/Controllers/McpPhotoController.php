@@ -51,7 +51,7 @@ class McpPhotoController extends Controller
             : collect();
 
         return view('claude-media.index', [
-            'activeNav' => 'claude-media',
+            'activeNav' => 'admin.claude-media',
             'payload' => $payload,
             'mcpKey' => $mcpKey,
             'isEnvKey' => trim((string) config('services.mcp.key')) !== '',

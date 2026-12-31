@@ -1,9 +1,9 @@
-@extends('layouts.app')
+@extends('layouts.admin')
 
-@section('title', 'Claude MCP Media — TEBAR')
+@section('title', 'Claude MCP Media — Administrator TEBAR')
 
 @section('breadcrumb')
-  <a href="{{ route('home') }}">Beranda</a>
+  <a href="{{ route('admin.sso') }}">Administrator</a>
   <span class="sep">&rsaquo;</span>
   <span class="current">Claude MCP</span>
 @endsection

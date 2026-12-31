@@ -146,11 +146,6 @@ Route::middleware(['auth', 'active.user'])->group(function () {
     Route::post('/api/ideas/{idea}/move', [IdeaController::class, 'move'])->name('api.ideas.move');
     Route::delete('/api/ideas/{idea}', [IdeaController::class, 'destroy'])->name('api.ideas.destroy');
 
-    // Terima Gambar Claude / ChatGPT (MCP Connector)
-    Route::get('/claude-media', [McpPhotoController::class, 'index'])->name('claude.media.index');
-    Route::get('/api/claude-media', [McpPhotoController::class, 'listJson'])->name('api.claude.media.list');
-    Route::post('/api/claude-media/regenerate-key', [McpPhotoController::class, 'regenerateKey'])->name('api.claude.media.regenerate');
-
     // Halaman Khusus Log Aktivitas & Engagement Warm-Up
     Route::get('/logs', [ActivityLogController::class, 'index'])->name('logs.index');
     Route::get('/api/logs', [ActivityLogController::class, 'apiIndex'])->name('api.logs.index');
@@ -283,5 +278,11 @@ Route::middleware(['auth', 'active.user'])->group(function () {
         Route::get('/admin/menus', [MenuBuilderController::class, 'index'])->name('admin.menus');
         Route::post('/api/admin/menus', [MenuBuilderController::class, 'save'])->name('api.admin.menus.save');
         Route::delete('/api/admin/menus/{slug}', [MenuBuilderController::class, 'destroy'])->name('api.admin.menus.destroy');
+
+        // Terima Gambar Claude / ChatGPT (MCP Connector) — Panel Admin
+        Route::get('/admin/claude-media', [McpPhotoController::class, 'index'])->name('admin.claude-media');
+        Route::get('/claude-media', [McpPhotoController::class, 'index'])->name('claude.media.index');
+        Route::get('/api/claude-media', [McpPhotoController::class, 'listJson'])->name('api.claude.media.list');
+        Route::post('/api/claude-media/regenerate-key', [McpPhotoController::class, 'regenerateKey'])->name('api.claude.media.regenerate');
     });
 });
