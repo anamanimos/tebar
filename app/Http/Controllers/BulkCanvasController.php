@@ -68,13 +68,20 @@ class BulkCanvasController extends Controller
 
         $token = 'cbd_'.$draft->id.'_'.$nonce;
         $stats = $this->summarizeDraft($draft);
+        $canvasUrl = $this->draftUrlWithToken($draft->id, $token);
+        $uploadByTokenUrl = route('api.ext.bulk_canvas.upload_by_token').'?token='.urlencode($token);
+        $referenceUrl = $stats['has_reference']
+            ? route('api.ext.bulk_canvas.reference', ['draftOrToken' => $draft->id]).'?token='.urlencode($token)
+            : null;
 
         return response()->json([
             'ok' => true,
             'draft_id' => (int) $draft->id,
             'token' => $token,
-            'canvas_url' => route('api.ext.bulk_canvas.show', ['token' => $token]),
-            'reference_url' => $stats['has_reference'] ? route('api.ext.bulk_canvas.reference', ['token' => $token]) : null,
+            'canvas_url' => $canvasUrl,
+            'upload_url' => $canvasUrl,
+            'upload_by_token_url' => $uploadByTokenUrl,
+            'reference_url' => $referenceUrl,
             'total_items' => $stats['total_items'],
             'missing_count' => $stats['missing_count'],
             'ready_count' => $stats['ready_count'],
@@ -83,19 +90,22 @@ class BulkCanvasController extends Controller
     }
 
     /**
-     * Public CORS endpoint (GET /api/ext/bulk-canvas/{token}) consumed by Google Canvas app
-     * to fetch the list of bulk post items that do not have an image yet.
+     * Public CORS endpoint (GET /api/ext/bulk-canvas/{draftOrToken}?token=...) consumed by Google Canvas app
+     * to fetch the list of bulk post items that do not have an image yet along with upload tokens/URLs per post.
      */
-    public function show(string $token): JsonResponse
+    public function show(Request $request, string $draftOrToken): JsonResponse
     {
-        $draft = $this->resolveDraftFromToken($token);
-        if (! $draft) {
+        $resolved = $this->resolveDraftFromRequest($request, $draftOrToken);
+        if (! $resolved['ok']) {
             return response()->json([
                 'ok' => false,
-                'message' => 'Link draft Google Canvas tidak valid atau sudah kedaluwarsa.',
-            ], 404);
+                'message' => $resolved['message'],
+            ], $resolved['status']);
         }
 
+        /** @var LocalDraft $draft */
+        $draft = $resolved['draft'];
+        $token = $resolved['token'];
         $payload = is_array($draft->payload) ? $draft->payload : [];
         $stats = $this->summarizeDraft($draft);
         $imagePrompt = trim((string) ($payload['image_prompt'] ?? ''));
@@ -108,23 +118,27 @@ class BulkCanvasController extends Controller
             if (! is_array($rawItem)) {
                 continue;
             }
-            $serialized = $this->serializeCanvasItem($rawItem, $idx, $imagePrompt, $fixedRules, $payload);
+            $serialized = $this->serializeCanvasItem($rawItem, $idx, $imagePrompt, $fixedRules, $payload, $draft->id, $token);
             $allItems[] = $serialized;
             if ($serialized['needs_image']) {
                 $missingItems[] = $serialized;
             }
         }
 
-        $endpointUrl = route('api.ext.bulk_canvas.show', ['token' => $token]);
+        $endpointUrl = $this->draftUrlWithToken($draft->id, $token);
 
         return response()->json([
             'ok' => true,
             'draft_id' => (int) $draft->id,
             'draft_title' => (string) $draft->title,
             'workspace_id' => $draft->profile_id,
+            'token' => $token,
             'endpoint_url' => $endpointUrl,
             'upload_url' => $endpointUrl,
-            'reference_image_url' => $stats['has_reference'] ? route('api.ext.bulk_canvas.reference', ['token' => $token]) : null,
+            'upload_by_token_url' => route('api.ext.bulk_canvas.upload_by_token').'?token='.urlencode($token),
+            'reference_image_url' => $stats['has_reference']
+                ? route('api.ext.bulk_canvas.reference', ['draftOrToken' => $draft->id]).'?token='.urlencode($token)
+                : null,
             'image_prompt' => $imagePrompt,
             'fixed_rules' => $fixedRules,
             'total_items' => $stats['total_items'],
@@ -140,13 +154,15 @@ class BulkCanvasController extends Controller
     /**
      * Serve reference image associated with the bulk draft (CORS-enabled via ExternalApiCors).
      */
-    public function referenceImage(string $token): HttpResponse
+    public function referenceImage(Request $request, string $draftOrToken): HttpResponse
     {
-        $draft = $this->resolveDraftFromToken($token);
-        if (! $draft) {
-            abort(404);
+        $resolved = $this->resolveDraftFromRequest($request, $draftOrToken);
+        if (! $resolved['ok']) {
+            abort($resolved['status'] === 401 ? 401 : 404);
         }
 
+        /** @var LocalDraft $draft */
+        $draft = $resolved['draft'];
         $payload = is_array($draft->payload) ? $draft->payload : [];
         $refInfo = is_array($payload['uploaded_asset_info'] ?? null) ? $payload['uploaded_asset_info'] : [];
         $assetId = (string) ($refInfo['asset_id'] ?? '');
@@ -175,20 +191,44 @@ class BulkCanvasController extends Controller
     }
 
     /**
-     * Public CORS endpoint (POST /api/ext/bulk-canvas/{token}) that receives generated image(s)
+     * Upload using only the token (POST /api/ext/bulk-canvas/upload via ?token=, Bearer header, or JSON token).
+     */
+    public function uploadByToken(Request $request): JsonResponse
+    {
+        return $this->handleUpload($request, null, null);
+    }
+
+    /**
+     * Upload directly to one post item inside the draft (POST /api/ext/bulk-canvas/{draftOrToken}/posts/{itemUid}).
+     */
+    public function uploadToPost(Request $request, string $draftOrToken, string $itemUid): JsonResponse
+    {
+        return $this->handleUpload($request, $draftOrToken, $itemUid);
+    }
+
+    /**
+     * Public CORS endpoint (POST /api/ext/bulk-canvas/{draftOrToken}) that receives generated image(s)
      * incrementally from Google Canvas, auto-saves to Galeri (`media_assets`), and binds them to the draft items.
      */
-    public function upload(Request $request, string $token): JsonResponse
+    public function upload(Request $request, string $draftOrToken): JsonResponse
     {
-        $resolved = $this->resolveDraftFromToken($token);
-        if (! $resolved) {
+        return $this->handleUpload($request, $draftOrToken, null);
+    }
+
+    private function handleUpload(Request $request, ?string $draftOrToken, ?string $routeItemUid): JsonResponse
+    {
+        $resolved = $this->resolveDraftFromRequest($request, $draftOrToken);
+        if (! $resolved['ok']) {
             return response()->json([
                 'ok' => false,
-                'message' => 'Link draft Google Canvas tidak valid atau sudah kedaluwarsa.',
-            ], 404);
+                'message' => $resolved['message'],
+            ], $resolved['status']);
         }
 
-        $incoming = $this->extractIncomingImageEntries($request);
+        /** @var LocalDraft $resolvedDraft */
+        $resolvedDraft = $resolved['draft'];
+
+        $incoming = $this->extractIncomingImageEntries($request, $routeItemUid);
         if ($incoming === []) {
             return response()->json([
                 'ok' => false,
@@ -196,9 +236,9 @@ class BulkCanvasController extends Controller
             ], 422);
         }
 
-        $result = DB::transaction(function () use ($resolved, $incoming): array {
+        $result = DB::transaction(function () use ($resolvedDraft, $incoming): array {
             /** @var LocalDraft|null $draft */
-            $draft = LocalDraft::query()->lockForUpdate()->find($resolved->id);
+            $draft = LocalDraft::query()->lockForUpdate()->find($resolvedDraft->id);
             if (! $draft) {
                 return ['ok' => false, 'status' => 404, 'message' => 'Draft tidak ditemukan.'];
             }
@@ -320,30 +360,73 @@ class BulkCanvasController extends Controller
         return response()->json($result, $httpStatus);
     }
 
-    private function resolveDraftFromToken(string $token): ?LocalDraft
+    private function draftUrlWithToken(int $draftId, string $token): string
+    {
+        return route('api.ext.bulk_canvas.show', ['draftOrToken' => $draftId]).'?token='.urlencode($token);
+    }
+
+    /**
+     * Resolve draft and token from path (`cbd_...` or numeric `{draft_id}`) + query/Bearer/header/body token.
+     *
+     * @return array{ok:bool, status:int, message:string, draft?:LocalDraft, token?:string}
+     */
+    private function resolveDraftFromRequest(Request $request, ?string $draftOrToken = null): array
     {
         if (! LocalDraft::tableReady()) {
-            return null;
+            return ['ok' => false, 'status' => 404, 'message' => 'Link draft Google Canvas tidak valid atau sudah kedaluwarsa.'];
         }
 
-        if (! preg_match('/^cbd_(\d+)_([A-Za-z0-9]{16,64})$/', trim($token), $m)) {
-            return null;
+        $pathParam = trim((string) ($draftOrToken ?? ''));
+        $tokenCandidates = [
+            trim((string) $request->query('token', '')),
+            str_starts_with($pathParam, 'cbd_') ? $pathParam : '',
+            trim((string) ($request->bearerToken() ?? '')),
+            trim((string) $request->header('X-Extension-Token', '')),
+            trim((string) $request->header('X-Canvas-Token', '')),
+            trim((string) $request->header('X-API-Key', '')),
+            trim((string) $request->input('token', '')),
+        ];
+
+        $token = '';
+        foreach ($tokenCandidates as $cand) {
+            if ($cand !== '') {
+                $token = $cand;
+                break;
+            }
         }
 
-        $draftId = (int) $m[1];
+        if ($token === '') {
+            return ['ok' => false, 'status' => 401, 'message' => 'Token draft Google Canvas wajib disertakan (query ?token= atau Bearer token).'];
+        }
+
+        if (! preg_match('/^cbd_(\d+)_([A-Za-z0-9]{16,64})$/', $token, $m)) {
+            return ['ok' => false, 'status' => 404, 'message' => 'Link atau token draft Google Canvas tidak valid atau sudah kedaluwarsa.'];
+        }
+
+        $tokenDraftId = (int) $m[1];
         $nonce = $m[2];
 
-        $draft = LocalDraft::query()->where('kind', 'bulk')->find($draftId);
+        if ($pathParam !== '' && ctype_digit($pathParam) && (int) $pathParam !== $tokenDraftId) {
+            return ['ok' => false, 'status' => 404, 'message' => 'Token tidak cocok dengan ID draft yang diminta.'];
+        }
+
+        $draft = LocalDraft::query()->where('kind', 'bulk')->find($tokenDraftId);
         if (! $draft) {
-            return null;
+            return ['ok' => false, 'status' => 404, 'message' => 'Link draft Google Canvas tidak valid atau sudah kedaluwarsa.'];
         }
 
         $storedNonce = (string) ($draft->payload['canvas_nonce'] ?? '');
         if ($storedNonce === '' || ! hash_equals($storedNonce, $nonce)) {
-            return null;
+            return ['ok' => false, 'status' => 404, 'message' => 'Link draft Google Canvas tidak valid atau sudah kedaluwarsa.'];
         }
 
-        return $draft;
+        return [
+            'ok' => true,
+            'status' => 200,
+            'message' => '',
+            'draft' => $draft,
+            'token' => $token,
+        ];
     }
 
     /**
@@ -393,8 +476,15 @@ class BulkCanvasController extends Controller
      * @param  array<string, mixed>  $payload
      * @return array<string, mixed>
      */
-    private function serializeCanvasItem(array $rawItem, int $offset, string $imagePrompt, string $fixedRules, array $payload = []): array
-    {
+    private function serializeCanvasItem(
+        array $rawItem,
+        int $offset,
+        string $imagePrompt,
+        string $fixedRules,
+        array $payload = [],
+        ?int $draftId = null,
+        string $token = ''
+    ): array {
         $status = (string) ($rawItem['status'] ?? 'pending');
         $hasImage = trim((string) ($rawItem['generated_file'] ?? '')) !== ''
             || trim((string) ($rawItem['manual_file'] ?? '')) !== '';
@@ -418,6 +508,10 @@ class BulkCanvasController extends Controller
             : (string) ($firstAcc['display_name'] ?? '');
 
         $formattedFilename = $this->resolveFormattedFilename($payload, $rawItem, $offset, 'png');
+        $uid = (string) ($rawItem['uid'] ?? 'item-'.($offset + 1));
+        $itemUploadUrl = ($draftId && $token !== '')
+            ? route('api.ext.bulk_canvas.upload_item', ['draftOrToken' => $draftId, 'itemUid' => $uid]).'?token='.urlencode($token)
+            : '';
 
         $promptParts = [];
         if ($imagePrompt !== '') {
@@ -432,7 +526,7 @@ class BulkCanvasController extends Controller
         }
 
         return [
-            'uid' => (string) ($rawItem['uid'] ?? 'item-'.($offset + 1)),
+            'uid' => $uid,
             'index' => (int) ($rawItem['index'] ?? ($offset + 1)),
             'keyword' => $keyword,
             'variables' => $vars,
@@ -448,6 +542,8 @@ class BulkCanvasController extends Controller
             'has_image' => $hasImage,
             'needs_image' => $needsImage,
             'preview_url' => (string) ($rawItem['preview_url'] ?? ''),
+            'token' => $token,
+            'upload_url' => $itemUploadUrl,
             'suggested_prompt' => implode(' ', array_filter($promptParts)),
         ];
     }
@@ -549,10 +645,11 @@ class BulkCanvasController extends Controller
      *
      * @return array<int, array{bytes:string, mime:string, ext:string, orig_name:string, item_uid:?string, index:?int, filename:string}>
      */
-    private function extractIncomingImageEntries(Request $request): array
+    private function extractIncomingImageEntries(Request $request, ?string $routeItemUid = null): array
     {
         $entries = [];
-        $defaultUid = trim((string) ($request->input('item_uid') ?? $request->input('uid') ?? ''));
+        $fallbackUid = trim((string) ($routeItemUid ?? ''));
+        $defaultUid = trim((string) ($request->input('item_uid') ?? $request->input('uid') ?? $fallbackUid));
         $defaultIndex = is_numeric($request->input('index')) ? (int) $request->input('index') : null;
         $defaultFilename = trim((string) ($request->input('filename') ?? $request->input('name') ?? ''));
 

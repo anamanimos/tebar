@@ -4,7 +4,7 @@ TEBAR menyediakan **2 mode integrasi Gemini Canvas** agar gambar (dan caption) y
 
 | Mode | Tujuan | Autentikasi | Endpoint Utama |
 |---|---|---|---|
-| **1. Bulk Post (`bulk-canvas`)** | Mengisi gambar item antrean **Bulk Post** (`/posts/bulk`) yang belum punya gambar secara bertahap + auto-save ke Galeri | Share Token di URL (`cbd_{draft_id}_{nonce}`, tanpa Bearer header) | `GET` & `POST /api/ext/bulk-canvas/{token}` |
+| **1. Bulk Post (`bulk-canvas`)** | Mengisi gambar item antrean **Bulk Post** (`/posts/bulk`) yang belum punya gambar secara bertahap + auto-save ke Galeri | Query `?token=cbd_...`, `Authorization: Bearer cbd_...`, `X-Extension-Token`, `X-Canvas-Token`, atau body `token` | `GET /api/ext/bulk-canvas/{draft_id}?token=...` & `POST .../posts/{item_uid}` |
 | **2. Ide TEBAR (`ideas`)** | Menyimpan gambar + caption baru ke papan Kanban **Ide** (`/ideas`) & Galeri | `Authorization: Bearer <TOKEN>` atau `X-Extension-Token` | `GET /api/ext/ideas/context` & `POST /api/ext/ideas` |
 
 - **Base URL Produksi**: `https://tebar.damaijaya.my.id`
@@ -21,12 +21,12 @@ Mode ini digunakan saat Anda membuat banyak konten di halaman **Bulk Post** (`/p
 
 1. Buka `/posts/bulk` dan selesaikan Langkah 1–4 hingga masuk ke **Langkah 5 (Preview & Eksekusi)**.
 2. Klik tombol **Tambahkan Gambar lewat Google Canvas** (tersedia di header card Langkah 5).
-3. TEBAR otomatis menyimpan draf Bulk ke database dan memanggil `POST /api/bulk-posts/canvas-link` untuk menghasilkan link unik berformat:
+3. TEBAR otomatis menyimpan draf Bulk ke database dan memanggil `POST /api/bulk-posts/canvas-link` untuk menghasilkan **Link Draft Post** yang sudah menyertakan **Token** beserta token upload terpisah:
    ```text
-   https://tebar.damaijaya.my.id/api/ext/bulk-canvas/cbd_{draft_id}_{nonce}
+   https://tebar.damaijaya.my.id/api/ext/bulk-canvas/{draft_id}?token=cbd_{draft_id}_{nonce}
    ```
-   *(Anda dapat menekan **Buat Link Baru** kapan saja untuk memutar ulang `nonce` dan menonaktifkan link sebelumnya).*
-4. Salin link tersebut (atau salin langsung **Prompt Integrasi** dari modal) dan tempelkan ke aplikasi Gemini Canvas Anda.
+   *(Anda dapat menekan **Buat Token & Link Baru** kapan saja untuk memutar ulang `nonce` dan menonaktifkan token/link sebelumnya).*
+4. Salin Link Draft Post (atau salin **Token Upload** + **Prompt Integrasi** dari modal) dan tempelkan ke aplikasi Gemini Canvas Anda. Token tersebut bisa dikirim lewat query `?token=`, header `Authorization: Bearer <token>`, `X-Canvas-Token`, `X-Extension-Token`, maupun field JSON `"token"` saat mengunggah ke masing-masing post.
 5. Saat Gemini Canvas memanggil `POST` pada link tersebut, gambar otomatis:
    - Dinamai sesuai **Format Nama File** dari Tab 2 (`item.filename` atau pola `filename_prompt`) meskipun aplikasi pengirim mengirim nama generik
    - Disimpan ke storage lokal `bulk_assets/{asset_id}/...`
@@ -41,9 +41,9 @@ Mode ini digunakan saat Anda membuat banyak konten di halaman **Bulk Post** (`/p
 
 ### 2. Membaca Daftar Post yang Belum Bergambar
 
-`GET /api/ext/bulk-canvas/{token}`
+`GET /api/ext/bulk-canvas/{draft_id}?token={token}`
 
-Endpoint ini publik dengan token rahasia 32-karakter di path (tanpa header `Authorization`).
+*(Kompatibel juga dengan `GET /api/ext/bulk-canvas/{token}` atau token via header `Authorization: Bearer {token}` / `X-Extension-Token` / `X-Canvas-Token`).*
 
 - **Headers Disarankan**:
   ```http
@@ -56,9 +56,11 @@ Endpoint ini publik dengan token rahasia 32-karakter di path (tanpa header `Auth
     "draft_id": 4,
     "draft_title": "Promo Seragam Sekolah",
     "workspace_id": "79541bc4-c7ab-4710-b9e6-640527372241",
-    "endpoint_url": "https://tebar.damaijaya.my.id/api/ext/bulk-canvas/cbd_4_abc123...",
-    "upload_url": "https://tebar.damaijaya.my.id/api/ext/bulk-canvas/cbd_4_abc123...",
-    "reference_image_url": "https://tebar.damaijaya.my.id/api/ext/bulk-canvas/cbd_4_abc123.../reference",
+    "token": "cbd_4_abc123...",
+    "endpoint_url": "https://tebar.damaijaya.my.id/api/ext/bulk-canvas/4?token=cbd_4_abc123...",
+    "upload_url": "https://tebar.damaijaya.my.id/api/ext/bulk-canvas/4?token=cbd_4_abc123...",
+    "upload_by_token_url": "https://tebar.damaijaya.my.id/api/ext/bulk-canvas/upload?token=cbd_4_abc123...",
+    "reference_image_url": "https://tebar.damaijaya.my.id/api/ext/bulk-canvas/4/reference?token=cbd_4_abc123...",
     "image_prompt": "Foto katalog seragam sekolah rapi pencahayaan studio",
     "fixed_rules": "Pertahankan logo di dada kiri",
     "total_items": 100,
@@ -83,6 +85,8 @@ Endpoint ini publik dengan token rahasia 32-karakter di path (tanpa header `Auth
         "has_image": false,
         "needs_image": true,
         "preview_url": "",
+        "token": "cbd_4_abc123...",
+        "upload_url": "https://tebar.damaijaya.my.id/api/ext/bulk-canvas/4/posts/item-1?token=cbd_4_abc123...",
         "suggested_prompt": "Foto katalog seragam sekolah rapi pencahayaan studio Elemen wajib dipertahankan: Pertahankan logo di dada kiri"
       }
     ],
@@ -91,32 +95,38 @@ Endpoint ini publik dengan token rahasia 32-karakter di path (tanpa header `Auth
   }
   ```
 - **Catatan Field**:
-  - `items`: hanya berisi item dengan `needs_image: true` (`status !== "published"` dan belum punya gambar).
+  - `token`: Token autentikasi yang dapat digunakan untuk membaca draf sekaligus upload ke masing-masing post.
+  - `items`: hanya berisi item dengan `needs_image: true` (`status !== "published"` dan belum punya gambar); tiap item memiliki `item.token` dan `item.upload_url` khusus post tersebut.
   - `all_items`: seluruh item dalam draf.
   - `reference_image_url`: URL gambar referensi dari Langkah 3 (jika Anda mengunggah gambar referensi), atau `null` jika tidak ada.
 
 ### 3. Mengambil Gambar Referensi (Opsional)
 
-`GET /api/ext/bulk-canvas/{token}/reference`
+`GET /api/ext/bulk-canvas/{draft_id}/reference?token={token}`
 
 Mengembalikan biner gambar referensi (`image/png`, `image/jpeg`, atau `image/webp`) dengan header CORS aktif sehingga bisa langsung dimuat ke `<img crossOrigin="anonymous">` atau dikonversi ke Base64 di Gemini Canvas sebagai acuan *image-to-image*. Mengembalikan `404` jika token tidak valid atau draf tidak memiliki gambar referensi.
 
 ---
 
-### 4. Mengirim Hasil Generate Gambar ke TEBAR
+### 4. Mengirim Hasil Generate Gambar ke Masing-Masing Post di TEBAR
 
-`POST /api/ext/bulk-canvas/{token}`
+Anda dapat memilih salah satu cara berikut menggunakan **token yang sama**:
+1. **Per Post Langsung**: `POST /api/ext/bulk-canvas/{draft_id}/posts/{item_uid}?token={token}` (`item.upload_url`)
+2. **Endpoint Token Saja**: `POST /api/ext/bulk-canvas/upload` dengan header `Authorization: Bearer {token}` atau body `"token": "{token}"`
+3. **Endpoint Draft Link**: `POST /api/ext/bulk-canvas/{draft_id}?token={token}` (atau `POST /api/ext/bulk-canvas/{token}`)
 
 Mendukung **JSON** maupun **`multipart/form-data`**. Server otomatis mengunci row draf (`lockForUpdate`), menyimpan file, membuat record Galeri (`MediaAsset`), dan mengikat gambar ke item yang dituju.
 
-#### Format A — JSON 1 Gambar per Item (Paling Direkomendasikan untuk Generate Bertahap)
+#### Format A — JSON 1 Gambar per Item (Paling Direkomendasikan untuk Upload Bertahap)
 ```http
-POST https://tebar.damaijaya.my.id/api/ext/bulk-canvas/{token}
+POST https://tebar.damaijaya.my.id/api/ext/bulk-canvas/4/posts/item-1?token=cbd_4_abc123...
+Authorization: Bearer cbd_4_abc123...
 Content-Type: application/json
 Accept: application/json
 ```
 ```json
 {
+  "token": "cbd_4_abc123...",
   "item_uid": "item-1",
   "index": 1,
   "filename": "konveksi-seragam-sma-malang.png",

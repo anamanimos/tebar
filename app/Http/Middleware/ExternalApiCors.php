@@ -25,7 +25,7 @@ class ExternalApiCors
         $response->headers->set('Access-Control-Allow-Methods', 'GET, POST, PATCH, DELETE, OPTIONS');
         $response->headers->set(
             'Access-Control-Allow-Headers',
-            'Authorization, Content-Type, X-Extension-Token, X-API-Key, Accept, Origin, X-Requested-With'
+            'Authorization, Content-Type, X-Extension-Token, X-Canvas-Token, X-API-Key, Accept, Origin, X-Requested-With'
         );
         $response->headers->set('Access-Control-Max-Age', '86400');
 

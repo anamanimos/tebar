@@ -8788,6 +8788,7 @@
 
     const canvasModal = document.getElementById("bulk-google-canvas-modal");
     const canvasShareUrlEl = document.getElementById("bulk-canvas-share-url");
+    const canvasTokenInputEl = document.getElementById("bulk-canvas-token-input");
     const canvasDraftPillEl = document.getElementById("bulk-canvas-draft-pill");
     const canvasCountsTextEl = document.getElementById("bulk-canvas-counts-text");
     const canvasProgressPctEl = document.getElementById("bulk-canvas-progress-pct");
@@ -8805,16 +8806,18 @@
     let canvasRecentUploads = [];
     let canvasLiveSyncActive = false;
 
-    function buildGoogleCanvasPrompt(canvasUrl) {
+    function buildGoogleCanvasPrompt(canvasUrl, tokenValue = "") {
       return [
-        "Tambahkan fitur integrasi TEBAR Bulk Post lewat Link Draft ini di aplikasi Google Canvas:",
-        `1. Sediakan input Link Draft TEBAR (nilai default: ${canvasUrl}) dan tombol \"Muat Post Belum Bergambar\".`,
-        "2. Saat tombol diklik, panggil fetch(linkUrl, { headers: { Accept: 'application/json' } }) (method GET) untuk mengambil daftar post pada response.items (hanya post yang belum memiliki gambar) serta response.reference_image_url (opsional jika tersedia).",
-        "3. Setiap item memiliki `item.uid`, `item.index`, `item.filename` (SUDAH mengikuti Format Nama File Tab 2 TEBAR), `item.suggested_prompt`, dan `item.caption`. Generate gambar satu per satu secara bertahap untuk tiap item.",
-        "4. Begitu 1 gambar selesai digenerate, LANGSUNG upload bertahap ke masing-masing draft konten:",
-        "   POST <linkUrl> (Content-Type: application/json)",
-        "   Body JSON: { \"item_uid\": item.uid, \"index\": item.index, \"filename\": item.filename, \"image_base64\": dataUrl }",
-        "5. Tampilkan progres yang jelas di UI Canvas: bar progres (X / Y tersimpan), nama file `item.filename` pada setiap kartu, dan status per kartu (`Generating...` -> `Mengunggah ke Draft #index...` -> `Tersimpan ✓`). Server TEBAR otomatis menyimpan gambar dengan nama sesuai Format Nama File ke Galeri & menyinkronkan ke tabel draft."
+        "Tambahkan fitur integrasi TEBAR Bulk Post lewat Link Draft + Token ini di aplikasi Google Canvas:",
+        `1. Sediakan input Link Draft Post TEBAR (nilai default: ${canvasUrl}) dan Token (${tokenValue || "otomatis dibaca dari parameter ?token="}).`,
+        "2. Saat tombol \"Muat Post Belum Bergambar\" diklik, panggil fetch(linkUrl, { headers: { Accept: 'application/json' } }) (method GET).",
+        "   Respons JSON berisi `response.token`, `response.upload_url`, `response.reference_image_url`, serta array `response.items` (khusus post yang belum punya gambar).",
+        "3. Setiap item pada `response.items` berisi `item.uid`, `item.index`, `item.filename` (sudah sesuai Format Nama File Tab 2 TEBAR), `item.suggested_prompt`, `item.token`, dan `item.upload_url` (`.../posts/{uid}?token=...`).",
+        "4. Generate gambar satu per satu secara bertahap untuk setiap post, lalu begitu 1 gambar selesai LANGSUNG upload menggunakan token yang sama ke masing-masing post:",
+        "   POST item.upload_url || response.upload_url",
+        "   Headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'Authorization': `Bearer ${item.token || response.token}` }",
+        "   Body JSON: { \"token\": item.token || response.token, \"item_uid\": item.uid, \"index\": item.index, \"filename\": item.filename, \"image_base64\": dataUrl }",
+        "5. Tampilkan bar progres (X / Y tersimpan), nama file `item.filename`, serta status per kartu (`Generating...` -> `Mengunggah ke Post #index...` -> `Tersimpan ✓`)."
       ].join("\n");
     }
 
@@ -9006,7 +9009,8 @@
         }
         canvasLiveSyncActive = true;
         if (canvasShareUrlEl) canvasShareUrlEl.value = data.canvas_url;
-        if (canvasPromptTextEl) canvasPromptTextEl.value = buildGoogleCanvasPrompt(data.canvas_url);
+        if (canvasTokenInputEl) canvasTokenInputEl.value = data.token || "";
+        if (canvasPromptTextEl) canvasPromptTextEl.value = buildGoogleCanvasPrompt(data.canvas_url, data.token || "");
         updateCanvasModalCountsUI();
         if (canvasSyncStatusEl) canvasSyncStatusEl.textContent = "Draft tersimpan · Auto-cek gambar baru aktif setiap 3 dtk";
         canvasModal?.classList.add("open");
@@ -9014,7 +9018,7 @@
         startCanvasPolling();
         await syncBatchImagesFromDraft(false);
 
-        showToast(regenerate ? "Link baru Google Canvas dibuat." : "Draft tersimpan & link Google Canvas siap disalin.");
+        showToast(regenerate ? "Token & link baru Google Canvas dibuat." : "Draft tersimpan & link + token Google Canvas siap disalin.");
       } catch (err) {
         showBulkError(`Gagal menyiapkan link Google Canvas: ${err.message}`);
       } finally {
@@ -9034,7 +9038,13 @@
       const val = canvasShareUrlEl?.value || "";
       if (!val) return;
       await navigator.clipboard?.writeText(val);
-      showToast("Link Google Canvas disalin ke clipboard.");
+      showToast("Link Google Canvas (dengan token) disalin ke clipboard.");
+    });
+    document.getElementById("btn-bulk-canvas-copy-token")?.addEventListener("click", async () => {
+      const val = canvasTokenInputEl?.value || "";
+      if (!val) return;
+      await navigator.clipboard?.writeText(val);
+      showToast("Token upload disalin ke clipboard.");
     });
     document.getElementById("btn-bulk-canvas-copy-prompt")?.addEventListener("click", async () => {
       const val = canvasPromptTextEl?.value || "";

@@ -970,36 +970,47 @@ class TebarBulkPostTest extends TestCase
             ->assertJsonPath('ready_count', 1);
 
         $token = (string) $linkRes->json('token');
+        $canvasUrl = (string) $linkRes->json('canvas_url');
         $this->assertStringStartsWith('cbd_'.$draftId.'_', $token);
+        $this->assertStringContainsString('/api/ext/bulk-canvas/'.$draftId.'?token='.urlencode($token), $canvasUrl);
 
-        // 2. Simulate external Google Canvas app (logged out + CORS) fetching items lacking images
+        // 2. Simulate external Google Canvas app (logged out + CORS) fetching items lacking images via draft link WITH token
         auth()->logout();
-        $this->options('/api/ext/bulk-canvas/'.$token)
+        $this->get('/api/ext/bulk-canvas/'.$draftId)
+            ->assertStatus(401)
+            ->assertHeader('Access-Control-Allow-Origin', '*');
+
+        $this->options('/api/ext/bulk-canvas/'.$draftId)
             ->assertStatus(204)
             ->assertHeader('Access-Control-Allow-Origin', '*');
 
-        $this->get('/api/ext/bulk-canvas/'.$token)
+        $this->get('/api/ext/bulk-canvas/'.$draftId.'?token='.urlencode($token))
             ->assertOk()
             ->assertHeader('Access-Control-Allow-Origin', '*')
             ->assertJsonPath('ok', true)
+            ->assertJsonPath('token', $token)
             ->assertJsonPath('missing_count', 2)
             ->assertJsonPath('ready_count', 1)
             ->assertJsonCount(2, 'items')
             ->assertJsonPath('items.0.uid', 'item-2')
+            ->assertJsonPath('items.0.token', $token)
             ->assertJsonPath('items.0.filename', 'seragam-kantor-02.png')
             ->assertJsonPath('items.1.uid', 'item-3')
+            ->assertJsonPath('items.1.token', $token)
             ->assertJsonPath('items.1.filename', 'promo-kaos-polo-03.png');
 
-        $this->get('/api/ext/bulk-canvas/'.$token.'/reference')
+        $this->get('/api/ext/bulk-canvas/'.$draftId.'/reference?token='.urlencode($token))
             ->assertOk()
             ->assertHeader('Access-Control-Allow-Origin', '*');
 
-        // 3. Google Canvas uploads with generic filename -> TEBAR enforces Tab 2 Format Nama File on both items
-        $up1 = $this->postJson('/api/ext/bulk-canvas/'.$token, [
-            'item_uid' => 'item-2',
-            'filename' => 'gemini-random-name.png',
-            'image_base64' => $pngDataUri,
-        ])->assertCreated()
+        // 3. Google Canvas uploads per-post using the SAME token:
+        //    - item-2 via per-post upload_url (`/posts/item-2` + Bearer token), forcing Tab 2 Format Nama File
+        //    - item-3 via token-only endpoint (`/upload` + JSON token) with multipart image
+        $up1 = $this->withHeaders(['Authorization' => 'Bearer '.$token])
+            ->postJson('/api/ext/bulk-canvas/'.$draftId.'/posts/item-2', [
+                'filename' => 'gemini-random-name.png',
+                'image_base64' => $pngDataUri,
+            ])->assertCreated()
             ->assertHeader('Access-Control-Allow-Origin', '*')
             ->assertJsonPath('ok', true)
             ->assertJsonPath('item.item_uid', 'item-2')
@@ -1014,8 +1025,11 @@ class TebarBulkPostTest extends TestCase
             'renamed_name' => 'seragam-kantor-02.png',
         ]);
 
+        $this->flushHeaders();
+
         $file3 = UploadedFile::fake()->image('kaos-canvas.png', 60, 60);
-        $up2 = $this->post('/api/ext/bulk-canvas/'.$token, [
+        $up2 = $this->post('/api/ext/bulk-canvas/upload', [
+            'token' => $token,
             'index' => 3,
             'image' => $file3,
         ], ['Accept' => 'application/json'])
@@ -1037,6 +1051,7 @@ class TebarBulkPostTest extends TestCase
         $this->actingAs(User::query()->first());
         $this->get('/posts/bulk')
             ->assertOk()
+            ->assertSee('id="bulk-canvas-token-input"', false)
             ->assertSee('id="bulk-canvas-live-strip"', false)
             ->assertSee('id="bulk-canvas-progress-fill"', false)
             ->assertSee('id="bulk-canvas-feed-list"', false);

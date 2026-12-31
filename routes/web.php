@@ -46,9 +46,11 @@ Route::middleware(\App\Http\Middleware\ExternalApiCors::class)->group(function (
     Route::post('/api/ext/dm/targets/add', [IgDmExtensionController::class, 'addTargets'])->name('api.ext.dm.targets.add');
     Route::get('/api/ext/ideas/context', [IdeaExtensionController::class, 'context'])->name('api.ext.ideas.context');
     Route::post('/api/ext/ideas', [IdeaExtensionController::class, 'store'])->name('api.ext.ideas.store');
-    Route::get('/api/ext/bulk-canvas/{token}', [BulkCanvasController::class, 'show'])->name('api.ext.bulk_canvas.show');
-    Route::get('/api/ext/bulk-canvas/{token}/reference', [BulkCanvasController::class, 'referenceImage'])->name('api.ext.bulk_canvas.reference');
-    Route::post('/api/ext/bulk-canvas/{token}', [BulkCanvasController::class, 'upload'])->name('api.ext.bulk_canvas.upload');
+    Route::post('/api/ext/bulk-canvas/upload', [BulkCanvasController::class, 'uploadByToken'])->name('api.ext.bulk_canvas.upload_by_token');
+    Route::get('/api/ext/bulk-canvas/{draftOrToken}', [BulkCanvasController::class, 'show'])->name('api.ext.bulk_canvas.show');
+    Route::get('/api/ext/bulk-canvas/{draftOrToken}/reference', [BulkCanvasController::class, 'referenceImage'])->name('api.ext.bulk_canvas.reference');
+    Route::post('/api/ext/bulk-canvas/{draftOrToken}/posts/{itemUid}', [BulkCanvasController::class, 'uploadToPost'])->name('api.ext.bulk_canvas.upload_item');
+    Route::post('/api/ext/bulk-canvas/{draftOrToken}', [BulkCanvasController::class, 'upload'])->name('api.ext.bulk_canvas.upload');
 
     // Public Menu JSON endpoints for external companion apps (no auth required, CORS enabled)
     Route::options('/api/public/menus/{any?}', [IgDmExtensionController::class, 'preflight'])->where('any', '.*');

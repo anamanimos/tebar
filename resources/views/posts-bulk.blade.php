@@ -623,16 +623,21 @@
 
         <div style="padding:12px 14px;border-radius:10px;background:var(--surface-blue-tint,#eff6ff);border:1px solid var(--border-blue-tint,#bfdbfe);display:flex;flex-direction:column;gap:8px;">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
-            <span style="font-size:12.5px;font-weight:700;color:var(--heading);">Link Draft untuk Google Canvas (GET &amp; POST · Bebas CORS)</span>
-            <button type="button" class="filter-clear-link" id="btn-bulk-canvas-regen" style="font-size:11.5px;">Buat Link Baru</button>
+            <span style="font-size:12.5px;font-weight:700;color:var(--heading);">Link Draft Post (Sudah Menyertakan Token)</span>
+            <button type="button" class="filter-clear-link" id="btn-bulk-canvas-regen" style="font-size:11.5px;">Buat Token &amp; Link Baru</button>
           </div>
           <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
             <input type="text" id="bulk-canvas-share-url" class="field-control font-mono" readonly value="" style="flex:1;min-width:220px;height:36px;font-size:12px;background:#fff;" onclick="this.select()" />
             <button type="button" class="btn-primary" id="btn-bulk-canvas-copy-url" style="height:36px;padding:0 13px;font-size:12px;">Salin Link</button>
             <a href="https://share.gemini.google/tRpSL2MK0UQl" target="_blank" rel="noopener noreferrer" class="btn-secondary" style="height:36px;padding:0 12px;font-size:12px;white-space:nowrap;">Buka Google Canvas &nearr;</a>
           </div>
+          <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+            <span style="font-size:11.5px;font-weight:600;color:#1e3a8a;min-width:96px;">Token Upload:</span>
+            <input type="text" id="bulk-canvas-token-input" class="field-control font-mono" readonly value="" style="flex:1;min-width:180px;height:32px;font-size:11.5px;background:#fff;" onclick="this.select()" />
+            <button type="button" class="btn-secondary" id="btn-bulk-canvas-copy-token" style="height:32px;padding:0 11px;font-size:11.5px;">Salin Token</button>
+          </div>
           <div style="font-size:11.5px;color:#1e3a8a;line-height:1.45;">
-            Tempelkan 1 link di atas ke aplikasi Google Canvas Anda. Aplikasi akan membaca daftar post yang <strong>belum memiliki gambar</strong> (<code>GET</code>), lalu mengirim hasil generate secara bertahap ke link yang sama (<code>POST</code>) hingga otomatis masuk ke <strong>Galeri</strong> &amp; tabel Step 4 ini.
+            Link Draft Post di atas sudah menyertakan parameter <code>?token=...</code>. Aplikasi Google Canvas membaca daftar post yang belum bergambar (<code>GET</code>), lalu memakai <strong>token yang sama</strong> (<code>?token=</code>, <code>Bearer</code>, atau JSON <code>token</code>) untuk upload ke masing-masing post (<code>item.upload_url</code>) hingga masuk ke <strong>Galeri</strong> &amp; tabel Step 4.
           </div>
         </div>
 
