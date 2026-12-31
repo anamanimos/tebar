@@ -351,7 +351,7 @@ class TebarAutomationsTest extends TestCase
             ->assertOk()
             ->assertJsonPath('status', 'failed');
 
-        $this->assertSame('expired', $ig->fresh()->status);
+        $this->assertSame('suspended', $ig->fresh()->status);
         $this->assertFalse((bool) $flRule->fresh()->is_enabled);
         $this->assertFalse((bool) $rtRule->fresh()->is_enabled);
         $this->assertGreaterThanOrEqual(4, IgAutomationLog::query()->count());
@@ -790,5 +790,113 @@ class TebarAutomationsTest extends TestCase
 
         Http::assertSent(fn ($req) => str_contains($req->url(), 'api.cloudflare.com')
             && (int) ($req['max_tokens'] ?? 0) >= 1800);
+    }
+
+    public function test_scroll_like_empty_feed_triggers_session_check_and_quarantines_suspended_account(): void
+    {
+        $user = User::factory()->admin()->create();
+        $this->actingAs($user);
+
+        $ws = Workspace::query()->create(['id' => 'ws-susp-sl', 'owner_id' => $user->id, 'name' => 'WS Suspend', 'is_default' => true]);
+        $this->session(['tebar_profile_id' => $ws->id]);
+
+        config([
+            'services.tebar.api_key' => null,
+            'services.aiograpi.base_url' => 'https://aiograpi.nams.my.id',
+            'services.aiograpi.api_key' => 'aio_susp_key',
+        ]);
+
+        $ig = InstagramConnection::query()->create([
+            'user_id' => $user->id,
+            'workspace_id' => $ws->id,
+            'session_name' => 'ig_arema_test',
+            'ig_user_id' => '444555666',
+            'username' => 'arema_style',
+            'display_name' => 'Arema Style',
+            'status' => 'active',
+            'connected_at' => now(),
+        ]);
+
+        $rule = IgAutomationRule::query()->create([
+            'workspace_id' => $ws->id,
+            'user_id' => $user->id,
+            'instagram_connection_id' => $ig->id,
+            'type' => IgAutomationRule::TYPE_SCROLL_LIKE,
+            'is_enabled' => true,
+            'webhook_secret' => 'whsec_test_susp',
+            'scroll_source' => 'explore',
+            'active_hours_enabled' => false,
+            'max_likes_per_hour' => 10,
+            'max_likes_per_day' => 60,
+            'delay_min_seconds' => 180,
+            'delay_max_seconds' => 480,
+            'next_run_at' => now()->subMinute(),
+        ]);
+
+        $ig2 = InstagramConnection::query()->create([
+            'user_id' => $user->id,
+            'workspace_id' => $ws->id,
+            'session_name' => 'ig_healthy_test',
+            'ig_user_id' => '777888999',
+            'username' => 'akun_sehat',
+            'display_name' => 'Akun Sehat',
+            'status' => 'active',
+            'connected_at' => now(),
+        ]);
+
+        Http::fake([
+            'https://aiograpi.nams.my.id/api/call/explore_reels' => Http::response([
+                'ok' => true,
+                'method' => 'explore_reels',
+                'result' => [],
+            ], 200),
+            'https://aiograpi.nams.my.id/api/session/check*ig_arema_test*' => Http::response([
+                'ok' => false,
+                'valid' => false,
+                'relogin_required' => false,
+                'challenge_required' => false,
+                'suspended' => true,
+                'error_type' => 'AccountSuspended',
+                'detail' => 'AccountSuspended: challenge_required',
+            ], 200),
+            'https://aiograpi.nams.my.id/api/session/check*ig_healthy_test*' => Http::response([
+                'ok' => true,
+                'valid' => true,
+                'relogin_required' => false,
+                'challenge_required' => false,
+                'suspended' => false,
+                'user_id' => '777888999',
+                'username' => 'akun_sehat',
+            ], 200),
+            'https://aiograpi.nams.my.id/api/webhook/realtime/stop' => Http::response(['ok' => true], 200),
+            'https://aiograpi.nams.my.id/api/webhook/followers/stop' => Http::response(['ok' => true], 200),
+        ]);
+
+        // 1. Scroll & Auto-Like hits empty result -> probes /api/session/check -> immediately quarantines arema_style & disables rule
+        $this->artisan('ig-scroll-like:process')->assertSuccessful();
+
+        $ig->refresh();
+        $rule->refresh();
+        $this->assertSame('suspended', $ig->status);
+        $this->assertNotNull($ig->cooldown_until);
+        $this->assertFalse((bool) $rule->is_enabled);
+        $this->assertStringContainsString('AccountSuspended', (string) $ig->last_error);
+
+        $this->assertDatabaseHas('ig_automation_logs', [
+            'instagram_connection_id' => $ig->id,
+            'event_type' => 'session.issue',
+            'status' => 'failed',
+        ]);
+
+        // 2. /akun displays clear Dibatasi (Aiograpi) label for suspended account
+        $this->get('/akun')
+            ->assertOk()
+            ->assertSee('Dibatasi (Aiograpi)');
+
+        // 3. Re-activate momentarily and verify scheduled ig-sessions:check-health also detects & quarantines suspended accounts
+        $ig->update(['status' => 'active', 'cooldown_until' => null, 'last_error' => null]);
+        $this->artisan('ig-sessions:check-health')->assertSuccessful();
+        $this->assertSame('suspended', $ig->fresh()->status);
+        $this->assertSame('active', $ig2->fresh()->status);
     }
 }

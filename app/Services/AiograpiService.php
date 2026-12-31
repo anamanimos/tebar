@@ -1014,11 +1014,12 @@ class AiograpiService
 
             if ($matchedConn instanceof InstagramConnection) {
                 $consumedIds[$matchedConn->id] = true;
-                $aiStatus = $matchedConn->status === 'active' ? 'active' : 'expired';
+                $aiConnStatus = (string) $matchedConn->status;
+                $aiStatus = $aiConnStatus === 'active' ? 'active' : ($aiConnStatus === 'suspended' ? 'suspended' : 'expired');
                 $acc['provider'] = 'dual_instagram';
                 $acc['aiograpi_connection_id'] = (int) $matchedConn->id;
                 $acc['aiograpi_session_name'] = (string) $matchedConn->session_name;
-                $acc['aiograpi_status'] = (string) $matchedConn->status;
+                $acc['aiograpi_status'] = $aiConnStatus;
                 $acc['has_tebar_connection'] = true;
                 $acc['has_aiograpi_connection'] = true;
                 $acc['aiograpi_has_proxy'] = trim((string) ($matchedConn->proxy ?? '')) !== '';
@@ -1028,11 +1029,25 @@ class AiograpiService
                     [
                         'key' => 'aiograpi',
                         'label' => 'Aiograpi',
-                        'status' => $aiStatus,
+                        'status' => $aiStatus === 'active' ? 'active' : 'expired',
                     ],
                 ];
                 if ($tebarStatus !== 'active' && $aiStatus === 'active') {
                     $acc['status_label'] = 'Aiograpi Aktif · Tebar Perlu Reauth';
+                } elseif ($tebarStatus === 'active' && $aiStatus === 'suspended') {
+                    $acc['status'] = 'expired';
+                    $acc['status_label'] = 'Tebar Aktif · Aiograpi Dibatasi';
+                    $acc['badge_class'] = 'warning';
+                    $acc['square_class'] = 'warn';
+                    $acc['status_order'] = 2;
+                    $acc['expired_reason'] = $matchedConn->last_error;
+                } elseif ($tebarStatus === 'active' && $aiStatus !== 'active') {
+                    $acc['status'] = 'expired';
+                    $acc['status_label'] = 'Tebar Aktif · Aiograpi Perlu Cek';
+                    $acc['badge_class'] = 'warning';
+                    $acc['square_class'] = 'warn';
+                    $acc['status_order'] = 2;
+                    $acc['expired_reason'] = $matchedConn->last_error;
                 } elseif ($tebarStatus === 'active' && $aiStatus === 'active') {
                     $acc['status_label'] = 'Terhubung (2 Koneksi)';
                 }
@@ -1056,6 +1071,7 @@ class AiograpiService
             }
 
             $isActive = $conn->status === 'active';
+            $isSuspended = $conn->status === 'suspended';
             $handle = ltrim(trim((string) $conn->username), '@');
             $displayName = trim((string) $conn->display_name) ?: ($handle !== '' ? $handle : 'Instagram');
             $usernameDisplay = $handle !== '' ? '@'.$handle : $conn->session_name;
@@ -1097,12 +1113,12 @@ class AiograpiService
                 'connected_at_formatted' => $connectedFormatted,
                 'connected_at_relative' => $connectedRelative,
                 'connected_ts' => $connectedTs,
-                'status' => $isActive ? 'active' : 'expired',
+                'status' => $isActive ? 'active' : ($isSuspended ? 'suspended' : 'expired'),
                 'raw_status' => $conn->status,
-                'status_label' => $isActive ? 'Terhubung (Aiograpi)' : 'Perlu Cek Sesi',
-                'badge_class' => $isActive ? 'connected' : 'warning',
-                'square_class' => $isActive ? 'ok' : 'warn',
-                'status_order' => $isActive ? 1 : 2,
+                'status_label' => $isActive ? 'Terhubung (Aiograpi)' : ($isSuspended ? 'Dibatasi (Aiograpi)' : 'Perlu Cek Sesi (Aiograpi)'),
+                'badge_class' => $isActive ? 'connected' : ($isSuspended ? 'offline' : 'warning'),
+                'square_class' => $isActive ? 'ok' : ($isSuspended ? 'off' : 'warn'),
+                'status_order' => $isActive ? 1 : ($isSuspended ? 3 : 2),
                 'plan_suspended' => false,
                 'expired_reason' => $conn->last_error,
                 'permission_issues_count' => 0,
@@ -1601,6 +1617,9 @@ class AiograpiService
         $conn->update($update);
 
         if ($isHardLock) {
+            $this->stopRealtimeWebhook($conn);
+            $this->stopFollowersWebhook($conn);
+
             if (IgAutomationRule::tableReady()) {
                 IgAutomationRule::query()
                     ->where('instagram_connection_id', $conn->id)
@@ -1636,7 +1655,50 @@ class AiograpiService
             ]);
         }
 
+        Cache::flush();
+
         return $conn;
+    }
+
+    /**
+     * Check live session health for active connections and immediately quarantine any restricted/suspended/expired accounts.
+     *
+     * @param  iterable<int, InstagramConnection>  $connections
+     * @return array{checked: int, healthy: int, issues_found: int, issue_accounts: array<int, string>}
+     */
+    public function syncConnectionsHealth(iterable $connections): array
+    {
+        $summary = ['checked' => 0, 'healthy' => 0, 'issues_found' => 0, 'issue_accounts' => []];
+        $cfg = $this->resolveConfig();
+        if (! $cfg['is_configured']) {
+            return $summary;
+        }
+
+        foreach ($connections as $conn) {
+            if (! $conn instanceof InstagramConnection || $conn->status !== 'active' || trim((string) $conn->session_name) === '') {
+                continue;
+            }
+
+            $summary['checked']++;
+            $health = $this->checkSessionHealth($conn->session_name);
+
+            if ($health['relogin_required'] || $health['challenge_required'] || $health['suspended']) {
+                $issue = [
+                    'error_type' => (string) ($health['error_type'] ?: ($health['suspended'] ? 'AccountSuspended' : ($health['challenge_required'] ? 'ChallengeRequired' : 'LoginRequired'))),
+                    'detail' => (string) ($health['detail'] ?: 'Sesi Instagram memerlukan verifikasi atau login ulang.'),
+                    'relogin_required' => $health['relogin_required'],
+                    'challenge_required' => $health['challenge_required'],
+                    'suspended' => $health['suspended'],
+                ];
+                $this->handleDetectedSessionIssue($conn->session_name, $issue, 'health_check');
+                $summary['issues_found']++;
+                $summary['issue_accounts'][] = '@'.($conn->username ?: $conn->session_name);
+            } elseif ($health['valid']) {
+                $summary['healthy']++;
+            }
+        }
+
+        return $summary;
     }
 
     /**

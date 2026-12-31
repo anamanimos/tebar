@@ -18,6 +18,7 @@ use App\Models\WorkspaceBusinessProfile;
 use Carbon\Carbon;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use RuntimeException;
@@ -732,7 +733,7 @@ class IgAutomationService
 
         $connUpdate = ['last_error' => $friendly];
         if ($isHardLock) {
-            $connUpdate['status'] = 'expired';
+            $connUpdate['status'] = $classified['type'] === 'suspended' ? 'suspended' : 'expired';
         }
         if (Schema::hasColumn('instagram_connections', 'suspended_reason')) {
             $connUpdate['suspended_reason'] = $errMsg;
@@ -741,6 +742,7 @@ class IgAutomationService
             $connUpdate['cooldown_until'] = now()->addHours($isHardLock ? 24 : 6);
         }
         $conn->update($connUpdate);
+        Cache::flush();
 
         // Immediately stop Aiograpi webhooks & running DM campaigns for this connection
         $this->aiograpi->stopRealtimeWebhook($conn);
@@ -1317,9 +1319,15 @@ class IgAutomationService
         }
 
         $rawMedias = $this->extractMediaCandidatesFromScrollResult($result);
-        if ($rawMedias === [] && $cursor !== '') {
-            // Reset pagination cursor for next scroll cycle when reaching end of page
-            return ['ok' => true, 'candidate' => null, 'next_cursor' => null];
+        if ($rawMedias === []) {
+            $sessionIssueErr = $this->detectSessionIssueOnEmpty($conn, 'scroll:'.$method);
+            if ($sessionIssueErr !== null) {
+                return ['ok' => false, 'error' => $sessionIssueErr];
+            }
+            if ($cursor !== '') {
+                // Reset pagination cursor for next scroll cycle when reaching end of page
+                return ['ok' => true, 'candidate' => null, 'next_cursor' => null];
+            }
         }
 
         $alreadyLikedIds = IgAutomationLog::query()
@@ -1821,6 +1829,11 @@ class IgAutomationService
 
         $candidates = (array) ($searchRes['candidates'] ?? []);
         if ($candidates === []) {
+            $sessionIssueErr = $this->detectSessionIssueOnEmpty($conn, 'growth:'.$src);
+            if ($sessionIssueErr !== null) {
+                return ['ok' => false, 'saved' => 0, 'rejected' => 0, 'error' => $sessionIssueErr, 'fatal_error' => $sessionIssueErr];
+            }
+
             return ['ok' => true, 'saved' => 0, 'rejected' => 0];
         }
 
@@ -1901,5 +1914,29 @@ class IgAutomationService
         );
 
         return ['ok' => true, 'saved' => $saved, 'rejected' => $rejected];
+    }
+
+    /**
+     * When Aiograpi returns an empty feed/explore/search list with HTTP 200 (common on silently restricted accounts),
+     * verify live session health via `/api/session/check` so suspensions/checkpoints are caught immediately.
+     */
+    private function detectSessionIssueOnEmpty(InstagramConnection $conn, string $source): ?string
+    {
+        $health = $this->aiograpi->checkSessionHealth($conn->session_name);
+        if (! $health['relogin_required'] && ! $health['challenge_required'] && ! $health['suspended']) {
+            return null;
+        }
+
+        $detail = (string) ($health['detail'] ?: ($health['error_type'] ?: 'Sesi Instagram terkena pembatasan atau butuh login ulang.'));
+        $issue = [
+            'error_type' => (string) ($health['error_type'] ?: ($health['suspended'] ? 'AccountSuspended' : ($health['challenge_required'] ? 'ChallengeRequired' : 'LoginRequired'))),
+            'detail' => $detail,
+            'relogin_required' => $health['relogin_required'],
+            'challenge_required' => $health['challenge_required'],
+            'suspended' => $health['suspended'],
+        ];
+        $this->aiograpi->handleDetectedSessionIssue($conn->session_name, $issue, $source);
+
+        return $detail;
     }
 }

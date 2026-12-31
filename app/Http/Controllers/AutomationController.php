@@ -8,6 +8,7 @@ use App\Models\IgAutomationRule;
 use App\Models\InstagramConnection;
 use App\Models\WaTemplate;
 use App\Models\WhatsappConnection;
+use App\Services\AiograpiService;
 use App\Services\IgAutomationService;
 use App\Services\IgDmAutomationService;
 use App\Services\TebarAccountService;
@@ -21,6 +22,7 @@ use Throwable;
 class AutomationController extends Controller
 {
     public function __construct(
+        private readonly AiograpiService $aiograpi,
         private readonly IgAutomationService $igAutomationService,
         private readonly IgDmAutomationService $dmService,
         private readonly TebarAccountService $accountService,
@@ -176,6 +178,7 @@ class AutomationController extends Controller
             ? InstagramConnection::query()->accessibleBy($user, $workspaceId)->get()
             : collect();
 
+        $this->aiograpi->syncConnectionsHealth($igConnections);
         $remoteStatus = $this->igAutomationService->fetchRemoteWebhookStatusMap($igConnections);
 
         $rules = IgAutomationRule::tableReady()
