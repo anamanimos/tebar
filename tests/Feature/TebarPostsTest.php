@@ -366,6 +366,52 @@ class TebarPostsTest extends TestCase
 
         $this->assertSame(\App\Models\RecurringPostSchedule::STATUS_CANCELED, $sched->fresh()->status);
         $this->assertNull($sched->fresh()->next_run_at);
+
+        // 4. Completed Aiograpi schedule exposes permalink saved on RecurringPostRun
+        $doneSched = \App\Models\RecurringPostSchedule::query()->create([
+            'workspace_id' => $ws->id,
+            'user_id' => $user->id,
+            'title' => 'Post Aiograpi selesai',
+            'content' => 'Post Aiograpi sudah terbit dengan permalink',
+            'targets' => [[
+                'account_id' => 'ig_priv:'.$igConn->id,
+                'platform' => 'instagram',
+                'publish_via' => 'aiograpi',
+            ]],
+            'media_asset_ids' => $asset ? [$asset->id] : [],
+            'interval_minutes' => 0,
+            'start_at' => now()->subHour(),
+            'max_runs' => 1,
+            'runs_count' => 1,
+            'status' => \App\Models\RecurringPostSchedule::STATUS_COMPLETED,
+            'next_run_at' => null,
+            'last_run_at' => now()->subHour(),
+            'last_status' => 'success',
+        ]);
+
+        \App\Models\RecurringPostRun::query()->create([
+            'schedule_id' => $doneSched->id,
+            'workspace_id' => $ws->id,
+            'status' => 'success',
+            'summary' => 'Berhasil diposting via Aiograpi.',
+            'results' => [
+                'aiograpi_results' => [[
+                    'ok' => true,
+                    'account_id' => 'ig_priv:'.$igConn->id,
+                    'username' => '@toko_ig_lokal',
+                    'media_id' => '4064040714349500098_50768516423',
+                    'permalink' => 'https://www.instagram.com/p/DhmX39bhtbC/',
+                ]],
+            ],
+            'executed_at' => now()->subHour(),
+        ]);
+
+        $this->getJson('/api/posts?statuses=published')
+            ->assertOk()
+            ->assertJsonCount(1, 'posts')
+            ->assertJsonPath('posts.0.post_id', 'local_sched:'.$doneSched->id)
+            ->assertJsonPath('posts.0.is_published', true)
+            ->assertJsonPath('posts.0.permalink', 'https://www.instagram.com/p/DhmX39bhtbC/');
     }
 
     public function test_create_post_and_media_upload_endpoints_proxy_to_tebar_api(): void

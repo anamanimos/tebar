@@ -1027,8 +1027,12 @@ class TebarPostService
             return [];
         }
 
-        $schedules = RecurringPostSchedule::query()
-            ->accessibleBy(Auth::user(), $profileId !== '' ? $profileId : null)
+        $schedulesQuery = RecurringPostSchedule::query()
+            ->accessibleBy(Auth::user(), $profileId !== '' ? $profileId : null);
+        if (\App\Models\RecurringPostRun::tableReady()) {
+            $schedulesQuery->with(['runs' => fn ($q) => $q->orderByDesc('executed_at')->orderByDesc('id')]);
+        }
+        $schedules = $schedulesQuery
             ->orderByDesc('id')
             ->limit(300)
             ->get();
@@ -1176,6 +1180,9 @@ class TebarPostService
 
         $canModify = in_array($rowStatus, ['scheduled', 'draft'], true);
         $targetKey = $accountId !== '' ? $accountId : (string) $index;
+        $permalink = $isPublished
+            ? $this->resolveLocalSchedulePermalink($schedule, $target, $accountId, $username, $assetIds, $assetsById)
+            : null;
 
         return [
             'id' => 'local_sched:'.$schedule->id.'::'.$targetKey,
@@ -1208,7 +1215,7 @@ class TebarPostService
             'is_published' => $isPublished,
             'can_edit' => $canModify,
             'can_cancel' => $canModify,
-            'permalink' => null,
+            'permalink' => $permalink,
             'error_message' => $schedule->last_error,
             'scheduled_at' => $scheduleRaw,
             'scheduled_at_input' => $scheduleInput,
@@ -1217,6 +1224,77 @@ class TebarPostService
             'scheduled_ts' => $scheduleTs,
             'created_at' => $schedule->created_at ? $schedule->created_at->toIso8601String() : '',
         ];
+    }
+
+    /**
+     * Resolve published permalink from RecurringPostRun results or MediaAsset usage records.
+     *
+     * @param  array<string, mixed>  $target
+     * @param  array<int, int>  $assetIds
+     * @param  \Illuminate\Support\Collection<int, MediaAsset>  $assetsById
+     */
+    private function resolveLocalSchedulePermalink(
+        RecurringPostSchedule $schedule,
+        array $target,
+        string $accountId,
+        string $username,
+        array $assetIds,
+        mixed $assetsById
+    ): ?string {
+        $directTargetLink = trim((string) ($target['permalink'] ?? ''));
+        if ($directTargetLink !== '') {
+            return $directTargetLink;
+        }
+
+        $targetsCount = is_array($schedule->targets) ? count($schedule->targets) : 1;
+        $cleanHandle = ltrim(strtolower(trim($username)), '@');
+
+        if ($schedule->relationLoaded('runs')) {
+            foreach ($schedule->runs as $run) {
+                $results = is_array($run->results ?? null) ? $run->results : [];
+                $aiResults = is_array($results['aiograpi_results'] ?? null) ? $results['aiograpi_results'] : [];
+
+                foreach ($aiResults as $ar) {
+                    if (! is_array($ar)) {
+                        continue;
+                    }
+                    $arAcc = trim((string) ($ar['account_id'] ?? ''));
+                    $arUser = ltrim(strtolower(trim((string) ($ar['username'] ?? ''))), '@');
+                    $arLink = trim((string) ($ar['permalink'] ?? ''));
+                    if ($arLink === '') {
+                        continue;
+                    }
+                    $matchesAccount = ($accountId !== '' && $arAcc === $accountId)
+                        || ($cleanHandle !== '' && $cleanHandle !== '—' && $arUser === $cleanHandle)
+                        || $targetsCount <= 1;
+                    if ($matchesAccount) {
+                        return $arLink;
+                    }
+                }
+            }
+        }
+
+        foreach ($assetIds as $aid) {
+            $asset = $assetsById->get($aid);
+            if (! $asset || ! is_array($asset->usages)) {
+                continue;
+            }
+            foreach (array_reverse($asset->usages) as $usage) {
+                if (! is_array($usage)) {
+                    continue;
+                }
+                $uLink = trim((string) ($usage['permalink'] ?? ''));
+                if ($uLink === '') {
+                    continue;
+                }
+                $uAcc = trim((string) ($usage['account_id'] ?? ''));
+                if ($accountId === '' || $uAcc === '' || $uAcc === $accountId) {
+                    return $uLink;
+                }
+            }
+        }
+
+        return null;
     }
 
     /**

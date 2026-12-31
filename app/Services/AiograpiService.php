@@ -883,13 +883,16 @@ class AiograpiService
 
             $result = is_array($body['result'] ?? null) ? $body['result'] : [];
             $mediaId = trim((string) ($result['id'] ?? $result['pk'] ?? ''));
-            $code = trim((string) ($result['code'] ?? ''));
+            $code = trim((string) ($result['code'] ?? ($result['shortcode'] ?? '')));
+            $directPermalink = trim((string) ($result['permalink'] ?? ($body['permalink'] ?? '')));
             $permalink = null;
             if ($format === 'story') {
                 $uname = ltrim(trim((string) $conn->username), '@');
-                $permalink = $uname !== '' ? "https://www.instagram.com/stories/{$uname}/" : null;
+                $permalink = $uname !== '' ? "https://www.instagram.com/stories/{$uname}/" : ($directPermalink !== '' ? $directPermalink : null);
             } elseif ($code !== '') {
                 $permalink = "https://www.instagram.com/p/{$code}/";
+            } elseif ($directPermalink !== '') {
+                $permalink = $directPermalink;
             }
 
             $commentError = null;
