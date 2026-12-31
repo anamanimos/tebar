@@ -197,13 +197,8 @@ class TebarAccountsTest extends TestCase
                 'id="sidebar-accounts-list"',
                 'toko.kopi',
                 'seragammalang',
-                'Hubungkan akun lain',
-                'data-sidebar-connect="threads"',
-                'data-sidebar-connect="facebook"',
-                'data-sidebar-connect="tiktok"',
-                'data-sidebar-connect="instagram"',
-                'data-sidebar-connect="whatsapp"',
-                'data-sidebar-connect="1"',
-            ], false);
+            ], false)
+            ->assertDontSee('Hubungkan akun lain')
+            ->assertDontSee('sidebar-accounts-connect', false);
     }
 }

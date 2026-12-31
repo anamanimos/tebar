@@ -263,41 +263,6 @@
               </a>
             @endforelse
           </div>
-
-          <div class="sidebar-accounts-connect">
-            <div class="sidebar-accounts-connect-label">Hubungkan akun lain</div>
-            <div class="sidebar-accounts-connect-row">
-              @php
-                $quickConnectPlatforms = [
-                  ['key' => 'threads', 'label' => 'Hubungkan Threads'],
-                  ['key' => 'facebook', 'label' => 'Hubungkan Facebook'],
-                  ['key' => 'tiktok', 'label' => 'Hubungkan TikTok'],
-                  ['key' => 'instagram', 'label' => 'Hubungkan Instagram'],
-                  ['key' => 'whatsapp', 'label' => 'Hubungkan WhatsApp'],
-                ];
-              @endphp
-              @foreach ($quickConnectPlatforms as $qp)
-                <a
-                  href="{{ route('akun.index', ['connect' => $qp['key']]) }}"
-                  class="sidebar-connect-plat-btn plat-{{ $qp['key'] }}"
-                  data-sidebar-connect="{{ $qp['key'] }}"
-                  title="{{ $qp['label'] }}"
-                  aria-label="{{ $qp['label'] }}"
-                >
-                  @include('partials.platform-icon', ['platform' => $qp['key'], 'size' => 13])
-                </a>
-              @endforeach
-              <a
-                href="{{ route('akun.index', ['connect' => 1]) }}"
-                class="sidebar-connect-plat-btn is-plus"
-                data-sidebar-connect="1"
-                title="Tambah Koneksi Lainnya"
-                aria-label="Tambah Koneksi Lainnya"
-              >
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-              </a>
-            </div>
-          </div>
         </div>
       </nav>
 
