@@ -903,12 +903,15 @@ class TebarBulkPostTest extends TestCase
         ])->assertOk();
 
         // Save bulk draft with 3 items: #1 already has image, #2 & #3 do not have images yet
+        // #3 intentionally omits precomputed filename to verify Tab 2 filename_prompt fallback resolution
         $draftRes = $this->postJson('/api/drafts', [
             'kind' => 'bulk',
             'items_count' => 3,
             'payload' => [
                 'image_prompt' => 'Buat poster cerah untuk {kata_kunci}',
                 'fixed_rules' => 'Pertahankan WA 081234567890',
+                'filename_prompt' => 'promo-{kata_kunci}-{index}',
+                'default_template' => ['filename' => 'promo-{kata_kunci}-{index}'],
                 'uploaded_asset_info' => [
                     'asset_id' => $assetRes->json('asset_id'),
                     'reference_file' => $assetRes->json('reference_file'),
@@ -946,7 +949,7 @@ class TebarBulkPostTest extends TestCase
                         'account' => ['id' => 'acc-2', 'platform' => 'threads', 'platform_label' => 'Threads', 'display_name' => 'Akun B'],
                         'title' => 'Kaos Polo',
                         'caption' => 'Promo Kaos Polo',
-                        'filename' => 'kaos-polo-03.png',
+                        'filename' => '',
                         'manual_file' => '',
                         'generated_file' => '',
                         'status' => 'pending',
@@ -983,15 +986,18 @@ class TebarBulkPostTest extends TestCase
             ->assertJsonPath('ready_count', 1)
             ->assertJsonCount(2, 'items')
             ->assertJsonPath('items.0.uid', 'item-2')
-            ->assertJsonPath('items.1.uid', 'item-3');
+            ->assertJsonPath('items.0.filename', 'seragam-kantor-02.png')
+            ->assertJsonPath('items.1.uid', 'item-3')
+            ->assertJsonPath('items.1.filename', 'promo-kaos-polo-03.png');
 
         $this->get('/api/ext/bulk-canvas/'.$token.'/reference')
             ->assertOk()
             ->assertHeader('Access-Control-Allow-Origin', '*');
 
-        // 3. Google Canvas incrementally uploads image #1 (JSON base64 for item-2) & #2 (multipart for index 3)
+        // 3. Google Canvas uploads with generic filename -> TEBAR enforces Tab 2 Format Nama File on both items
         $up1 = $this->postJson('/api/ext/bulk-canvas/'.$token, [
             'item_uid' => 'item-2',
+            'filename' => 'gemini-random-name.png',
             'image_base64' => $pngDataUri,
         ])->assertCreated()
             ->assertHeader('Access-Control-Allow-Origin', '*')
@@ -1017,7 +1023,7 @@ class TebarBulkPostTest extends TestCase
             ->assertHeader('Access-Control-Allow-Origin', '*')
             ->assertJsonPath('ok', true)
             ->assertJsonPath('item.index', 3)
-            ->assertJsonPath('item.filename', 'kaos-polo-03.png')
+            ->assertJsonPath('item.filename', 'promo-kaos-polo-03.png')
             ->assertJsonPath('missing_count', 0)
             ->assertJsonPath('ready_count', 3);
 
@@ -1027,8 +1033,14 @@ class TebarBulkPostTest extends TestCase
             ->assertJsonPath('missing_count', 0)
             ->assertJsonCount(0, 'items');
 
-        // Re-authenticate to verify Gallery & Draft sync
+        // Re-authenticate to verify Gallery, Draft sync, recent upload log, and UI progress containers
         $this->actingAs(User::query()->first());
+        $this->get('/posts/bulk')
+            ->assertOk()
+            ->assertSee('id="bulk-canvas-live-strip"', false)
+            ->assertSee('id="bulk-canvas-progress-fill"', false)
+            ->assertSee('id="bulk-canvas-feed-list"', false);
+
         $this->getJson('/api/gallery?source=gemini_canvas')
             ->assertOk()
             ->assertJsonPath('stats.total', 3)
@@ -1037,7 +1049,9 @@ class TebarBulkPostTest extends TestCase
         $this->getJson('/api/drafts/'.$draftId)
             ->assertOk()
             ->assertJsonPath('draft.payload.batch_items.1.status', 'ready')
-            ->assertJsonPath('draft.payload.batch_items.2.status', 'ready');
+            ->assertJsonPath('draft.payload.batch_items.2.status', 'ready')
+            ->assertJsonPath('draft.payload.batch_items.2.filename', 'promo-kaos-polo-03.png')
+            ->assertJsonPath('draft.payload.canvas_recent_uploads.0.filename', 'promo-kaos-polo-03.png');
 
         // Regenerating link invalidates previous token cleanly
         $regen = $this->postJson('/api/bulk-posts/canvas-link', [

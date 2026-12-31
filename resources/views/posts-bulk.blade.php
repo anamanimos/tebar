@@ -453,6 +453,22 @@
 
       <div class="form-error-box" id="bulk-error-box" hidden style="margin:12px 18px 0;"></div>
 
+      <div id="bulk-canvas-live-strip" hidden style="margin:12px 18px 0;padding:10px 14px;border-radius:10px;background:#ecfdf5;border:1px solid #a7f3d0;display:flex;flex-direction:column;gap:7px;">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+          <div style="display:flex;align-items:center;gap:8px;min-width:0;">
+            <span style="width:8px;height:8px;border-radius:999px;background:#10b981;flex-shrink:0;"></span>
+            <span id="bulk-canvas-live-label" style="font-size:12.5px;font-weight:700;color:#065f46;">Upload Bertahap Google Canvas: 0/0 konten siap</span>
+          </div>
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <span id="bulk-canvas-live-latest" class="font-mono" style="font-size:11.5px;color:#047857;"></span>
+            <button type="button" class="btn-secondary" id="btn-bulk-canvas-reopen" style="height:28px;padding:0 10px;font-size:11.5px;">Lihat Proses Upload</button>
+          </div>
+        </div>
+        <div class="bulk-progress-track" style="height:6px;background:#d1fae5;">
+          <div class="bulk-progress-fill" id="bulk-canvas-live-fill" style="width:0%;background:#10b981;"></div>
+        </div>
+      </div>
+
       <div id="bulk-step5-status-bar" class="bulk-status-filter-bar" hidden>
         <div class="bulk-status-pills" id="bulk-status-filter-tabs" role="tablist" aria-label="Filter status antrean bulk">
           <button type="button" class="bulk-status-pill is-active" data-bulk-filter="all">
@@ -589,12 +605,20 @@
       </div>
 
       <div class="modal-body" style="gap:14px;max-height:74vh;overflow-y:auto;">
-        <div id="bulk-canvas-summary-bar" style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:10px 12px;border-radius:10px;background:#f8fafc;border:1px solid var(--border);">
-          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-            <span class="badge-type" id="bulk-canvas-draft-pill">Draft #-</span>
-            <span style="font-size:12.5px;color:var(--heading);font-weight:600;" id="bulk-canvas-counts-text">0 post belum memiliki gambar</span>
+        <div id="bulk-canvas-summary-bar" style="display:flex;flex-direction:column;gap:8px;padding:10px 12px;border-radius:10px;background:#f8fafc;border:1px solid var(--border);">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <span class="badge-type" id="bulk-canvas-draft-pill">Draft #-</span>
+              <span style="font-size:12.5px;color:var(--heading);font-weight:600;" id="bulk-canvas-counts-text">0 post belum memiliki gambar</span>
+            </div>
+            <div style="display:flex;align-items:center;gap:10px;">
+              <span class="font-mono" id="bulk-canvas-progress-pct" style="font-size:11.5px;font-weight:700;color:var(--primary);">0%</span>
+              <a href="{{ route('gallery.index') }}" target="_blank" rel="noopener noreferrer" style="font-size:12px;font-weight:600;color:var(--primary);text-decoration:underline;">Buka Galeri &nearr;</a>
+            </div>
           </div>
-          <a href="{{ route('gallery.index') }}" target="_blank" rel="noopener noreferrer" style="font-size:12px;font-weight:600;color:var(--primary);text-decoration:underline;">Buka Galeri &nearr;</a>
+          <div class="bulk-progress-track" style="height:7px;">
+            <div class="bulk-progress-fill" id="bulk-canvas-progress-fill" style="width:0%;"></div>
+          </div>
         </div>
 
         <div style="padding:12px 14px;border-radius:10px;background:var(--surface-blue-tint,#eff6ff);border:1px solid var(--border-blue-tint,#bfdbfe);display:flex;flex-direction:column;gap:8px;">
@@ -619,6 +643,16 @@
           </div>
           <div style="padding:10px 12px;background:#fff;">
             <textarea id="bulk-canvas-prompt-text" readonly class="field-control font-mono" style="width:100%;height:155px;padding:9px 11px;font-size:11.5px;line-height:1.5;resize:vertical;"></textarea>
+          </div>
+        </div>
+
+        <div id="bulk-canvas-feed-wrap" style="border:1px solid var(--border);border-radius:10px;overflow:hidden;">
+          <div style="display:flex;align-items:center;justify-content:space-between;padding:8px 12px;background:#f8fafc;border-bottom:1px solid var(--border);gap:8px;">
+            <span style="font-size:12px;font-weight:700;color:var(--heading);">Proses Upload Bertahap Masuk ke Draft &amp; Galeri</span>
+            <span id="bulk-canvas-feed-count" class="font-mono" style="font-size:11px;color:var(--muted-text);">0 masuk</span>
+          </div>
+          <div id="bulk-canvas-feed-list" style="max-height:165px;overflow-y:auto;padding:8px 12px;display:flex;flex-direction:column;gap:6px;background:#fff;">
+            <div style="font-size:12px;color:var(--muted-text);padding:6px 0;">Menunggu gambar diunggah bertahap dari Google/Gemini Canvas...</div>
           </div>
         </div>
       </div>

@@ -8583,12 +8583,19 @@
       if (asTemplateOnly) {
         batchItems.forEach(() => {});
         activeBatchStatusFilter = "all";
+        activeCanvasNonce = "";
+        canvasRecentUploads = [];
+        canvasLiveSyncActive = false;
         if (autosaveIndicatorEl) {
           autosaveIndicatorEl.hidden = true;
           autosaveIndicatorEl.textContent = "";
         }
       } else {
         activeBatchStatusFilter = "all";
+        activeCanvasNonce = String(p.canvas_nonce || "");
+        canvasRecentUploads = Array.isArray(p.canvas_recent_uploads) ? p.canvas_recent_uploads.slice(0, 20) : [];
+        const hasPendingForCanvas = batchItems.some((it) => it.status !== "published" && !hasAssignedImage(it));
+        canvasLiveSyncActive = Boolean(activeCanvasNonce && (hasPendingForCanvas || canvasRecentUploads.length > 0));
       }
       expandedRows.clear();
 
@@ -8597,6 +8604,12 @@
       syncTemplateInputsFromActiveTab();
       renderPlatformAndAccounts();
       renderBatchPreviewTable();
+      updateCanvasModalCountsUI();
+      if (canvasLiveSyncActive) {
+        startCanvasPolling();
+      } else {
+        stopCanvasPolling();
+      }
       if (asTemplateOnly) {
         goToBulkStep(1);
         showToast(`Setup draft #${draft.id} dimuat sebagai batch baru.`);
@@ -8718,6 +8731,8 @@
             banner_position: document.getElementById("bulk-banner-pos")?.value || "bottom",
             uploaded_asset_info: uploadedAssetInfo,
             manual_asset_id: manualAssetId,
+            canvas_nonce: activeCanvasNonce || undefined,
+            canvas_recent_uploads: canvasRecentUploads.length > 0 ? canvasRecentUploads.slice(0, 20) : undefined,
             start_at: startAtEl?.value || "",
             interval_val: intervalValEl?.value || "1",
             interval_max: intervalMaxEl?.value || intervalValEl?.value || "1",
@@ -8775,33 +8790,98 @@
     const canvasShareUrlEl = document.getElementById("bulk-canvas-share-url");
     const canvasDraftPillEl = document.getElementById("bulk-canvas-draft-pill");
     const canvasCountsTextEl = document.getElementById("bulk-canvas-counts-text");
+    const canvasProgressPctEl = document.getElementById("bulk-canvas-progress-pct");
+    const canvasProgressFillEl = document.getElementById("bulk-canvas-progress-fill");
+    const canvasFeedCountEl = document.getElementById("bulk-canvas-feed-count");
+    const canvasFeedListEl = document.getElementById("bulk-canvas-feed-list");
+    const canvasLiveStripEl = document.getElementById("bulk-canvas-live-strip");
+    const canvasLiveLabelEl = document.getElementById("bulk-canvas-live-label");
+    const canvasLiveLatestEl = document.getElementById("bulk-canvas-live-latest");
+    const canvasLiveFillEl = document.getElementById("bulk-canvas-live-fill");
     const canvasPromptTextEl = document.getElementById("bulk-canvas-prompt-text");
     const canvasSyncStatusEl = document.getElementById("bulk-canvas-sync-status");
     let canvasPollTimer = null;
+    let activeCanvasNonce = "";
+    let canvasRecentUploads = [];
+    let canvasLiveSyncActive = false;
 
     function buildGoogleCanvasPrompt(canvasUrl) {
       return [
         "Tambahkan fitur integrasi TEBAR Bulk Post lewat Link Draft ini di aplikasi Google Canvas:",
         `1. Sediakan input Link Draft TEBAR (nilai default: ${canvasUrl}) dan tombol \"Muat Post Belum Bergambar\".`,
-        "2. Saat tombol diklik, panggil fetch(linkUrl) (method GET, Accept: application/json) untuk mengambil daftar post pada response.items (hanya post yang belum memiliki gambar) serta response.reference_image_url (opsional jika tersedia).",
-        "3. Tampilkan daftar response.items beserta keyword, judul/caption, dan response.missing_count. Generate gambar secara bertahap satu per satu untuk setiap item di response.items memakai item.suggested_prompt (dan reference_image_url jika ada).",
-        "4. Begitu 1 gambar selesai digenerate, langsung kirim ke endpoint yang sama:",
+        "2. Saat tombol diklik, panggil fetch(linkUrl, { headers: { Accept: 'application/json' } }) (method GET) untuk mengambil daftar post pada response.items (hanya post yang belum memiliki gambar) serta response.reference_image_url (opsional jika tersedia).",
+        "3. Setiap item memiliki `item.uid`, `item.index`, `item.filename` (SUDAH mengikuti Format Nama File Tab 2 TEBAR), `item.suggested_prompt`, dan `item.caption`. Generate gambar satu per satu secara bertahap untuk tiap item.",
+        "4. Begitu 1 gambar selesai digenerate, LANGSUNG upload bertahap ke masing-masing draft konten:",
         "   POST <linkUrl> (Content-Type: application/json)",
         "   Body JSON: { \"item_uid\": item.uid, \"index\": item.index, \"filename\": item.filename, \"image_base64\": dataUrl }",
-        "   Server TEBAR otomatis menyimpan gambar ke Galeri & mengubah status item di draft menjadi Siap."
+        "5. Tampilkan progres yang jelas di UI Canvas: bar progres (X / Y tersimpan), nama file `item.filename` pada setiap kartu, dan status per kartu (`Generating...` -> `Mengunggah ke Draft #index...` -> `Tersimpan ✓`). Server TEBAR otomatis menyimpan gambar dengan nama sesuai Format Nama File ke Galeri & menyinkronkan ke tabel draft."
       ].join("\n");
+    }
+
+    function renderCanvasFeedList() {
+      if (canvasFeedCountEl) {
+        canvasFeedCountEl.textContent = `${canvasRecentUploads.length} masuk`;
+      }
+      if (!canvasFeedListEl) return;
+      if (canvasRecentUploads.length === 0) {
+        canvasFeedListEl.innerHTML = `<div style="font-size:12px;color:var(--muted-text);padding:6px 0;">Menunggu gambar diunggah bertahap dari Google/Gemini Canvas...</div>`;
+        return;
+      }
+      canvasFeedListEl.innerHTML = canvasRecentUploads.slice(0, 15).map((u) => `
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:6px 8px;border:1px solid var(--border-subtle);border-radius:8px;background:#f8fafc;">
+          <div style="display:flex;align-items:center;gap:8px;min-width:0;">
+            ${u.preview_url ? `<img src="${escapeHtml(u.preview_url)}" alt="${escapeHtml(u.filename || "")}" style="width:32px;height:32px;border-radius:6px;object-fit:cover;border:1px solid var(--border);flex-shrink:0;" />` : ""}
+            <div style="min-width:0;">
+              <div class="font-mono" style="font-size:11.5px;font-weight:600;color:var(--heading);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:340px;">#${escapeHtml(u.index || "-")} &middot; ${escapeHtml(u.filename || "-")}</div>
+              <div style="font-size:10.5px;color:var(--muted-text);">${escapeHtml(u.uploaded_at_wib || "Baru masuk")}</div>
+            </div>
+          </div>
+          <span class="badge-status connected" style="flex-shrink:0;font-size:10.5px;padding:2px 8px;"><span class="dot"></span><span>Draft &amp; Galeri &check;</span></span>
+        </div>
+      `).join("");
     }
 
     function updateCanvasModalCountsUI() {
       const total = batchItems.length;
       const missing = batchItems.filter((it) => it.status !== "published" && !hasAssignedImage(it)).length;
+      const done = Math.max(0, total - missing);
       const ready = batchItems.filter((it) => it.status === "ready").length;
+      const pct = total > 0 ? Math.round((done / total) * 100) : 0;
+
       if (canvasDraftPillEl) {
         canvasDraftPillEl.textContent = currentBulkDraftId ? `Draft #${currentBulkDraftId}` : "Draft #-";
       }
       if (canvasCountsTextEl) {
-        canvasCountsTextEl.textContent = `${missing} dari ${total} post belum memiliki gambar (${ready} siap jadwal)`;
+        canvasCountsTextEl.textContent = `${done} / ${total} konten terisi (${ready} siap jadwal, sisa ${missing} belum bergambar)`;
       }
+      if (canvasProgressPctEl) {
+        canvasProgressPctEl.textContent = `${pct}%`;
+      }
+      if (canvasProgressFillEl) {
+        canvasProgressFillEl.style.width = `${pct}%`;
+      }
+
+      if (canvasLiveStripEl) {
+        const showStrip = canvasLiveSyncActive && total > 0;
+        canvasLiveStripEl.hidden = !showStrip;
+        canvasLiveStripEl.style.display = showStrip ? "flex" : "none";
+        if (showStrip) {
+          if (canvasLiveLabelEl) {
+            canvasLiveLabelEl.textContent = missing > 0
+              ? `Upload Bertahap Google Canvas: ${done}/${total} konten terisi (${pct}%) — sisa ${missing} menunggu gambar`
+              : `Upload Bertahap Google Canvas Selesai: ${done}/${total} konten siap dijadwalkan!`;
+          }
+          if (canvasLiveFillEl) {
+            canvasLiveFillEl.style.width = `${pct}%`;
+          }
+          if (canvasLiveLatestEl) {
+            const latest = canvasRecentUploads[0];
+            canvasLiveLatestEl.textContent = latest?.filename ? `Terbaru: #${latest.index} ${latest.filename}` : "";
+          }
+        }
+      }
+
+      renderCanvasFeedList();
     }
 
     async function syncBatchImagesFromDraft(showFeedback = false) {
@@ -8811,7 +8891,12 @@
         const res = await fetch(`${draftBase}/${currentBulkDraftId}`, { headers: { Accept: "application/json" } });
         const data = await res.json().catch(() => ({}));
         if (!res.ok || !data.ok || !data.draft?.payload) return 0;
-        const serverItems = Array.isArray(data.draft.payload.batch_items) ? data.draft.payload.batch_items : [];
+        const serverPayload = data.draft.payload;
+        if (serverPayload.canvas_nonce) activeCanvasNonce = String(serverPayload.canvas_nonce);
+        if (Array.isArray(serverPayload.canvas_recent_uploads)) {
+          canvasRecentUploads = serverPayload.canvas_recent_uploads.slice(0, 20);
+        }
+        const serverItems = Array.isArray(serverPayload.batch_items) ? serverPayload.batch_items : [];
         const byUid = new Map(serverItems.map((it) => [String(it.uid || ""), it]));
         let updatedCount = 0;
 
@@ -8837,11 +8922,15 @@
           renderBatchPreviewTable();
         }
         updateCanvasModalCountsUI();
+        const stillMissing = batchItems.some((it) => it.status !== "published" && !hasAssignedImage(it));
+        if (!stillMissing && !canvasModal?.classList.contains("open")) {
+          stopCanvasPolling();
+        }
         if (canvasSyncStatusEl) {
           const hhmm = new Date().toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit", second: "2-digit", timeZone: "Asia/Jakarta" });
           canvasSyncStatusEl.textContent = updatedCount > 0
             ? `${updatedCount} gambar baru disinkronkan (${hhmm} WIB)`
-            : `Terakhir dicek ${hhmm} WIB · Auto-cek tiap 5 dtk`;
+            : `Terakhir dicek ${hhmm} WIB · Auto-cek tiap 3 dtk`;
         }
         if (showFeedback) {
           showToast(updatedCount > 0
@@ -8854,6 +8943,19 @@
       }
     }
 
+    function startCanvasPolling() {
+      stopCanvasPolling();
+      canvasPollTimer = setInterval(() => {
+        const modalOpen = Boolean(canvasModal?.classList.contains("open"));
+        const stillMissing = batchItems.some((it) => it.status !== "published" && !hasAssignedImage(it));
+        if (modalOpen || (canvasLiveSyncActive && stillMissing)) {
+          syncBatchImagesFromDraft(false);
+        } else {
+          stopCanvasPolling();
+        }
+      }, 3000);
+    }
+
     function stopCanvasPolling() {
       if (canvasPollTimer) {
         clearInterval(canvasPollTimer);
@@ -8862,8 +8964,12 @@
     }
 
     function closeGoogleCanvasModal() {
-      stopCanvasPolling();
       canvasModal?.classList.remove("open");
+      const stillMissing = batchItems.some((it) => it.status !== "published" && !hasAssignedImage(it));
+      if (!canvasLiveSyncActive || !stillMissing) {
+        stopCanvasPolling();
+      }
+      updateCanvasModalCountsUI();
     }
 
     async function requestAndShowCanvasLink(regenerate = false) {
@@ -8894,20 +9000,19 @@
           return;
         }
 
+        if (data.token && String(data.token).includes("_")) {
+          const parts = String(data.token).split("_");
+          activeCanvasNonce = parts.slice(2).join("_");
+        }
+        canvasLiveSyncActive = true;
         if (canvasShareUrlEl) canvasShareUrlEl.value = data.canvas_url;
         if (canvasPromptTextEl) canvasPromptTextEl.value = buildGoogleCanvasPrompt(data.canvas_url);
         updateCanvasModalCountsUI();
-        if (canvasSyncStatusEl) canvasSyncStatusEl.textContent = "Draft tersimpan · Auto-cek gambar baru aktif setiap 5 dtk";
+        if (canvasSyncStatusEl) canvasSyncStatusEl.textContent = "Draft tersimpan · Auto-cek gambar baru aktif setiap 3 dtk";
         canvasModal?.classList.add("open");
 
-        stopCanvasPolling();
-        canvasPollTimer = setInterval(() => {
-          if (canvasModal?.classList.contains("open")) {
-            syncBatchImagesFromDraft(false);
-          } else {
-            stopCanvasPolling();
-          }
-        }, 5000);
+        startCanvasPolling();
+        await syncBatchImagesFromDraft(false);
 
         showToast(regenerate ? "Link baru Google Canvas dibuat." : "Draft tersimpan & link Google Canvas siap disalin.");
       } catch (err) {
@@ -8918,6 +9023,7 @@
     }
 
     googleCanvasBtn?.addEventListener("click", () => requestAndShowCanvasLink(false));
+    document.getElementById("btn-bulk-canvas-reopen")?.addEventListener("click", () => requestAndShowCanvasLink(false));
     document.getElementById("btn-bulk-canvas-regen")?.addEventListener("click", () => requestAndShowCanvasLink(true));
     document.getElementById("btn-close-bulk-canvas-modal")?.addEventListener("click", closeGoogleCanvasModal);
     document.getElementById("btn-close-bulk-canvas-footer")?.addEventListener("click", closeGoogleCanvasModal);

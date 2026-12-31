@@ -108,7 +108,7 @@ class BulkCanvasController extends Controller
             if (! is_array($rawItem)) {
                 continue;
             }
-            $serialized = $this->serializeCanvasItem($rawItem, $idx, $imagePrompt, $fixedRules);
+            $serialized = $this->serializeCanvasItem($rawItem, $idx, $imagePrompt, $fixedRules, $payload);
             $allItems[] = $serialized;
             if ($serialized['needs_image']) {
                 $missingItems[] = $serialized;
@@ -211,6 +211,7 @@ class BulkCanvasController extends Controller
             }
 
             $batchItems = is_array($payload['batch_items'] ?? null) ? array_values($payload['batch_items']) : [];
+            $recentUploads = is_array($payload['canvas_recent_uploads'] ?? null) ? array_values($payload['canvas_recent_uploads']) : [];
             $savedRecords = [];
 
             foreach ($incoming as $seq => $entry) {
@@ -219,18 +220,20 @@ class BulkCanvasController extends Controller
                 $origName = $entry['orig_name'];
 
                 $targetIdx = $this->findMatchingItemIndex($batchItems, $entry['item_uid'], $entry['index']);
+                $targetItem = $targetIdx !== null && is_array($batchItems[$targetIdx] ?? null)
+                    ? $batchItems[$targetIdx]
+                    : [];
 
-                $rawRenameTarget = $entry['filename'] !== ''
-                    ? $entry['filename']
-                    : ($targetIdx !== null ? (string) ($batchItems[$targetIdx]['filename'] ?? '') : '');
-                $renamedName = $rawRenameTarget !== ''
-                    ? $this->bulkAiService->sanitizeFilename($rawRenameTarget, $ext)
-                    : $this->bulkAiService->sanitizeFilename(pathinfo($origName, PATHINFO_FILENAME) ?: 'canvas-'.($seq + 1), $ext);
+                $renamedName = $this->resolveFormattedFilename(
+                    $payload,
+                    $targetItem,
+                    $targetIdx ?? $seq,
+                    $ext,
+                    (string) ($entry['filename'] !== '' ? $entry['filename'] : pathinfo($origName, PATHINFO_FILENAME))
+                );
 
-                $idxLabel = $targetIdx !== null
-                    ? str_pad((string) ($batchItems[$targetIdx]['index'] ?? ($targetIdx + 1)), 3, '0', STR_PAD_LEFT)
-                    : str_pad((string) ($seq + 1), 3, '0', STR_PAD_LEFT);
-                $storedFile = 'canvas_'.$idxLabel.'_'.Str::lower(Str::random(6)).'.'.$ext;
+                $fileSlug = Str::limit(pathinfo($renamedName, PATHINFO_FILENAME), 50, '') ?: 'canvas-'.($seq + 1);
+                $storedFile = $fileSlug.'-'.Str::lower(Str::random(4)).'.'.$ext;
                 $diskPath = 'bulk_assets/'.$assetId.'/'.$storedFile;
 
                 Storage::disk('local')->put($diskPath, $bytes);
@@ -270,7 +273,7 @@ class BulkCanvasController extends Controller
                     $matchedIndex = (int) ($batchItems[$targetIdx]['index'] ?? ($targetIdx + 1));
                 }
 
-                $savedRecords[] = [
+                $record = [
                     'item_uid' => $matchedUid,
                     'index' => $matchedIndex,
                     'media_asset_id' => $asset?->id,
@@ -279,10 +282,14 @@ class BulkCanvasController extends Controller
                     'filename' => $renamedName,
                     'preview_url' => $previewUrl,
                     'gallery_preview_url' => $asset ? route('gallery.preview', $asset) : $previewUrl,
+                    'uploaded_at_wib' => now('Asia/Jakarta')->format('H:i:s').' WIB',
                 ];
+                $savedRecords[] = $record;
+                array_unshift($recentUploads, $record);
             }
 
             $payload['batch_items'] = $batchItems;
+            $payload['canvas_recent_uploads'] = array_slice($recentUploads, 0, 20);
             $draft->update([
                 'payload' => $payload,
                 'items_count' => max(1, count($batchItems)),
@@ -383,9 +390,10 @@ class BulkCanvasController extends Controller
 
     /**
      * @param  array<string, mixed>  $rawItem
+     * @param  array<string, mixed>  $payload
      * @return array<string, mixed>
      */
-    private function serializeCanvasItem(array $rawItem, int $offset, string $imagePrompt, string $fixedRules): array
+    private function serializeCanvasItem(array $rawItem, int $offset, string $imagePrompt, string $fixedRules, array $payload = []): array
     {
         $status = (string) ($rawItem['status'] ?? 'pending');
         $hasImage = trim((string) ($rawItem['generated_file'] ?? '')) !== ''
@@ -408,6 +416,8 @@ class BulkCanvasController extends Controller
         $accountName = count($accs) > 1
             ? collect($accs)->pluck('display_name')->filter()->implode(', ')
             : (string) ($firstAcc['display_name'] ?? '');
+
+        $formattedFilename = $this->resolveFormattedFilename($payload, $rawItem, $offset, 'png');
 
         $promptParts = [];
         if ($imagePrompt !== '') {
@@ -432,7 +442,7 @@ class BulkCanvasController extends Controller
             'title' => $title,
             'caption' => $caption,
             'hashtags' => (string) ($rawItem['hashtags'] ?? ''),
-            'filename' => (string) ($rawItem['filename'] ?? ''),
+            'filename' => $formattedFilename,
             'scheduled_at' => (string) ($rawItem['scheduled_at'] ?? ''),
             'status' => $status,
             'has_image' => $hasImage,
@@ -440,6 +450,65 @@ class BulkCanvasController extends Controller
             'preview_url' => (string) ($rawItem['preview_url'] ?? ''),
             'suggested_prompt' => implode(' ', array_filter($promptParts)),
         ];
+    }
+
+    /**
+     * Enforce Tab 2 Format Nama File (item.filename or draft filename_prompt template) so generated Gemini images
+     * always follow the configured naming rule before optional generic fallbacks.
+     *
+     * @param  array<string, mixed>  $payload
+     * @param  array<string, mixed>  $rawItem
+     */
+    private function resolveFormattedFilename(
+        array $payload,
+        array $rawItem,
+        int $offset,
+        string $ext = 'png',
+        string $fallbackIncoming = ''
+    ): string {
+        $existingFilename = trim((string) ($rawItem['filename'] ?? ''));
+        if ($existingFilename !== '' && ! preg_match('/\{[a-zA-Z0-9_|]+\}/', $existingFilename)) {
+            return $this->bulkAiService->sanitizeFilename($existingFilename, $ext);
+        }
+
+        $accs = is_array($rawItem['accounts'] ?? null) && $rawItem['accounts'] !== []
+            ? $rawItem['accounts']
+            : (is_array($rawItem['account'] ?? null) ? [$rawItem['account']] : []);
+        $platform = strtolower((string) ($accs[0]['platform'] ?? 'default'));
+
+        $tplFilename = '';
+        $platTpls = is_array($payload['platform_templates'] ?? null) ? $payload['platform_templates'] : [];
+        if (! empty($platTpls[$platform]['custom']) && trim((string) ($platTpls[$platform]['filename'] ?? '')) !== '') {
+            $tplFilename = trim((string) $platTpls[$platform]['filename']);
+        } elseif (trim((string) ($payload['default_template']['filename'] ?? '')) !== '') {
+            $tplFilename = trim((string) $payload['default_template']['filename']);
+        } elseif (trim((string) ($payload['filename_prompt'] ?? '')) !== '') {
+            $tplFilename = trim((string) $payload['filename_prompt']);
+        } elseif ($existingFilename !== '') {
+            $tplFilename = $existingFilename;
+        }
+
+        $vars = [];
+        foreach ((array) ($rawItem['variables'] ?? []) as $k => $v) {
+            $vars[(string) $k] = (string) $v;
+        }
+        $idxNum = (int) ($rawItem['index'] ?? ($offset + 1));
+        $vars['index'] = $vars['index'] ?? str_pad((string) $idxNum, 2, '0', STR_PAD_LEFT);
+        $vars['no'] = $vars['no'] ?? (string) $idxNum;
+
+        if ($tplFilename !== '') {
+            $interpolated = trim($this->bulkAiService->interpolateAndSpin($tplFilename, $vars));
+            if ($interpolated !== '') {
+                return $this->bulkAiService->sanitizeFilename($interpolated, $ext);
+            }
+        }
+
+        $keyword = trim((string) ($vars['keyword'] ?? $vars['kata_kunci'] ?? ''));
+        $rawFallback = $fallbackIncoming !== ''
+            ? $fallbackIncoming
+            : ($keyword !== '' ? "{$keyword}-{$vars['index']}" : "canvas-{$vars['index']}");
+
+        return $this->bulkAiService->sanitizeFilename($rawFallback, $ext);
     }
 
     /**

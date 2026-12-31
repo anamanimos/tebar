@@ -28,10 +28,11 @@ Mode ini digunakan saat Anda membuat banyak konten di halaman **Bulk Post** (`/p
    *(Anda dapat menekan **Buat Link Baru** kapan saja untuk memutar ulang `nonce` dan menonaktifkan link sebelumnya).*
 4. Salin link tersebut (atau salin langsung **Prompt Integrasi** dari modal) dan tempelkan ke aplikasi Gemini Canvas Anda.
 5. Saat Gemini Canvas memanggil `POST` pada link tersebut, gambar otomatis:
+   - Dinamai sesuai **Format Nama File** dari Tab 2 (`item.filename` atau pola `filename_prompt`) meskipun aplikasi pengirim mengirim nama generik
    - Disimpan ke storage lokal `bulk_assets/{asset_id}/...`
    - Didaftarkan ke **Galeri Media** (`media_assets` dengan `source_type = "gemini_canvas"`)
    - Ditautkan ke item yang cocok pada draf Bulk Post, mengubah status item menjadi **`Siap` (`ready`)**, dan menghapus pesan error sebelumnya.
-   - Modal di `/posts/bulk` memeriksa pembaruan otomatis tiap **5 detik** (atau klik **Sinkronkan Gambar ke Tabel**).
+   - Modal & live strip di `/posts/bulk` memeriksa pembaruan otomatis tiap **3 detik** dan menampilkan progress bar + daftar file yang baru masuk.
 
 > **Endpoint Internal UI (Membutuhkan Sesi Login TEBAR)**:
 > `POST /api/bulk-posts/canvas-link` dengan body JSON `{ "draft_id": 4, "regenerate": false }` mengembalikan `{ "ok": true, "draft_id": 4, "token": "cbd_4_...", "canvas_url": "...", "reference_url": "...", "total_items": 100, "missing_count": 80, "ready_count": 20, "published_count": 0 }`.
@@ -149,10 +150,13 @@ Field yang didukung: `images[]`, `files[]`, `image`, atau `file`, disertai `item
 #### Format D — URL Gambar Publik (`image_url`)
 Server dapat mengunduh gambar dari URL publik `http://` / `https://` yang valid (localhost dan IP privat diblokir demi proteksi SSRF).
 
-#### Pencocokan Item Otomatis (`findMatchingItemIndex`)
-1. Mencocokkan `item_uid` (atau `uid`) dengan `uid` item di draf.
-2. Jika tidak ketemu, mencocokkan `index` numerik (`>= 1`).
-3. Jika `item_uid` dan `index` tidak dikirim, otomatis diisi ke **item pertama yang belum `published` dan belum memiliki gambar**.
+#### Pencocokan Item & Penamaan File Otomatis
+1. **Pencocokan Item (`findMatchingItemIndex`)**:
+   - Mencocokkan `item_uid` (atau `uid`) dengan `uid` item di draf.
+   - Jika tidak ketemu, mencocokkan `index` numerik (`>= 1`).
+   - Jika `item_uid` dan `index` tidak dikirim, otomatis diisi ke **item pertama yang belum `published` dan belum memiliki gambar**.
+2. **Penegakan Format Nama File Tab 2 (`resolveFormattedFilename`)**:
+   - Nama file yang sudah terbentuk dari Tab 2 **Format Nama File** (`item.filename`) maupun pola `default_template.filename` / `filename_prompt` pada draf diprioritaskan di atas nama file bawaan dari Gemini Canvas agar nama file di Galeri & parameter `?name=` saat publish tetap konsisten.
 
 #### Response `201 Created`
 ```json
