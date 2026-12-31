@@ -865,10 +865,16 @@ class BulkPostController extends Controller
         $tebarOk = false;
         $directOk = false;
         $mediaId = '';
+        $postId = '';
         $postData = null;
         $scheduleData = null;
         $aiograpiResults = [];
         $gowaResults = [];
+        $succeededAccountIds = [];
+        $allTargetIds = array_values(array_unique(array_filter(array_map(
+            fn ($t) => trim((string) ($t['account_id'] ?? '')),
+            $rawTargets
+        ))));
         $messages = [];
         $partialErrors = [];
         $primaryErrorStatus = 422;
@@ -900,6 +906,9 @@ class BulkPostController extends Controller
                         $tebarOk = true;
                         $postData = $postRes['body']['data'] ?? $postRes['body'];
                         $postId = is_array($postData) ? (string) ($postData['id'] ?? '') : '';
+                        foreach ($tebarTargets as $tt) {
+                            $succeededAccountIds[] = (string) ($tt['account_id'] ?? '');
+                        }
                         $messages[] = 'Tebar API berhasil dijadwalkan.';
 
                         if ($assetRecord) {
@@ -963,8 +972,16 @@ class BulkPostController extends Controller
                         } else {
                             $partialErrors[] = (string) ($runRes['error_message'] ?? 'Eksekusi langsung ke Aiograpi/GOWA gagal.');
                         }
+                        foreach (array_merge($aiograpiResults, $gowaResults) as $dr) {
+                            if (is_array($dr) && ! empty($dr['ok']) && ! empty($dr['account_id'])) {
+                                $succeededAccountIds[] = (string) $dr['account_id'];
+                            }
+                        }
                     } else {
                         $directOk = true;
+                        foreach ($directTargets as $dt) {
+                            $succeededAccountIds[] = (string) ($dt['account_id'] ?? '');
+                        }
                         $messages[] = 'Target Aiograpi/WhatsApp dijadwalkan untuk '.($schedule->start_at?->setTimezone('Asia/Jakarta')->format('d M Y H:i').' WIB');
 
                         if ($assetRecord) {
@@ -1008,14 +1025,24 @@ class BulkPostController extends Controller
                 } else {
                     $partialErrors[] = $dispatchRes['error_message'];
                 }
+                foreach (array_merge($aiograpiResults, $gowaResults) as $dr) {
+                    if (is_array($dr) && ! empty($dr['ok']) && ! empty($dr['account_id'])) {
+                        $succeededAccountIds[] = (string) $dr['account_id'];
+                    }
+                }
             }
         }
+
+        $succeededAccountIds = array_values(array_unique(array_filter($succeededAccountIds)));
+        $failedAccountIds = array_values(array_diff($allTargetIds, $succeededAccountIds));
 
         if (! $tebarOk && ! $directOk) {
             return response()->json([
                 'ok' => false,
                 'error' => ['message' => implode(' | ', array_unique($partialErrors)) ?: 'Gagal menjadwalkan konten.'],
                 'partial_errors' => array_values(array_unique($partialErrors)),
+                'succeeded_account_ids' => $succeededAccountIds,
+                'failed_account_ids' => $failedAccountIds,
                 'aiograpi_results' => $aiograpiResults,
                 'gowa_results' => $gowaResults,
             ], $primaryErrorStatus);
@@ -1029,6 +1056,10 @@ class BulkPostController extends Controller
             'targets_count' => count($tebarTargets) + count($directTargets),
             'tebar_dispatched' => $tebarOk,
             'direct_dispatched' => $directOk,
+            'tebar_post_id' => $postId !== '' ? $postId : null,
+            'schedule_id' => is_array($scheduleData) ? ($scheduleData['id'] ?? null) : null,
+            'succeeded_account_ids' => $succeededAccountIds,
+            'failed_account_ids' => $failedAccountIds,
             'post' => $postData,
             'schedule' => $scheduleData,
             'aiograpi_results' => $aiograpiResults,

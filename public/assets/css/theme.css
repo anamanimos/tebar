@@ -6201,6 +6201,64 @@ a {
   margin: 3px 4px;
 }
 
+.bulk-status-filter-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 18px;
+  border-bottom: 1px solid var(--border-subtle);
+  background: #fafafa;
+}
+
+.bulk-status-filter-bar[hidden] {
+  display: none !important;
+}
+
+.bulk-status-pills,
+.bulk-recovery-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.bulk-status-pill {
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 9999px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--body);
+  cursor: pointer;
+  transition: all 0.12s ease;
+}
+
+.bulk-status-pill:hover {
+  background: var(--surface-subtle);
+}
+
+.bulk-status-pill.is-active {
+  border-color: var(--primary);
+  background: var(--surface-blue-tint);
+  color: var(--primary);
+}
+
+.bulk-status-pill.is-error.is-active {
+  border-color: #ef4444;
+  background: #fee2e2;
+  color: #b91c1c;
+}
+
+.bulk-status-pill.is-done.is-active {
+  border-color: #10b981;
+  background: #ecfdf5;
+  color: #047857;
+}
+
 /* SweetAlert2 Theme Standardization */
 .tebar-swal-popup {
   font-family: 'Schibsted Grotesk', -apple-system, BlinkMacSystemFont, sans-serif !important;

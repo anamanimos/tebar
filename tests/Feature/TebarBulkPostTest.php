@@ -73,6 +73,10 @@ class TebarBulkPostTest extends TestCase
             ->assertSee('Beda platform gambar sama')
             ->assertSee('Beda platform beda gambar')
             ->assertDontSee('id="btn-bulk-generate"', false)
+            ->assertSee('id="bulk-step5-status-bar"', false)
+            ->assertSee('data-bulk-filter="error"', false)
+            ->assertSee('id="btn-bulk-retry-errors"', false)
+            ->assertSee('id="bulk-autosave-indicator"', false)
             ->assertSee('Tebar API')
             ->assertSee('Aiograpi')
             ->assertSee('GOWA')
@@ -781,5 +785,73 @@ class TebarBulkPostTest extends TestCase
             ->assertJsonPath('gowa_results.0.ok', true);
 
         Http::assertSent(fn ($req) => $req->url() === 'https://gowa.test/send/image');
+    }
+
+    public function test_bulk_publish_item_reports_succeeded_and_failed_account_ids_on_partial_failure(): void
+    {
+        $user = User::query()->first();
+        $ws = Workspace::query()->create([
+            'id' => 'ws-partial-bulk',
+            'name' => 'Partial Bulk Workspace',
+            'owner_user_id' => $user->id,
+        ]);
+        session(['tebar_profile_id' => $ws->id]);
+
+        config([
+            'services.tebar.base_url' => 'https://api.tebar.app/v1',
+            'services.tebar.api_key' => 'tb_live_partial',
+            'services.tebar.profile_id' => $ws->id,
+            'services.aiograpi.base_url' => 'https://aiograpi.test',
+        ]);
+
+        $igConn = InstagramConnection::query()->create([
+            'user_id' => $user->id,
+            'workspace_id' => $ws->id,
+            'session_name' => 'ig_partial_fail',
+            'username' => 'akun_gagal',
+            'status' => 'active',
+        ]);
+
+        $assetId = (string) \Illuminate\Support\Str::uuid();
+        $generatedFile = 'gen_partial.png';
+        Storage::disk('local')->put('bulk_assets/'.$assetId.'/'.$generatedFile, base64_decode(
+            'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='
+        ));
+
+        Http::fake([
+            'https://api.tebar.app/v1/accounts' => Http::response([
+                'data' => [
+                    [
+                        'id' => 'acc-tebar-ok',
+                        'profile_id' => $ws->id,
+                        'platform' => 'threads',
+                        'username' => 'toko_threads',
+                        'display_name' => 'Toko Threads',
+                        'status' => 'active',
+                    ],
+                ],
+            ], 200),
+            'https://api.tebar.app/v1/media/upload*' => Http::response(['data' => ['id' => 'med-99']], 201),
+            'https://api.tebar.app/v1/posts*' => Http::response(['data' => ['id' => 'post-99']], 201),
+            'https://aiograpi.test/*' => Http::response(['ok' => false, 'detail' => 'ChallengeRequired'], 401),
+        ]);
+
+        $this->postJson('/api/bulk-posts/publish-item', [
+            'asset_id' => $assetId,
+            'generated_file' => $generatedFile,
+            'filename' => 'promo-partial.png',
+            'caption' => 'Tes partial target bulk.',
+            'targets' => [
+                ['account_id' => 'acc-tebar-ok', 'platform' => 'threads', 'publish_via' => 'tebar'],
+                ['account_id' => 'ig_priv:'.$igConn->id, 'platform' => 'instagram', 'publish_via' => 'aiograpi'],
+            ],
+            'scheduled_at' => null,
+        ])->assertCreated()
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('tebar_dispatched', true)
+            ->assertJsonPath('direct_dispatched', false)
+            ->assertJsonPath('tebar_post_id', 'post-99')
+            ->assertJsonPath('succeeded_account_ids', ['acc-tebar-ok'])
+            ->assertJsonPath('failed_account_ids', ['ig_priv:'.$igConn->id]);
     }
 }

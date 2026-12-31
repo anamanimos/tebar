@@ -576,6 +576,33 @@
 
       <div class="form-error-box" id="bulk-error-box" hidden style="margin:12px 18px 0;"></div>
 
+      <div id="bulk-step5-status-bar" class="bulk-status-filter-bar" hidden>
+        <div class="bulk-status-pills" id="bulk-status-filter-tabs" role="tablist" aria-label="Filter status antrean bulk">
+          <button type="button" class="bulk-status-pill is-active" data-bulk-filter="all">
+            Semua (<span id="bulk-cnt-all">0</span>)
+          </button>
+          <button type="button" class="bulk-status-pill" data-bulk-filter="ready">
+            Siap Jadwal (<span id="bulk-cnt-ready">0</span>)
+          </button>
+          <button type="button" class="bulk-status-pill is-error" data-bulk-filter="error">
+            Error / Sebagian (<span id="bulk-cnt-error">0</span>)
+          </button>
+          <button type="button" class="bulk-status-pill" data-bulk-filter="pending">
+            Menunggu Gambar (<span id="bulk-cnt-pending">0</span>)
+          </button>
+          <button type="button" class="bulk-status-pill is-done" data-bulk-filter="published">
+            Terjadwal &check; (<span id="bulk-cnt-published">0</span>)
+          </button>
+        </div>
+
+        <div class="bulk-recovery-actions">
+          <span id="bulk-autosave-indicator" class="font-mono" style="font-size:11px;color:var(--muted-text);" hidden></span>
+          <button type="button" class="btn-danger-outline" id="btn-bulk-retry-errors" hidden style="height:30px;font-size:12px;">
+            <span>Jadwalkan Ulang Error (<span id="bulk-retry-errors-count">0</span>)</span>
+          </button>
+        </div>
+      </div>
+
       <div class="table-wrap">
         <table class="hidro-table bulk-preview-table">
           <thead>

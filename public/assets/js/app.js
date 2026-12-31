@@ -5403,6 +5403,11 @@
     const selectedAccountIds = new Set();
     const selectedAccountRoutes = new Map();
     const expandedRows = new Set();
+    let activeBatchStatusFilter = "all";
+    const statusFilterBar = document.getElementById("bulk-step5-status-bar");
+    const autosaveIndicatorEl = document.getElementById("bulk-autosave-indicator");
+    const retryErrorsBtn = document.getElementById("btn-bulk-retry-errors");
+    const retryErrorsCountEl = document.getElementById("bulk-retry-errors-count");
     let currentStep = 1;
     const totalSteps = 5;
     let scheduleDirty = false;
@@ -6791,25 +6796,77 @@
       return plan;
     }
 
+    function hasPublishablePayload(it) {
+      return Boolean(it && it.status !== "published" && hasAssignedImage(it) && String(it.caption || "").trim() !== "");
+    }
+
+    function matchesBatchStatusFilter(it, filterKey) {
+      if (filterKey === "all") return true;
+      if (filterKey === "error") return it.status === "error" || it.status === "partial";
+      if (filterKey === "pending") return it.status === "pending" || it.status === "generating";
+      if (filterKey === "ready") return it.status === "ready";
+      if (filterKey === "published") return it.status === "published" || it.status === "publishing";
+      return true;
+    }
+
     function renderBatchPreviewTable() {
       if (!previewTbody) return;
       if (batchItems.length === 0) {
+        if (statusFilterBar) statusFilterBar.hidden = true;
         previewTbody.innerHTML = `<tr><td colspan="7" style="text-align:center;padding:34px 16px;color:var(--muted-text);font-size:13px;">Siapkan akun, data kata kunci, dan jadwal, lalu klik <strong>Muat Daftar</strong> kemudian isi gambar lewat <strong>Upload Gambar Bulk</strong> atau <strong>Pilih dari Galeri</strong>.</td></tr>`;
         if (publishAllBtn) publishAllBtn.disabled = true;
+        if (retryErrorsBtn) retryErrorsBtn.hidden = true;
         return;
       }
 
-      const pendingCount = batchItems.filter((it) => it.status === "pending" || it.status === "error").length;
+      const pendingCount = batchItems.filter((it) => it.status === "pending" || it.status === "generating").length;
       const readyCount = batchItems.filter((it) => it.status === "ready").length;
+      const errorPartialItems = batchItems.filter((it) => it.status === "error" || it.status === "partial");
+      const errorCount = errorPartialItems.length;
+      const retryableErrorsCount = errorPartialItems.filter((it) => hasPublishablePayload(it)).length;
       const publishedCount = batchItems.filter((it) => it.status === "published").length;
+
+      if (statusFilterBar) {
+        statusFilterBar.hidden = false;
+        const setTxt = (id, v) => {
+          const el = document.getElementById(id);
+          if (el) el.textContent = String(v);
+        };
+        setTxt("bulk-cnt-all", batchItems.length);
+        setTxt("bulk-cnt-ready", readyCount);
+        setTxt("bulk-cnt-error", errorCount);
+        setTxt("bulk-cnt-pending", pendingCount);
+        setTxt("bulk-cnt-published", publishedCount);
+        document.querySelectorAll("[data-bulk-filter]").forEach((pill) => {
+          pill.classList.toggle("is-active", pill.getAttribute("data-bulk-filter") === activeBatchStatusFilter);
+        });
+      }
+
+      if (retryErrorsBtn) {
+        retryErrorsBtn.hidden = retryableErrorsCount === 0;
+        retryErrorsBtn.disabled = isBusy || retryableErrorsCount === 0;
+        if (retryErrorsCountEl) retryErrorsCountEl.textContent = String(retryableErrorsCount);
+      }
+
       if (previewSub) {
-        previewSub.textContent = `${batchItems.length} item (${pendingCount} menunggu gambar, ${readyCount} siap jadwal, ${publishedCount} terjadwal). Judul & caption sudah terisi otomatis — klik Upload Gambar Bulk atau Pilih dari Galeri.`;
+        const extra = errorCount > 0 ? `, ${errorCount} error/sebagian` : "";
+        previewSub.textContent = `${batchItems.length} item (${pendingCount} menunggu gambar, ${readyCount} siap jadwal, ${publishedCount} terjadwal${extra}).`;
       }
       if (publishAllBtn) {
         publishAllBtn.disabled = isBusy || readyCount === 0;
+        publishAllBtn.textContent = publishedCount > 0 && readyCount > 0 && readyCount < batchItems.length
+          ? `Jadwalkan Sisa (${readyCount})`
+          : "Jadwalkan Semua";
       }
 
-      previewTbody.innerHTML = batchItems
+      const visibleItems = batchItems.filter((it) => matchesBatchStatusFilter(it, activeBatchStatusFilter));
+      if (visibleItems.length === 0) {
+        previewTbody.innerHTML = `<tr><td colspan="7" style="text-align:center;padding:28px 16px;color:var(--muted-text);font-size:12.5px;">Tidak ada item pada filter status ini. Klik tab <strong>Semua</strong> untuk melihat seluruh antrean.</td></tr>`;
+        closeRowActionMenu();
+        return;
+      }
+
+      previewTbody.innerHTML = visibleItems
         .map((it) => {
           const isOpen = expandedRows.has(it.uid);
           const accsList = Array.isArray(it.accounts) && it.accounts.length > 0 ? it.accounts : [it.account];
@@ -6820,6 +6877,7 @@
             label: singleRoute === "aiograpi" ? "Aiograpi" : (singleRoute === "gowa" ? "GOWA" : "Tebar API"),
             status: "active"
           }, null, false);
+          const doneAccSet = new Set(Array.isArray(it.published_account_ids) ? it.published_account_ids.map(String) : []);
           const targetsHtml = accsList.length === 1
             ? `<div class="akun-cell">
                 <div class="akun-avatar-wrap" style="width:30px;height:30px;">
@@ -6842,11 +6900,12 @@
                   ${accsList.map((a) => {
                     const rKey = getBulkAccountRoute(a);
                     const rShort = rKey === "aiograpi" ? "Aiograpi" : (rKey === "gowa" ? "GOWA" : "Tebar");
-                    return `<span class="badge-type" style="font-size:10.5px;padding:1px 6px;">${escapeHtml(a.platform_label)}: ${escapeHtml(a.display_name)} <span style="opacity:0.75;">(${escapeHtml(rShort)})</span></span>`;
+                    const isDoneTarget = it.status === "published" || doneAccSet.has(String(a.id));
+                    return `<span class="badge-type" style="font-size:10.5px;padding:1px 6px;${isDoneTarget ? "background:#ecfdf5;color:#047857;border-color:#a7f3d0;" : ""}">${isDoneTarget ? "✓ " : ""}${escapeHtml(a.platform_label)}: ${escapeHtml(a.display_name)} <span style="opacity:0.75;">(${escapeHtml(rShort)})</span></span>`;
                   }).join("")}
                 </div>
               </div>`;
-          const shortCaption = it.caption ? (it.caption.length > 72 ? `${it.caption.slice(0, 72)}...` : it.caption) : "Menunggu generate...";
+          const shortCaption = it.caption ? (it.caption.length > 72 ? `${it.caption.slice(0, 72)}...` : it.caption) : "Menunggu gambar...";
           const schedDisplay = it.scheduled_at ? it.scheduled_at.replace("T", " ") + " WIB" : "Langsung";
           const schedPastBadge = it.status !== "published" && isPastSchedule(it.scheduled_at)
             ? `<span class="badge-type" style="background:#fef3c7;color:#92400e;border-color:#fde68a;font-size:10px;padding:1px 6px;margin-left:4px;">Terlewat</span>`
@@ -6857,13 +6916,12 @@
           else if (it.status === "ready") statusHtml = `<span class="status-badge connected"><span class="dot"></span><span>Siap</span></span>`;
           else if (it.status === "publishing") statusHtml = `<span class="status-badge scheduled"><span class="dot"></span><span>Mengirim...</span></span>`;
           else if (it.status === "published") statusHtml = `<span class="status-badge connected"><span class="dot"></span><span>Terjadwal ✓</span></span>`;
+          else if (it.status === "partial") statusHtml = `<span class="status-badge warning" title="${escapeHtml(it.error)}" style="background:#fef3c7;color:#b45309;"><span class="dot" style="background:#f59e0b;"></span><span>Sebagian</span></span>`;
           else if (it.status === "error") statusHtml = `<span class="status-badge failed" title="${escapeHtml(it.error)}"><span class="dot"></span><span>Error</span></span>`;
 
           const thumbHtml = it.preview_url
             ? `<img src="${escapeHtml(it.preview_url)}" alt="${escapeHtml(it.filename)}" class="bulk-preview-thumb" />`
             : `<div class="bulk-preview-thumb" style="display:flex;align-items:center;justify-content:center;font-size:10px;color:var(--muted-text);background:var(--surface-subtle);">...</div>`;
-
-          const isPending = it.status === "pending" || it.status === "error";
 
           const summaryRow = `
             <tr class="bulk-summary-row ${isOpen ? "is-expanded" : ""}" data-row-toggle="${escapeHtml(it.uid)}">
@@ -6894,32 +6952,38 @@
               </td>
             </tr>`;
 
+          const lockEditAttr = it.status === "published" ? "disabled" : "";
+          const lockBannerHtml = it.status === "published"
+            ? `<div style="margin-top:8px;padding:7px 10px;border-radius:8px;background:#ecfdf5;border:1px solid #a7f3d0;color:#047857;font-size:11.5px;font-weight:600;">Sudah Terjadwal &amp; Terkunci${it.tebar_post_id ? ` (Post ID: ${escapeHtml(it.tebar_post_id)})` : (it.schedule_id ? ` (Jadwal #${escapeHtml(it.schedule_id)})` : "")}. Aman dari duplikasi.</div>`
+            : (doneAccSet.size > 0 ? `<div style="margin-top:8px;padding:7px 10px;border-radius:8px;background:#fffbeb;border:1px solid #fde68a;color:#92400e;font-size:11.5px;">Sebagian akun (${doneAccSet.size}/${accsList.length}) sudah terjadwal. Klik <strong>Jadwalkan Ulang</strong> untuk mengirim akun yang tersisa saja.</div>` : "");
+
           const detailRow = isOpen ? `
             <tr class="bulk-detail-row">
               <td colspan="7" style="padding:0;border-bottom:1px solid var(--border);">
                 <div class="bulk-detail-card">
                   <div>
-                    ${it.preview_url ? `<img src="${escapeHtml(it.preview_url)}" alt="Detail Gambar" class="bulk-detail-full-img" />` : `<div style="padding:24px;border:1px dashed var(--border);border-radius:10px;text-align:center;font-size:12px;color:var(--muted-text);">Gambar belum digenerate</div>`}
+                    ${it.preview_url ? `<img src="${escapeHtml(it.preview_url)}" alt="Detail Gambar" class="bulk-detail-full-img" />` : `<div style="padding:24px;border:1px dashed var(--border);border-radius:10px;text-align:center;font-size:12px;color:var(--muted-text);">Gambar belum dipilih</div>`}
+                    ${lockBannerHtml}
                     ${it.error ? `<div style="margin-top:8px;font-size:11.5px;color:#b91c1c;">${escapeHtml(it.error)}</div>` : ""}
                   </div>
                   <div style="display:flex;flex-direction:column;gap:10px;">
                     <div class="bulk-two-col">
                       <div class="field-group">
                         <label>Nama File Upload (?name=...)</label>
-                        <input type="text" class="field-control font-mono" style="height:34px;font-size:12px;" data-edit-filename="${escapeHtml(it.uid)}" value="${escapeHtml(it.filename)}" />
+                        <input type="text" class="field-control font-mono" style="height:34px;font-size:12px;" data-edit-filename="${escapeHtml(it.uid)}" value="${escapeHtml(it.filename)}" ${lockEditAttr} />
                       </div>
                       <div class="field-group">
                         <label>Jadwal Terbit (WIB)</label>
-                        <input type="datetime-local" class="field-control" style="height:34px;font-size:12px;" data-edit-sched="${escapeHtml(it.uid)}" value="${escapeHtml(it.scheduled_at)}" />
+                        <input type="datetime-local" class="field-control" style="height:34px;font-size:12px;" data-edit-sched="${escapeHtml(it.uid)}" value="${escapeHtml(it.scheduled_at)}" ${lockEditAttr} />
                       </div>
                     </div>
                     <div class="field-group">
                       <label>Judul (untuk YouTube / Pinterest / Hook)</label>
-                      <input type="text" class="field-control" style="height:34px;font-size:12px;" data-edit-title="${escapeHtml(it.uid)}" value="${escapeHtml(it.title || "")}" />
+                      <input type="text" class="field-control" style="height:34px;font-size:12px;" data-edit-title="${escapeHtml(it.uid)}" value="${escapeHtml(it.title || "")}" ${lockEditAttr} />
                     </div>
                     <div class="field-group">
                       <label>Artikel / Caption + Hashtag Lengkap (Bisa Diedit Sebelum Jadwal)</label>
-                      <textarea class="field-control textarea-control" style="min-height:96px;font-size:12.5px;" data-edit-caption="${escapeHtml(it.uid)}">${escapeHtml(it.caption)}</textarea>
+                      <textarea class="field-control textarea-control" style="min-height:96px;font-size:12.5px;" data-edit-caption="${escapeHtml(it.uid)}" ${lockEditAttr}>${escapeHtml(it.caption)}</textarea>
                     </div>
                   </div>
                 </div>
@@ -7065,6 +7129,7 @@
         isBusy = true;
         setProgress(true, `Mengunggah & menjadwalkan item #${item.index}...`, 0, 1);
         const ok = await publishSingleItem(item);
+        await saveBulkDraft({ silent: true });
         setProgress(true, ok ? `Item #${item.index} berhasil dijadwalkan.` : `Gagal menjadwalkan item #${item.index}.`, 1, 1);
         if (ok) showToast(item.error ? `Item #${item.index} selesai dengan catatan: ${item.error}` : `Item #${item.index} berhasil dijadwalkan.`);
         else if (item.error) showBulkError(`Item #${item.index}: ${item.error}`);
@@ -7085,23 +7150,25 @@
 
       const isOpen = expandedRows.has(uid);
       const isPending = item.status === "pending" || item.status === "error";
-      const locked = isBusy || item.status === "published";
+      const locked = isBusy || item.status === "published" || item.status === "partial";
+      const canScheduleRow = hasPublishablePayload(item);
+      const schedLabel = item.status === "error" || item.status === "partial" ? "Jadwalkan Ulang" : "Jadwalkan";
 
       rowActionMenu.innerHTML = `
         <button type="button" class="bulk-action-item" role="menuitem" data-menu-action="toggle-detail">
           <span>${isOpen ? "Tutup Detail" : "Lihat Detail"}</span>
         </button>
         <div class="bulk-action-divider"></div>
-        <button type="button" class="bulk-action-item ${isPending ? "is-primary" : ""}" role="menuitem" data-menu-action="upload" ${locked ? "disabled" : ""}>
+        <button type="button" class="bulk-action-item ${isPending && !canScheduleRow ? "is-primary" : ""}" role="menuitem" data-menu-action="upload" ${locked ? "disabled" : ""}>
           <span>Upload Gambar</span>
         </button>
         <button type="button" class="bulk-action-item" role="menuitem" data-menu-action="gallery" ${locked ? "disabled" : ""}>
           <span>Pilih dari Galeri</span>
         </button>
-        ${item.status === "ready" ? `
+        ${canScheduleRow ? `
           <div class="bulk-action-divider"></div>
           <button type="button" class="bulk-action-item is-emerald" role="menuitem" data-menu-action="publish" ${isBusy ? "disabled" : ""}>
-            <span>Jadwalkan</span>
+            <span>${schedLabel}</span>
           </button>
         ` : ""}
       `;
@@ -7564,9 +7631,22 @@
     }
 
     async function publishSingleItem(item) {
+      if (!item || item.status === "published") return true;
+      const itemAccs = Array.isArray(item.accounts) && item.accounts.length > 0 ? item.accounts : [item.account];
+      const doneSet = new Set(Array.isArray(item.published_account_ids) ? item.published_account_ids.map(String) : []);
+      const pendingAccs = doneSet.size > 0
+        ? itemAccs.filter((a) => !doneSet.has(String(a.id)))
+        : itemAccs;
+
+      if (pendingAccs.length === 0) {
+        item.status = "published";
+        item.error = "";
+        return true;
+      }
+
       item.status = "publishing";
       renderBatchPreviewTable();
-      const itemAccs = Array.isArray(item.accounts) && item.accounts.length > 0 ? item.accounts : [item.account];
+
       try {
         const res = await fetch(window.__TEBAR_BULK_PUBLISH_ITEM_URL__, {
           method: "POST",
@@ -7583,7 +7663,7 @@
             title: item.title || null,
             caption: item.caption,
             keyword: item.variables?.keyword || item.variables?.kata_kunci || "",
-            targets: itemAccs.map((a) => ({
+            targets: pendingAccs.map((a) => ({
               account_id: a.id,
               platform: a.platform,
               publish_via: getBulkAccountRoute(a),
@@ -7593,19 +7673,39 @@
             scheduled_at: item.scheduled_at || null
           })
         });
-        const data = await res.json();
-        if (!res.ok || !data.ok) {
-          item.status = "error";
-          item.error = data?.error?.message || data?.message || `HTTP ${res.status}`;
+        const data = await res.json().catch(() => ({}));
+        if (Array.isArray(data?.succeeded_account_ids)) {
+          data.succeeded_account_ids.forEach((id) => doneSet.add(String(id)));
+        } else if (res.ok && data?.ok) {
+          pendingAccs.forEach((a) => doneSet.add(String(a.id)));
+        }
+        item.published_account_ids = Array.from(doneSet);
+        if (data?.tebar_post_id) item.tebar_post_id = data.tebar_post_id;
+        if (data?.schedule_id) item.schedule_id = data.schedule_id;
+
+        const remainingAccs = itemAccs.filter((a) => !doneSet.has(String(a.id)));
+        const partialMsgs = Array.isArray(data?.partial_errors) ? data.partial_errors.filter(Boolean) : [];
+
+        if (res.ok && data?.ok && remainingAccs.length === 0) {
+          item.status = "published";
+          item.error = partialMsgs.join(" | ");
+          item.published_at = new Date().toISOString();
+          return true;
+        }
+
+        if (doneSet.size > 0 && remainingAccs.length > 0) {
+          item.status = "partial";
+          const remNames = remainingAccs.map((a) => a.display_name || a.id).join(", ");
+          item.error = (partialMsgs.join(" | ") || data?.error?.message || "Sebagian target belum terjadwal.")
+            + ` (Belum sukses: ${remNames})`;
           return false;
         }
-        item.status = "published";
-        item.error = Array.isArray(data.partial_errors) && data.partial_errors.length > 0
-          ? data.partial_errors.join(" | ")
-          : "";
-        return true;
-      } catch (err) {
+
         item.status = "error";
+        item.error = data?.error?.message || partialMsgs.join(" | ") || data?.message || `HTTP ${res.status}`;
+        return false;
+      } catch (err) {
+        item.status = doneSet.size > 0 ? "partial" : "error";
         item.error = err.message;
         return false;
       }
@@ -7723,6 +7823,7 @@
       const summaryMsg = `${prefix}: ${parts.join(" · ")}.`;
 
       setProgress(true, summaryMsg, assignCount, assignCount);
+      await saveBulkDraft({ silent: true });
       showToast(summaryMsg);
     }
 
@@ -7948,6 +8049,73 @@
       });
     }
 
+    async function runBulkPublishQueue(queueItems, queueLabel = "dijadwalkan") {
+      if (!Array.isArray(queueItems) || queueItems.length === 0) return;
+
+      const pastItems = queueItems.filter((it) => isPastSchedule(it.scheduled_at));
+      if (pastItems.length > 0) {
+        const choice = await promptPastScheduleReschedule(pastItems, null);
+        if (choice.action === "cancel") return;
+        rescheduleBatchItemsFrom(choice.startIso);
+        if (choice.action === "adjust_only") {
+          await saveBulkDraft({ silent: true });
+          showToast(`Semua jadwal yang belum terbit diperbarui mulai dari ${choice.startIso.replace("T", " ")} WIB.`);
+          return;
+        }
+      }
+
+      isBusy = true;
+      renderBatchPreviewTable();
+
+      let successCount = 0;
+      let failCount = 0;
+      for (let i = 0; i < queueItems.length; i++) {
+        const item = queueItems[i];
+        const itemAccs = Array.isArray(item.accounts) && item.accounts.length > 0 ? item.accounts : [item.account];
+        const targetLabel = itemAccs.length > 1 ? `${itemAccs.length} platform` : itemAccs[0].platform_label;
+        setProgress(true, `Mengunggah & menjadwalkan ${i + 1} dari ${queueItems.length} (${targetLabel})...`, i, queueItems.length);
+        if (await publishSingleItem(item)) successCount++;
+        else failCount++;
+        renderBatchPreviewTable();
+        if ((i + 1) % 3 === 0 || i === queueItems.length - 1) {
+          await saveBulkDraft({ silent: true });
+        }
+      }
+
+      setProgress(
+        true,
+        failCount > 0
+          ? `Selesai: ${successCount} berhasil ${queueLabel}, ${failCount} masih error/sebagian (progres tersimpan ke Draft).`
+          : `Selesai: ${successCount}/${queueItems.length} post berhasil ${queueLabel}.`,
+        queueItems.length,
+        queueItems.length
+      );
+      if (failCount > 0) {
+        showBulkError(`${failCount} item gagal atau sebagian terjadwal. Klik tab "Error / Sebagian" atau "Jadwalkan Ulang Error" setelah memperbaiki penyebabnya.`);
+      }
+      showToast(`${successCount} post berhasil ${queueLabel}${failCount > 0 ? ` · ${failCount} perlu ditinjau` : ""}.`);
+      isBusy = false;
+      renderBatchPreviewTable();
+    }
+
+    document.querySelectorAll("[data-bulk-filter]").forEach((pill) => {
+      pill.addEventListener("click", () => {
+        activeBatchStatusFilter = pill.getAttribute("data-bulk-filter") || "all";
+        renderBatchPreviewTable();
+      });
+    });
+
+    retryErrorsBtn?.addEventListener("click", async () => {
+      if (isBusy) return;
+      showBulkError("");
+      const retryQueue = batchItems.filter((it) => (it.status === "error" || it.status === "partial") && hasPublishablePayload(it));
+      if (retryQueue.length === 0) {
+        showBulkError("Tidak ada item Error / Sebagian yang memiliki gambar dan caption siap kirim.");
+        return;
+      }
+      await runBulkPublishQueue(retryQueue, "dijadwalkan ulang");
+    });
+
     publishAllBtn?.addEventListener("click", async () => {
       if (isBusy) return;
       showBulkError("");
@@ -7956,35 +8124,7 @@
         showBulkError("Belum ada item berstatus Siap untuk dijadwalkan.");
         return;
       }
-
-      const pastItems = readyItems.filter((it) => isPastSchedule(it.scheduled_at));
-      if (pastItems.length > 0) {
-        const choice = await promptPastScheduleReschedule(pastItems, null);
-        if (choice.action === "cancel") return;
-        rescheduleBatchItemsFrom(choice.startIso);
-        if (choice.action === "adjust_only") {
-          showToast(`Semua jadwal diperbarui mulai dari ${choice.startIso.replace("T", " ")} WIB.`);
-          return;
-        }
-      }
-
-      isBusy = true;
-      publishAllBtn.disabled = true;
-
-      let successCount = 0;
-      for (let i = 0; i < readyItems.length; i++) {
-        const item = readyItems[i];
-        const itemAccs = Array.isArray(item.accounts) && item.accounts.length > 0 ? item.accounts : [item.account];
-        const targetLabel = itemAccs.length > 1 ? `${itemAccs.length} platform` : itemAccs[0].platform_label;
-        setProgress(true, `Mengunggah & menjadwalkan ${i + 1} dari ${readyItems.length} (${targetLabel})...`, i, readyItems.length);
-        if (await publishSingleItem(item)) successCount++;
-        renderBatchPreviewTable();
-      }
-
-      setProgress(true, `Selesai: ${successCount}/${readyItems.length} post berhasil dijadwalkan.`, readyItems.length, readyItems.length);
-      showToast(`${successCount} post berhasil dijadwalkan sesuai koneksi akun.`);
-      isBusy = false;
-      renderBatchPreviewTable();
+      await runBulkPublishQueue(readyItems, "dijadwalkan");
     });
 
     root.querySelectorAll("[data-bulk-step-btn]").forEach((btn) => {
@@ -8127,99 +8267,121 @@
       onSelectDraft: applyBulkDraft
     });
 
-    async function saveBulkDraft() {
-      if (isBusy) return;
-      showBulkError("");
+    let saveDraftInFlight = null;
+
+    async function saveBulkDraft(opts = {}) {
+      const silent = Boolean(opts && opts.silent);
+      if (!silent && isBusy) return;
+      if (saveDraftInFlight) return saveDraftInFlight;
+      if (!silent) showBulkError("");
 
       const toggleBtns = (disabled) => {
+        if (silent) return;
         if (saveBulkDraftBtn) saveBulkDraftBtn.disabled = disabled;
         if (saveBulkDraftStep5Btn) saveBulkDraftStep5Btn.disabled = disabled;
       };
       toggleBtns(true);
 
-      try {
-        // Persist local reference image into bulk_assets if chosen in browser and not uploaded yet
-        if (refFileObj && !uploadedAssetInfo) {
-          const fd = new FormData();
-          fd.append("reference_image", refFileObj);
-          if (overlayFileObj) fd.append("overlay_image", overlayFileObj);
-          const assetRes = await fetch(window.__TEBAR_BULK_UPLOAD_ASSETS_URL__, {
-            method: "POST",
-            headers: { Accept: "application/json", "X-CSRF-TOKEN": csrfToken() },
-            body: fd
-          });
-          const assetData = await assetRes.json();
-          if (assetRes.ok && assetData.ok) {
-            uploadedAssetInfo = assetData;
+      const runner = (async () => {
+        try {
+          // Persist local reference image into bulk_assets if chosen in browser and not uploaded yet
+          if (!silent && refFileObj && !uploadedAssetInfo) {
+            const fd = new FormData();
+            fd.append("reference_image", refFileObj);
+            if (overlayFileObj) fd.append("overlay_image", overlayFileObj);
+            const assetRes = await fetch(window.__TEBAR_BULK_UPLOAD_ASSETS_URL__, {
+              method: "POST",
+              headers: { Accept: "application/json", "X-CSRF-TOKEN": csrfToken() },
+              body: fd
+            });
+            const assetData = await assetRes.json();
+            if (assetRes.ok && assetData.ok) {
+              uploadedAssetInfo = assetData;
+            }
           }
+
+          const itemsToSave = (batchItems.length > 0 ? batchItems : buildPlannedAssignments()).map((it) => ({
+            ...it,
+            status: it.status === "generating" || it.status === "publishing"
+              ? (Array.isArray(it.published_account_ids) && it.published_account_ids.length > 0 ? "partial" : "pending")
+              : it.status
+          }));
+
+          const payloadData = {
+            current_step: currentStep,
+            selected_platforms: Array.from(selectedPlatforms),
+            selected_account_ids: Array.from(selectedAccountIds),
+            selected_account_routes: Object.fromEntries(selectedAccountRoutes.entries()),
+            dist_mode: distModeEl?.value || "round_robin_per_platform",
+            platform_image_mode: platformImageModeEl?.value || "same",
+            data_combine_mode: combineModeEl?.value || "cartesian",
+            data_columns: dataColumns,
+            data_grid_rows: dataGridRows,
+            default_template: defaultTemplateState,
+            platform_templates: platformTemplates,
+            use_ai_text: Boolean(document.getElementById("bulk-use-ai-text")?.checked),
+            use_ai_image: Boolean(document.getElementById("bulk-use-ai-image")?.checked),
+            image_mode: document.querySelector('input[name="bulk_image_mode"]:checked')?.value || "option_a",
+            fixed_rules: document.getElementById("bulk-fixed-rules")?.value || "",
+            image_prompt: document.getElementById("bulk-image-prompt")?.value || "",
+            filename_prompt: document.getElementById("bulk-filename-prompt")?.value || "",
+            banner_text: document.getElementById("bulk-banner-text")?.value || "",
+            banner_position: document.getElementById("bulk-banner-pos")?.value || "bottom",
+            uploaded_asset_info: uploadedAssetInfo,
+            manual_asset_id: manualAssetId,
+            start_at: startAtEl?.value || "",
+            interval_val: intervalValEl?.value || "1",
+            interval_max: intervalMaxEl?.value || intervalValEl?.value || "1",
+            interval_unit: intervalUnitEl?.value || "hours",
+            schedule_scope: scheduleScopeEl?.value || "per_platform",
+            batch_items: itemsToSave
+          };
+
+          const res = await fetch(window.__TEBAR_DRAFTS_API__ || "/api/drafts", {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Accept: "application/json",
+              "X-CSRF-TOKEN": csrfToken()
+            },
+            body: JSON.stringify({
+              draft_id: currentBulkDraftId,
+              kind: "bulk",
+              items_count: Math.max(1, itemsToSave.length),
+              payload: payloadData
+            })
+          });
+          const data = await res.json();
+          if (!res.ok || !data.ok) {
+            if (!silent) showBulkError(data?.message || "Gagal menyimpan draft bulk lokal.");
+            return;
+          }
+          setActiveBulkDraftId(data.draft?.id || null);
+          await bulkDraftsModal.refreshCount();
+
+          if (autosaveIndicatorEl) {
+            const hhmm = new Date().toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Jakarta" });
+            autosaveIndicatorEl.hidden = false;
+            autosaveIndicatorEl.textContent = `Draft #${data.draft?.id || currentBulkDraftId} · Tersimpan ${hhmm} WIB`;
+          }
+          if (!silent) showToast("Draft bulk post tersimpan di aplikasi.");
+        } catch (err) {
+          if (!silent) showBulkError(`Gagal menyimpan draft bulk: ${err.message}`);
+        } finally {
+          toggleBtns(false);
         }
+      })();
 
-        const itemsToSave = (batchItems.length > 0 ? batchItems : buildPlannedAssignments()).map((it) => ({
-          ...it,
-          status: it.status === "generating" || it.status === "publishing" ? "pending" : it.status
-        }));
-
-        const payloadData = {
-          current_step: currentStep,
-          selected_platforms: Array.from(selectedPlatforms),
-          selected_account_ids: Array.from(selectedAccountIds),
-          selected_account_routes: Object.fromEntries(selectedAccountRoutes.entries()),
-          dist_mode: distModeEl?.value || "round_robin_per_platform",
-          platform_image_mode: platformImageModeEl?.value || "same",
-          data_combine_mode: combineModeEl?.value || "cartesian",
-          data_columns: dataColumns,
-          data_grid_rows: dataGridRows,
-          default_template: defaultTemplateState,
-          platform_templates: platformTemplates,
-          use_ai_text: Boolean(document.getElementById("bulk-use-ai-text")?.checked),
-          use_ai_image: Boolean(document.getElementById("bulk-use-ai-image")?.checked),
-          image_mode: document.querySelector('input[name="bulk_image_mode"]:checked')?.value || "option_a",
-          fixed_rules: document.getElementById("bulk-fixed-rules")?.value || "",
-          image_prompt: document.getElementById("bulk-image-prompt")?.value || "",
-          filename_prompt: document.getElementById("bulk-filename-prompt")?.value || "",
-          banner_text: document.getElementById("bulk-banner-text")?.value || "",
-          banner_position: document.getElementById("bulk-banner-pos")?.value || "bottom",
-          uploaded_asset_info: uploadedAssetInfo,
-          manual_asset_id: manualAssetId,
-          start_at: startAtEl?.value || "",
-          interval_val: intervalValEl?.value || "1",
-          interval_max: intervalMaxEl?.value || intervalValEl?.value || "1",
-          interval_unit: intervalUnitEl?.value || "hours",
-          schedule_scope: scheduleScopeEl?.value || "per_platform",
-          batch_items: itemsToSave
-        };
-
-        const res = await fetch(window.__TEBAR_DRAFTS_API__ || "/api/drafts", {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Accept: "application/json",
-            "X-CSRF-TOKEN": csrfToken()
-          },
-          body: JSON.stringify({
-            draft_id: currentBulkDraftId,
-            kind: "bulk",
-            items_count: Math.max(1, itemsToSave.length),
-            payload: payloadData
-          })
-        });
-        const data = await res.json();
-        if (!res.ok || !data.ok) {
-          showBulkError(data?.message || "Gagal menyimpan draft bulk lokal.");
-          return;
-        }
-        setActiveBulkDraftId(data.draft?.id || null);
-        await bulkDraftsModal.refreshCount();
-        showToast("Draft bulk post tersimpan di aplikasi.");
-      } catch (err) {
-        showBulkError(`Gagal menyimpan draft bulk: ${err.message}`);
+      saveDraftInFlight = runner;
+      try {
+        await runner;
       } finally {
-        toggleBtns(false);
+        saveDraftInFlight = null;
       }
     }
 
-    saveBulkDraftBtn?.addEventListener("click", saveBulkDraft);
-    saveBulkDraftStep5Btn?.addEventListener("click", saveBulkDraft);
+    saveBulkDraftBtn?.addEventListener("click", () => saveBulkDraft({ silent: false }));
+    saveBulkDraftStep5Btn?.addEventListener("click", () => saveBulkDraft({ silent: false }));
 
     renderDynamicDataTable();
     renderTemplateTabsBar();
