@@ -1774,13 +1774,22 @@
             const targetPostId = sourcePost.post_id || postId;
             url = `${window.__TEBAR_POST_UPDATE_BASE__}/${encodeURIComponent(targetPostId)}`;
             method = "PATCH";
-            body = { content, scheduled_at: scheduledAt || null };
+            body = {
+              content,
+              scheduled_at: scheduledAt || null,
+              account_id: sourcePost.account_id || null
+            };
           } else {
             url = window.__TEBAR_POST_DUPLICATE_URL__;
             method = "POST";
             body = {
+              source_post_id: sourcePost.post_id || null,
+              account_id: sourcePost.account_id || null,
+              publish_via: sourcePost.publish_via || null,
+              target_options: sourcePost.target_options || null,
               content,
               account_ids: sourcePost.account_ids || [],
+              media_asset_ids: sourcePost.media_asset_ids || [],
               media_urls: sourcePost.media_urls || [],
               scheduled_at: scheduledAt || null
             };

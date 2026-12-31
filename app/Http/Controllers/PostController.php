@@ -658,6 +658,7 @@ class PostController extends Controller
         $validated = $request->validate([
             'content' => ['required', 'string', 'max:5000'],
             'scheduled_at' => ['nullable', 'string', 'max:40'],
+            'account_id' => ['nullable', 'string', 'max:120'],
         ]);
 
         [$sessionKey, $sessionProfile] = $this->sessionCredentials($request);
@@ -745,20 +746,198 @@ class PostController extends Controller
     }
 
     /**
-     * Duplicate an existing post via POST https://api.tebar.app/v1/posts.
+     * Duplicate an existing post via Tebar API or local Aiograpi/GOWA dispatcher & scheduler.
      */
     public function duplicate(Request $request): JsonResponse
     {
         $validated = $request->validate([
+            'source_post_id' => ['nullable', 'string', 'max:120'],
+            'account_id' => ['nullable', 'string', 'max:120'],
+            'publish_via' => ['nullable', 'string', 'max:30'],
+            'target_options' => ['nullable', 'array'],
             'content' => ['nullable', 'string', 'max:5000'],
             'account_ids' => ['required', 'array', 'min:1'],
             'account_ids.*' => ['required', 'string'],
+            'media_asset_ids' => ['nullable', 'array'],
+            'media_asset_ids.*' => ['integer', 'min:1'],
             'media_urls' => ['nullable', 'array'],
             'media_urls.*' => ['string'],
             'scheduled_at' => ['nullable', 'string', 'max:40'],
         ]);
 
         [$sessionKey, $sessionProfile] = $this->sessionCredentials($request);
+
+        $sourcePostId = trim((string) ($validated['source_post_id'] ?? ''));
+        $mediaAssetIds = array_values(array_filter(array_map('intval', (array) ($validated['media_asset_ids'] ?? []))));
+        $mediaIds = [];
+        $mediaUrls = array_values(array_filter(array_map('strval', (array) ($validated['media_urls'] ?? []))));
+        $inheritedVia = strtolower(trim((string) ($validated['publish_via'] ?? '')));
+        $inheritedOptions = is_array($validated['target_options'] ?? null) ? $validated['target_options'] : [];
+
+        if (str_starts_with($sourcePostId, 'local_sched:') && RecurringPostSchedule::tableReady()) {
+            $schedId = (int) substr($sourcePostId, strlen('local_sched:'));
+            $sourceSched = RecurringPostSchedule::query()
+                ->accessibleBy($request->user(), (string) ($sessionProfile ?? ''))
+                ->find($schedId);
+
+            if ($sourceSched) {
+                if ($mediaAssetIds === []) {
+                    $mediaAssetIds = array_values(array_filter(array_map('intval', (array) ($sourceSched->media_asset_ids ?? []))));
+                }
+                $mediaIds = array_values(array_filter(array_map('strval', (array) ($sourceSched->media_ids ?? []))));
+                if ($mediaUrls === [] && is_array($sourceSched->media_urls)) {
+                    $mediaUrls = array_values(array_filter(array_map('strval', $sourceSched->media_urls)));
+                }
+                $sourceAccId = trim((string) ($validated['account_id'] ?? ($validated['account_ids'][0] ?? '')));
+                foreach ((array) ($sourceSched->targets ?? []) as $st) {
+                    if (! is_array($st)) {
+                        continue;
+                    }
+                    if ($sourceAccId === '' || trim((string) ($st['account_id'] ?? '')) === $sourceAccId) {
+                        if ($inheritedVia === '' && ! empty($st['publish_via'])) {
+                            $inheritedVia = strtolower(trim((string) $st['publish_via']));
+                        }
+                        if ($inheritedOptions === [] && is_array($st['options'] ?? null)) {
+                            $inheritedOptions = $st['options'];
+                        }
+                        break;
+                    }
+                }
+            }
+        }
+
+        $accsPayload = $this->accountService->listAccounts($sessionKey, $sessionProfile, false);
+        $accountMap = [];
+        foreach ((array) ($accsPayload['accounts'] ?? []) as $a) {
+            $accountMap[(string) ($a['id'] ?? '')] = $a;
+        }
+
+        $tebarTargets = [];
+        $directTargets = [];
+        $directAiograpiTargets = [];
+
+        foreach ((array) $validated['account_ids'] as $rawAid) {
+            $aid = trim((string) $rawAid);
+            if ($aid === '') {
+                continue;
+            }
+            $accInfo = $accountMap[$aid] ?? null;
+            $provider = (string) ($accInfo['provider'] ?? '');
+            $via = $inheritedVia;
+
+            $isGowa = str_starts_with($aid, 'wa:')
+                || str_starts_with($aid, 'wa_nl:')
+                || in_array($provider, ['gowa_whatsapp', 'gowa_whatsapp_newsletter'], true)
+                || $via === 'gowa';
+            $isAiograpi = ! $isGowa && (
+                str_starts_with($aid, 'ig_priv:')
+                || $provider === 'aiograpi_instagram'
+                || $via === 'aiograpi'
+            );
+
+            $targetObj = ['account_id' => $aid];
+            if ($inheritedOptions !== []) {
+                $targetObj['options'] = $inheritedOptions;
+            }
+
+            if ($isGowa || $isAiograpi) {
+                $targetObj['publish_via'] = $isGowa ? 'gowa' : 'aiograpi';
+                $directTargets[] = $targetObj;
+                if ($isAiograpi) {
+                    $directAiograpiTargets[] = $targetObj;
+                }
+            } else {
+                $tebarTargets[] = $targetObj;
+            }
+        }
+
+        if ($directTargets !== []) {
+            // Local Aiograpi assets override URL lists so validation recognizes local media cleanly
+            $directMediaUrls = $mediaAssetIds !== [] ? [] : $mediaUrls;
+            $dispatchPayload = [
+                'content' => (string) ($validated['content'] ?? ''),
+                'targets' => $directTargets,
+                'media_ids' => $mediaIds,
+                'media_asset_ids' => $mediaAssetIds,
+                'media_urls' => $directMediaUrls,
+            ];
+
+            if ($directAiograpiTargets !== []) {
+                if ($directErr = $this->recurringPostService->validateAiograpiTargets($dispatchPayload, $directAiograpiTargets)) {
+                    return response()->json([
+                        'ok' => false,
+                        'error' => ['message' => $directErr],
+                    ], 422);
+                }
+            }
+
+            $messages = [];
+            if ($tebarTargets !== []) {
+                $tebarPayload = [
+                    'content' => (string) ($validated['content'] ?? ''),
+                    'targets' => $tebarTargets,
+                    'media_ids' => $mediaIds,
+                    'media_asset_ids' => $mediaAssetIds,
+                    'media_urls' => $mediaUrls,
+                    'scheduled_at' => $validated['scheduled_at'] ?? null,
+                ];
+                $tebarRes = $this->recurringPostService->dispatchPayload(
+                    $tebarPayload,
+                    $accountMap,
+                    $sessionKey,
+                    $sessionProfile,
+                    $request->user()
+                );
+                if (! $tebarRes['ok']) {
+                    return response()->json([
+                        'ok' => false,
+                        'error' => ['message' => $tebarRes['error_message']],
+                    ], $tebarRes['http_status']);
+                }
+                $messages = array_merge($messages, $tebarRes['messages']);
+            }
+
+            if (! empty($validated['scheduled_at'])) {
+                $schedRes = $this->recurringPostService->createOneTimeSchedule(
+                    $dispatchPayload,
+                    (string) $validated['scheduled_at'],
+                    $request->user(),
+                    $sessionKey,
+                    (string) ($sessionProfile ?? '')
+                );
+
+                if (! $schedRes['ok']) {
+                    return response()->json([
+                        'ok' => false,
+                        'error' => ['message' => $schedRes['error'] ?? 'Gagal menjadwalkan duplikat post.'],
+                    ], 422);
+                }
+
+                $messages[] = 'Post berhasil diduplikasi & dijadwalkan.';
+            } else {
+                $res = $this->recurringPostService->dispatchPayload(
+                    $dispatchPayload,
+                    $accountMap,
+                    $sessionKey,
+                    $sessionProfile,
+                    $request->user()
+                );
+                if (! $res['ok']) {
+                    return response()->json([
+                        'ok' => false,
+                        'error' => ['message' => $res['error_message']],
+                    ], $res['http_status']);
+                }
+                $messages = array_merge($messages, $res['messages']);
+            }
+
+            return response()->json([
+                'ok' => true,
+                'message' => implode(' ', array_unique($messages)) ?: 'Post berhasil diduplikasi.',
+                'payload' => $this->fetchPosts($request, true),
+            ]);
+        }
+
         $result = $this->postService->duplicatePost($validated, $sessionKey, $sessionProfile);
 
         if (! $result['ok']) {

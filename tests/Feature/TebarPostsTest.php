@@ -411,7 +411,84 @@ class TebarPostsTest extends TestCase
             ->assertJsonCount(1, 'posts')
             ->assertJsonPath('posts.0.post_id', 'local_sched:'.$doneSched->id)
             ->assertJsonPath('posts.0.is_published', true)
-            ->assertJsonPath('posts.0.permalink', 'https://www.instagram.com/p/DhmX39bhtbC/');
+            ->assertJsonPath('posts.0.permalink', 'https://www.instagram.com/p/DhmX39bhtbC/')
+            ->assertJsonPath('posts.0.media_asset_ids', $asset ? [$asset->id] : []);
+
+        // 5. Editing a schedule with target-level content override updates visible copy cleanly
+        $overrideSched = \App\Models\RecurringPostSchedule::query()->create([
+            'workspace_id' => $ws->id,
+            'user_id' => $user->id,
+            'title' => 'Caption awal',
+            'content' => 'Caption awal',
+            'targets' => [[
+                'account_id' => 'ig_priv:'.$igConn->id,
+                'platform' => 'instagram',
+                'publish_via' => 'aiograpi',
+                'content' => 'Override target lama',
+                'options' => ['format' => 'feed'],
+            ]],
+            'media_asset_ids' => $asset ? [$asset->id] : [],
+            'interval_minutes' => 0,
+            'start_at' => now()->addDays(2),
+            'max_runs' => 1,
+            'runs_count' => 0,
+            'status' => \App\Models\RecurringPostSchedule::STATUS_ACTIVE,
+            'next_run_at' => now()->addDays(2),
+        ]);
+
+        $this->patchJson('/api/posts/local_sched:'.$overrideSched->id, [
+            'content' => 'Override target baru',
+            'account_id' => 'ig_priv:'.$igConn->id,
+        ])->assertOk()->assertJsonPath('ok', true);
+
+        $this->getJson('/api/posts?q=Override+target+baru')
+            ->assertOk()
+            ->assertJsonCount(1, 'posts')
+            ->assertJsonPath('posts.0.content', 'Override target baru');
+
+        // 6. Duplicating a local Aiograpi post (scheduled) creates a new local schedule with inherited media & options
+        \Illuminate\Support\Facades\Storage::disk('local')->put('gallery_uploads/sched_thumb.png', base64_decode(
+            'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='
+        ));
+        config([
+            'services.aiograpi.base_url' => 'https://aiograpi.test',
+            'services.aiograpi.api_key' => 'aiograpi-test-key',
+        ]);
+        Http::fake([
+            'https://aiograpi.test/api/upload/photo' => Http::response([
+                'ok' => true,
+                'result' => ['id' => 'media-dup-1', 'code' => 'DupCode99'],
+            ], 200),
+            'https://api.tebar.app/*' => Http::response([], 500),
+        ]);
+
+        $this->postJson('/api/posts/duplicate', [
+            'source_post_id' => 'local_sched:'.$doneSched->id,
+            'account_id' => 'ig_priv:'.$igConn->id,
+            'publish_via' => 'aiograpi',
+            'content' => 'Duplikat terjadwal Aiograpi',
+            'account_ids' => ['ig_priv:'.$igConn->id],
+            'scheduled_at' => '2027-03-01T14:00',
+        ])->assertOk()->assertJsonPath('ok', true);
+
+        $this->assertDatabaseHas('recurring_post_schedules', [
+            'workspace_id' => $ws->id,
+            'content' => 'Duplikat terjadwal Aiograpi',
+            'status' => \App\Models\RecurringPostSchedule::STATUS_ACTIVE,
+        ]);
+
+        // 7. Duplicating a local Aiograpi post immediately dispatches via Aiograpi without calling api.tebar.app
+        $this->postJson('/api/posts/duplicate', [
+            'source_post_id' => 'local_sched:'.$doneSched->id,
+            'account_id' => 'ig_priv:'.$igConn->id,
+            'publish_via' => 'aiograpi',
+            'content' => 'Duplikat langsung Aiograpi',
+            'account_ids' => ['ig_priv:'.$igConn->id],
+            'scheduled_at' => null,
+        ])->assertOk()->assertJsonPath('ok', true);
+
+        Http::assertSent(fn ($req) => $req->url() === 'https://aiograpi.test/api/upload/photo');
+        Http::assertNotSent(fn ($req) => str_contains($req->url(), 'api.tebar.app/v1/posts'));
     }
 
     public function test_create_post_and_media_upload_endpoints_proxy_to_tebar_api(): void

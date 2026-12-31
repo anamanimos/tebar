@@ -1201,10 +1201,12 @@ class TebarPostService
             'publish_via_label' => $via === 'aiograpi' ? 'Aiograpi' : ($via === 'gowa' ? 'GOWA' : 'Lokal'),
             'is_local_schedule' => true,
             'schedule_interval_label' => (int) $schedule->interval_minutes > 0 ? $schedule->intervalHumanLabel() : null,
+            'target_options' => is_array($target['options'] ?? null) ? $target['options'] : [],
             'content' => $content,
             'type' => $postType,
             'type_label' => $typeLabel,
             'media_count' => $mediaCount,
+            'media_asset_ids' => $assetIds,
             'media_urls' => $mediaUrls,
             'thumb_url' => $thumbUrl,
             'status' => $rowStatus,
@@ -1324,11 +1326,34 @@ class TebarPostService
         }
 
         $updates = [];
+        $targetAccountId = trim((string) ($data['account_id'] ?? ''));
         if (array_key_exists('content', $data)) {
             $content = trim((string) $data['content']);
             $updates['content'] = $content !== '' ? $content : null;
             if ($content !== '') {
                 $updates['title'] = Str::limit($content, 90);
+            }
+
+            $targets = is_array($schedule->targets) ? $schedule->targets : [];
+            if ($targets !== []) {
+                $targetsChanged = false;
+                if (count($targets) === 1 && is_array($targets[0]) && array_key_exists('content', $targets[0])) {
+                    unset($targets[0]['content']);
+                    $targetsChanged = true;
+                } elseif (count($targets) > 1 && $targetAccountId !== '') {
+                    foreach ($targets as $idx => $tgt) {
+                        if (! is_array($tgt)) {
+                            continue;
+                        }
+                        if (trim((string) ($tgt['account_id'] ?? '')) === $targetAccountId) {
+                            $targets[$idx]['content'] = $content;
+                            $targetsChanged = true;
+                        }
+                    }
+                }
+                if ($targetsChanged) {
+                    $updates['targets'] = $targets;
+                }
             }
         }
         if (! empty($data['scheduled_at'])) {
