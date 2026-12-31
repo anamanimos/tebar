@@ -195,8 +195,11 @@
               <td>
                 @php
                   $statusDetail = $acc['expired_reason'] ?? (($acc['permission_issues_count'] ?? 0) > 0 ? $acc['permission_issues_count'] . ' izin perlu diperiksa' : null);
+                  $isIgReloginAcc = ($acc['platform'] ?? '') === 'instagram' && !empty($acc['has_aiograpi_connection']) && ($acc['status'] ?? 'active') !== 'active';
+                  $cleanAccHandle = ltrim(trim((string) ($acc['username'] ?? '')), '@');
+                  $reloginAccUrl = $isIgReloginAcc ? route('akun.index', array_filter(['connect' => 'instagram', 'relogin' => $cleanAccHandle !== '' && $cleanAccHandle !== '—' ? $cleanAccHandle : null])) : '';
                 @endphp
-                <span class="badge-status {{ $acc['badge_class'] }}{{ $statusDetail ? ' has-detail' : '' }}"@if($statusDetail) data-status-detail="{{ $statusDetail }}" data-status-title="Detail Status Akun" role="button" tabindex="0"@endif>
+                <span class="badge-status {{ $acc['badge_class'] }}{{ $statusDetail ? ' has-detail' : '' }}"@if($statusDetail) data-status-detail="{{ $statusDetail }}" data-status-title="Detail Status Akun"@if($isIgReloginAcc) data-relogin-ig-handle="{{ $cleanAccHandle }}" data-relogin-ig-session="{{ $acc['aiograpi_session_name'] ?? '' }}" data-relogin-url="{{ $reloginAccUrl }}"@endif role="button" tabindex="0"@endif>
                   <span class="dot"></span>
                   <span>{{ $acc['status_label'] }}</span>
                   @if($statusDetail)

@@ -348,6 +348,11 @@
         </td>`
       : `<td style="width:48px;"></td>`;
 
+    const isIgRelogin = acc.platform === "instagram" && Boolean(acc.has_aiograpi_connection) && acc.status !== "active";
+    const cleanHandle = String(acc.username || "").replace(/^@+/, "").trim();
+    const reloginAttrs = (statusDetail && isIgRelogin)
+      ? ` data-relogin-ig-handle="${escapeHtml(cleanHandle)}" data-relogin-ig-session="${escapeHtml(acc.aiograpi_session_name || "")}" data-relogin-url="/akun?connect=instagram${cleanHandle && cleanHandle !== "—" ? `&relogin=${encodeURIComponent(cleanHandle)}` : ""}"`
+      : "";
     const connList = Array.isArray(acc.connections) ? acc.connections : [];
     const connPillsHtml = connList.length > 0
       ? `<div class="akun-conn-pills">${connList.map((c, idx) => {
@@ -386,7 +391,7 @@
           <div class="connected-ago">${escapeHtml(acc.connected_at_relative)}</div>
         </td>
         <td>
-          <span class="badge-status ${escapeHtml(acc.badge_class)}${statusDetail ? " has-detail" : ""}"${statusDetail ? ` data-status-detail="${escapeHtml(statusDetail)}" data-status-title="Detail Status Akun" role="button" tabindex="0"` : ""}>
+          <span class="badge-status ${escapeHtml(acc.badge_class)}${statusDetail ? " has-detail" : ""}"${statusDetail ? ` data-status-detail="${escapeHtml(statusDetail)}" data-status-title="Detail Status Akun"${reloginAttrs} role="button" tabindex="0"` : ""}>
             <span class="dot"></span>
             <span>${escapeHtml(acc.status_label)}</span>
             ${statusDetail ? `<svg class="status-info-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>` : ""}
@@ -658,11 +663,23 @@
             <span>Hubungkan Aiograpi (Koneksi 2)</span>
           </button>`;
         } else {
+          const needsIgRelogin = acc.status !== "active" || acc.aiograpi_status !== "active";
+          const reloginBtnHtml = `<button type="button" class="action-dropdown-item" role="menuitem" data-akun-ig="relogin"${needsIgRelogin ? ' style="color:#b45309;font-weight:700;"' : ""}>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><polyline points="10 17 15 12 10 7"/><line x1="15" y1="12" x2="3" y2="12"/></svg>
+              <span>Login Ulang Instagram</span>
+            </button>`;
+          if (needsIgRelogin) {
+            igHtml += reloginBtnHtml;
+          }
           igHtml += `
             <button type="button" class="action-dropdown-item" role="menuitem" data-akun-ig="sync">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg>
               <span>Sync Sesi Aiograpi</span>
-            </button>
+            </button>`;
+          if (!needsIgRelogin) {
+            igHtml += reloginBtnHtml;
+          }
+          igHtml += `
             <button type="button" class="action-dropdown-item" role="menuitem" data-akun-ig="proxy">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
               <span>${acc.aiograpi_has_proxy ? 'Ubah Proxy (Terpasang)' : 'Atur Proxy (Residential)'}</span>
@@ -704,6 +721,11 @@
         window.__TEBAR_OPEN_IG_LINK__?.(acc);
       });
 
+      akunMenu.querySelector('[data-akun-ig="relogin"]')?.addEventListener("click", () => {
+        closeAkunMenu();
+        window.__TEBAR_OPEN_IG_RELOGIN__?.(acc);
+      });
+
       akunMenu.querySelector('[data-akun-ig="sync"]')?.addEventListener("click", async () => {
         closeAkunMenu();
         Swal.fire({ title: "Memeriksa Sesi...", text: "Menyinkronkan sesi Aiograpi...", allowOutsideClick: false, showConfirmButton: false, customClass: swalClass, didOpen: () => Swal.showLoading() });
@@ -712,8 +734,26 @@
           headers: { Accept: "application/json", "X-CSRF-TOKEN": csrfToken() },
         });
         const d = await r.json().catch(() => ({}));
-        await Swal.fire({ icon: r.ok && d.ok ? "success" : "error", title: r.ok && d.ok ? "Sesi Aktif" : "Sinkronisasi Gagal", text: d.message || "Selesai.", buttonsStyling: false, customClass: swalClass });
-        window.location.reload();
+        if (r.ok && d.ok) {
+          await Swal.fire({ icon: "success", title: "Sesi Aktif", text: d.message || "Selesai.", buttonsStyling: false, customClass: swalClass });
+          window.location.reload();
+        } else {
+          const resSync = await Swal.fire({
+            icon: "error",
+            title: "Perlu Login Ulang Instagram",
+            text: d.message || "Sesi Instagram berakhir. Silakan login ulang.",
+            showCancelButton: true,
+            confirmButtonText: "Login Ulang Instagram",
+            cancelButtonText: "Tutup",
+            buttonsStyling: false,
+            customClass: swalClass,
+          });
+          if (resSync.isConfirmed && window.__TEBAR_OPEN_IG_RELOGIN__) {
+            window.__TEBAR_OPEN_IG_RELOGIN__(acc);
+          } else {
+            window.location.reload();
+          }
+        }
       });
 
       akunMenu.querySelector('[data-akun-ig="proxy"]')?.addEventListener("click", async () => {
@@ -9277,12 +9317,19 @@
       const boxBorder = isDanger ? "#fecaca" : (isWarning ? "#fde68a" : "#e2e8f0");
       const boxColor = isDanger ? "#991b1b" : (isWarning ? "#92400e" : "#1e293b");
 
+      const reloginUrl = badge.getAttribute("data-relogin-url") || "";
+      const reloginHandle = badge.getAttribute("data-relogin-ig-handle") || "";
+      const reloginSession = badge.getAttribute("data-relogin-ig-session") || "";
+      const hasReloginAction = Boolean(reloginUrl || reloginSession || reloginHandle);
+
       if (typeof window.Swal !== "undefined") {
         window.Swal.fire({
           icon: isDanger ? "error" : (isWarning ? "warning" : "info"),
           title,
           html: `<div style="text-align:left;padding:12px 14px;border-radius:10px;background:${boxBg};border:1px solid ${boxBorder};color:${boxColor};font-size:13px;line-height:1.55;white-space:pre-wrap;word-break:break-word;max-height:360px;overflow-y:auto;">${escapeHtml(detail)}</div>`,
-          confirmButtonText: "Tutup",
+          showCancelButton: hasReloginAction,
+          confirmButtonText: hasReloginAction ? "Login Ulang Instagram" : "Tutup",
+          cancelButtonText: "Tutup",
           buttonsStyling: false,
           customClass: {
             popup: "tebar-swal-popup",
@@ -9292,6 +9339,13 @@
             confirmButton: "btn-primary",
             cancelButton: "btn-secondary",
           },
+        }).then((r) => {
+          if (!r.isConfirmed || !hasReloginAction) return;
+          if (typeof window.__TEBAR_OPEN_IG_RELOGIN__ === "function") {
+            window.__TEBAR_OPEN_IG_RELOGIN__(reloginSession || reloginHandle);
+          } else if (reloginUrl) {
+            window.location.href = reloginUrl;
+          }
         });
       }
     }

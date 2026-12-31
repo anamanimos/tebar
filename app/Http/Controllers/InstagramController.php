@@ -90,6 +90,7 @@ class InstagramController extends Controller
     {
         $validated = $request->validate([
             'workspace_id' => ['nullable', 'string', 'max:120'],
+            'session_name' => ['nullable', 'string', 'max:120'],
             'tebar_account_id' => ['nullable', 'string', 'max:120'],
             'tebar_username' => ['nullable', 'string', 'max:120'],
             'proxy' => ['nullable', 'string', 'max:255'],
@@ -104,17 +105,34 @@ class InstagramController extends Controller
             return response()->json(['ok' => false, 'message' => 'Anda tidak memiliki akses ke workspace ini.'], 403);
         }
 
+        $requestedSession = trim((string) ($validated['session_name'] ?? ''));
         $tebarHandle = ltrim(trim((string) ($validated['tebar_username'] ?? '')), '@');
-        $baseSeed = $tebarHandle !== '' ? 'ig_'.$tebarHandle : 'ig_'.Str::lower(Str::random(8));
-        $sessionName = $this->aiograpi->sanitizeSessionName($baseSeed);
-        if (InstagramConnection::query()->where('session_name', $sessionName)->exists()) {
-            $sessionName = $this->aiograpi->sanitizeSessionName($sessionName.'_'.Str::lower(Str::random(4)));
+        $proxyToUse = $validated['proxy'] ?? null;
+
+        if ($requestedSession !== '') {
+            $sessionName = $this->aiograpi->sanitizeSessionName($requestedSession);
+            $existing = InstagramConnection::query()->where('session_name', $sessionName)->first();
+            if ($existing) {
+                $existingWs = trim((string) ($existing->workspace_id ?? ''));
+                if ($existingWs !== '' && $workspaceId !== '' && $existingWs !== $workspaceId) {
+                    return response()->json(['ok' => false, 'message' => 'Session milik workspace lain.'], 403);
+                }
+                if (! $proxyToUse && $existing->proxy) {
+                    $proxyToUse = $existing->proxy;
+                }
+            }
+        } else {
+            $baseSeed = $tebarHandle !== '' ? 'ig_'.$tebarHandle : 'ig_'.Str::lower(Str::random(8));
+            $sessionName = $this->aiograpi->sanitizeSessionName($baseSeed);
+            if (InstagramConnection::query()->where('session_name', $sessionName)->exists()) {
+                $sessionName = $this->aiograpi->sanitizeSessionName($sessionName.'_'.Str::lower(Str::random(4)));
+            }
         }
 
         try {
             $ticketData = $this->aiograpi->createBrowserLoginTicket(
                 $sessionName,
-                $validated['proxy'] ?? null,
+                $proxyToUse,
                 120,
                 (int) ($validated['width'] ?? 1024),
                 (int) ($validated['height'] ?? 768),

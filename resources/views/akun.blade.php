@@ -175,8 +175,24 @@
               <td>
                 @php
                   $statusDetail = $acc['expired_reason'] ?? (($acc['permission_issues_count'] ?? 0) > 0 ? $acc['permission_issues_count'] . ' izin perlu diperiksa' : null);
+                  $isIgReloginAcc = ($acc['platform'] ?? '') === 'instagram' && !empty($acc['has_aiograpi_connection']) && ($acc['status'] ?? 'active') !== 'active';
+                  $cleanAccHandle = ltrim(trim((string) ($acc['username'] ?? '')), '@');
+                  $reloginAccUrl = $isIgReloginAcc ? route('akun.index', array_filter(['connect' => 'instagram', 'relogin' => $cleanAccHandle !== '' && $cleanAccHandle !== '—' ? $cleanAccHandle : null])) : '';
                 @endphp
-                <span class="badge-status {{ $acc['badge_class'] }}{{ $statusDetail ? ' has-detail' : '' }}"@if($statusDetail) data-status-detail="{{ $statusDetail }}" data-status-title="Detail Status Akun" role="button" tabindex="0"@endif>
+                <span
+                  class="badge-status {{ $acc['badge_class'] }}{{ $statusDetail ? ' has-detail' : '' }}"
+                  @if($statusDetail)
+                    data-status-detail="{{ $statusDetail }}"
+                    data-status-title="Detail Status Akun"
+                    @if($isIgReloginAcc)
+                      data-relogin-ig-handle="{{ $cleanAccHandle }}"
+                      data-relogin-ig-session="{{ $acc['aiograpi_session_name'] ?? '' }}"
+                      data-relogin-url="{{ $reloginAccUrl }}"
+                    @endif
+                    role="button"
+                    tabindex="0"
+                  @endif
+                >
                   <span class="dot"></span>
                   <span>{{ $acc['status_label'] }}</span>
                   @if($statusDetail)
@@ -270,6 +286,10 @@
 
       <!-- Step 2: Instagram (Aiograpi) Standalone -->
       <div class="modal-body" id="connect-step-instagram" style="display:none;gap:12px;">
+        <div id="ig-relogin-banner" style="display:none;padding:9px 12px;border-radius:10px;background:#eff6ff;border:1px solid #bfdbfe;color:#1e3a8a;font-size:12px;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+          <span id="ig-relogin-banner-text">Login ulang akun Instagram</span>
+          <button type="button" class="filter-clear-link" id="btn-ig-clear-relogin" style="font-size:11.5px;">Buat Sesi Baru Saja</button>
+        </div>
         @if (! $aiograpiConfigured)
           <div style="padding:10px 12px;border-radius:10px;background:#fffbeb;border:1px solid #fde68a;color:#92400e;font-size:12.5px;line-height:1.5;">
             Server Instagram (Aiograpi) belum dikonfigurasi.
@@ -1038,12 +1058,14 @@
 
           try {
             const linkTarget = opts.getLinkTarget?.() || null;
+            const reloginSession = opts.getReloginSession?.() || null;
             const proxy = proxyInput?.value.trim() || '';
             const res = await fetch(window.__TEBAR_IG_BROWSER_TICKET_URL__, {
               method: 'POST',
               headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-CSRF-TOKEN': csrf },
               body: JSON.stringify({
                 workspace_id: window.__TEBAR_ACTIVE_WORKSPACE_ID__ || '',
+                session_name: reloginSession || null,
                 tebar_account_id: linkTarget?.id || null,
                 tebar_username: linkTarget?.username ? String(linkTarget.username).replace(/^@/, '') : null,
                 proxy: proxy || null,
@@ -1194,6 +1216,25 @@
         return { stop };
       }
 
+      let reloginTargetAcc = null;
+      const reloginBannerEl = document.getElementById('ig-relogin-banner');
+      const reloginBannerTextEl = document.getElementById('ig-relogin-banner-text');
+
+      function setReloginTarget(accOrNull) {
+        reloginTargetAcc = accOrNull || null;
+        if (reloginBannerEl && reloginBannerTextEl) {
+          if (reloginTargetAcc) {
+            const handle = String(reloginTargetAcc.username || reloginTargetAcc.display_name || reloginTargetAcc.aiograpi_session_name || '').replace(/^@+/, '');
+            reloginBannerTextEl.innerHTML = `<strong>Login Ulang Instagram:</strong> <code>@${handle}</code> &middot; Sesi akan diperbarui ke koneksi yang sama.`;
+            reloginBannerEl.style.display = 'flex';
+          } else {
+            reloginBannerEl.style.display = 'none';
+          }
+        }
+      }
+
+      document.getElementById('btn-ig-clear-relogin')?.addEventListener('click', () => setReloginTarget(null));
+
       const mainBrowserCtrl = createWssBrowserLoginController({
         badgeId: 'ig-browser-status-badge',
         startBtnId: 'btn-ig-browser-start',
@@ -1212,6 +1253,7 @@
         reloadIgBtnId: 'btn-ig-browser-reload-ig',
         getErrorEl: () => igErrorEl,
         getLinkTarget: () => null,
+        getReloginSession: () => reloginTargetAcc?.aiograpi_session_name || null,
       });
 
       function showIgError(msg) {
@@ -1400,9 +1442,13 @@
       });
 
       async function sendIgConnectRequest(extraPayload, linkTarget = null) {
+        const activeSessionReuse = !linkTarget && reloginTargetAcc?.aiograpi_session_name ? reloginTargetAcc.aiograpi_session_name : null;
         let res;
         if (extraPayload instanceof FormData) {
           extraPayload.append('workspace_id', window.__TEBAR_ACTIVE_WORKSPACE_ID__ || '');
+          if (activeSessionReuse && !extraPayload.get('session_name')) {
+            extraPayload.append('session_name', activeSessionReuse);
+          }
           if (linkTarget?.id) extraPayload.append('tebar_account_id', linkTarget.id);
           if (linkTarget?.username) extraPayload.append('tebar_username', String(linkTarget.username).replace(/^@/, ''));
 
@@ -1417,6 +1463,7 @@
             headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-CSRF-TOKEN': csrf },
             body: JSON.stringify({
               ...extraPayload,
+              session_name: extraPayload?.session_name || activeSessionReuse || undefined,
               workspace_id: window.__TEBAR_ACTIVE_WORKSPACE_ID__ || '',
               tebar_account_id: linkTarget?.id || null,
               tebar_username: linkTarget?.username ? String(linkTarget.username).replace(/^@/, '') : null,
@@ -1496,16 +1543,37 @@
         }
       });
 
-      function openIgStep() {
+      function openIgStep(reloginAcc = null) {
+        setReloginTarget(reloginAcc);
         populateIgExportOptions();
         switchIgTab('browser');
         showStep(stepIg);
         modal?.classList.add('open');
       }
 
-      document.getElementById('btn-choose-ig-aiograpi')?.addEventListener('click', openIgStep);
+      window.__TEBAR_OPEN_IG_RELOGIN__ = (accOrKey) => {
+        let targetAcc = null;
+        if (accOrKey && typeof accOrKey === 'object') {
+          targetAcc = accOrKey;
+        } else if (typeof accOrKey === 'string' && accOrKey.trim() !== '') {
+          const needle = accOrKey.trim().replace(/^@+/, '').toLowerCase();
+          const rawList = Array.isArray(window.__TEBAR_DATA__?.accounts) ? window.__TEBAR_DATA__.accounts : [];
+          targetAcc = rawList.find((a) => (
+            a.platform === 'instagram'
+            && a.has_aiograpi_connection
+            && (
+              String(a.username || '').replace(/^@+/, '').toLowerCase() === needle
+              || String(a.aiograpi_session_name || '').toLowerCase() === needle
+            )
+          )) || null;
+        }
+        openIgStep(targetAcc);
+      };
+
+      document.getElementById('btn-choose-ig-aiograpi')?.addEventListener('click', () => openIgStep(reloginTargetAcc));
       document.getElementById('btn-ig-back')?.addEventListener('click', () => {
         mainBrowserCtrl?.stop();
+        setReloginTarget(null);
         if (modalCard) modalCard.style.maxWidth = '500px';
         showStep(step1);
       });
@@ -1736,18 +1804,20 @@
       const extNameEl = document.getElementById('connect-external-platform-name');
       const extPlatformLabels = { threads: 'Threads', facebook: 'Facebook', tiktok: 'TikTok' };
 
-      function openConnectTarget(target) {
+      function openConnectTarget(target, reloginKey = '') {
         const key = String(target || '').toLowerCase().trim();
+        if (key === 'instagram') {
+          window.__TEBAR_OPEN_IG_RELOGIN__?.(reloginKey || null);
+          return;
+        }
         if (extNoteEl) {
           extNoteEl.style.display = extPlatformLabels[key] ? 'flex' : 'none';
           if (extNameEl && extPlatformLabels[key]) {
             extNameEl.textContent = extPlatformLabels[key];
           }
         }
-        document.getElementById('btn-open-connect-modal')?.click();
-        if (key === 'instagram') {
-          document.getElementById('btn-choose-ig-aiograpi')?.click();
-        } else if (key === 'whatsapp') {
+        openModal();
+        if (key === 'whatsapp') {
           document.getElementById('btn-choose-wa-direct')?.click();
         }
       }
@@ -1759,9 +1829,18 @@
         });
       });
 
-      const initialConnect = new URLSearchParams(window.location.search).get('connect');
+      document.querySelectorAll('[data-sidebar-relogin-ig]').forEach((el) => {
+        el.addEventListener('click', (e) => {
+          e.preventDefault();
+          openConnectTarget('instagram', el.getAttribute('data-sidebar-relogin-ig') || '');
+        });
+      });
+
+      const urlParams = new URLSearchParams(window.location.search);
+      const initialConnect = urlParams.get('connect');
+      const initialRelogin = urlParams.get('relogin') || '';
       if (initialConnect) {
-        openConnectTarget(initialConnect);
+        openConnectTarget(initialConnect, initialRelogin);
       }
     })();
   </script>

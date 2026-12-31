@@ -233,10 +233,20 @@
                     ? $rawHandle
                     : trim((string) ($acc['display_name'] ?? 'Akun'));
                 $isInactive = ($acc['status'] ?? 'active') !== 'active';
+                $isIgRelogin = $platKey === 'instagram' && $isInactive;
+                $sidebarAccHref = $isIgRelogin
+                    ? route('akun.index', array_filter([
+                        'connect' => 'instagram',
+                        'relogin' => $rawHandle !== '' && $rawHandle !== '—' ? $rawHandle : null,
+                    ]))
+                    : route('akun.index').'/';
               @endphp
               <a
-                href="{{ route('akun.index') }}/"
+                href="{{ $sidebarAccHref }}"
                 class="sidebar-account-item {{ $isInactive ? 'is-inactive' : '' }}"
+                @if ($isIgRelogin)
+                  data-sidebar-relogin-ig="{{ $rawHandle !== '' && $rawHandle !== '—' ? $rawHandle : '' }}"
+                @endif
                 title="{{ $accLabel }} &middot; {{ $acc['platform_label'] ?? ucfirst($platKey) }} ({{ $acc['status_label'] ?? 'Terhubung' }})"
               >
                 <span class="sidebar-acc-avatar-wrap">

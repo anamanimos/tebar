@@ -319,8 +319,12 @@
               <td>
                 @php
                   $errTxt = trim((string) ($item['error_text'] ?? ''));
+                  $logCleanHandle = ltrim(trim((string) ($item['account_handle'] ?? '')), '@');
+                  $logReloginUrl = ($item['category'] === 'ig_automation' && $item['status_norm'] === 'failed' && $logCleanHandle !== '')
+                    ? route('akun.index', ['connect' => 'instagram', 'relogin' => $logCleanHandle])
+                    : '';
                 @endphp
-                <span class="badge-status {{ $statusClass }}{{ $errTxt !== '' ? ' has-detail' : '' }}"@if($errTxt !== '') data-status-detail="{{ $errTxt }}" data-status-title="Alasan Gagal / Detail Error" role="button" tabindex="0"@endif>
+                <span class="badge-status {{ $statusClass }}{{ $errTxt !== '' ? ' has-detail' : '' }}"@if($errTxt !== '') data-status-detail="{{ $errTxt }}" data-status-title="Alasan Gagal / Detail Error"@if($logReloginUrl !== '') data-relogin-url="{{ $logReloginUrl }}" data-relogin-ig-handle="{{ $logCleanHandle }}"@endif role="button" tabindex="0"@endif>
                   <span class="dot"></span>
                   <span>{{ $item['status_label'] }}</span>
                   @if ($errTxt !== '')
@@ -658,8 +662,12 @@
                   : '';
                 const jsonAttr = esc(JSON.stringify(item));
                 const errDetail = String(item.error_text || '').trim();
+                const cleanLogHandle = String(item.account_handle || '').replace(/^@+/, '').trim();
+                const reloginAttr = (item.category === 'ig_automation' && item.status_norm === 'failed' && cleanLogHandle)
+                  ? ` data-relogin-url="/akun?connect=instagram&relogin=${encodeURIComponent(cleanLogHandle)}" data-relogin-ig-handle="${esc(cleanLogHandle)}"`
+                  : '';
                 const infoSvg = errDetail ? '<svg class="status-info-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>' : '';
-                const detAttrs = errDetail ? ` data-status-detail="${esc(errDetail)}" data-status-title="Alasan Gagal / Detail Error" role="button" tabindex="0"` : '';
+                const detAttrs = errDetail ? ` data-status-detail="${esc(errDetail)}" data-status-title="Alasan Gagal / Detail Error"${reloginAttr} role="button" tabindex="0"` : '';
                 return `
                   <tr>
                     <td style="white-space:nowrap;"><div class="connected-date">${esc(item.timestamp_wib)}</div></td>

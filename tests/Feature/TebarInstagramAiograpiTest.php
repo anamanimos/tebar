@@ -791,4 +791,138 @@ class TebarInstagramAiograpiTest extends TestCase
         Http::assertSent(fn ($req) => str_ends_with($req->url(), '/api/call/user_info')
             && ! array_key_exists('use_cache', (array) ($req['kwargs'] ?? [])));
     }
+
+    public function test_inactive_instagram_relogin_routes_directly_to_instagram_and_reuses_existing_session(): void
+    {
+        $admin = User::factory()->admin()->create();
+        $this->actingAs($admin);
+
+        $ws = Workspace::query()->create([
+            'id' => 'ws-ig-relogin',
+            'name' => 'Seragam Malang',
+            'is_default' => true,
+        ]);
+        $this->session(['tebar_profile_id' => $ws->id]);
+
+        config([
+            'services.tebar.base_url' => 'https://api.tebar.app/v1',
+            'services.tebar.api_key' => 'tb_live_key',
+            'services.tebar.profile_id' => $ws->id,
+            'services.aiograpi.base_url' => 'https://aiograpi.nams.my.id',
+            'services.aiograpi.api_key' => 'aio_test_key',
+        ]);
+
+        $conn = InstagramConnection::query()->create([
+            'workspace_id' => $ws->id,
+            'user_id' => $admin->id,
+            'session_name' => 'ig_uah9pbna',
+            'ig_user_id' => '40145064455',
+            'username' => 'konveksibajuimlek',
+            'display_name' => 'ig_uah9pbna',
+            'proxy' => 'http://proxy-saved:8080',
+            'status' => 'expired',
+            'last_error' => 'PhotoNotUpload: user_has_logged_out (logout_reason=9)',
+            'cooldown_until' => now()->addMinutes(15),
+        ]);
+
+        \App\Models\IgAutomationLog::query()->create([
+            'instagram_connection_id' => $conn->id,
+            'workspace_id' => $ws->id,
+            'event_type' => 'session.issue',
+            'actor_username' => 'konveksibajuimlek',
+            'incoming_text' => 'upload:/api/upload/photo · PhotoNotUpload',
+            'status' => 'failed',
+            'error_message' => '[PhotoNotUpload] user_has_logged_out',
+            'executed_at' => now(),
+        ]);
+
+        Http::fake([
+            'https://api.tebar.app/v1/*' => Http::response(['data' => []], 200),
+            'https://aiograpi.nams.my.id/api/auth/browser-login/ticket' => Http::response([
+                'ok' => true,
+                'ticket' => 'ticket-reuse-123',
+                'session_name' => 'ig_uah9pbna',
+                'expires_in' => 120,
+            ], 200),
+            'https://aiograpi.nams.my.id/api/auth/login_by_sessionid' => Http::response([
+                'ok' => true,
+                'session_name' => 'ig_uah9pbna',
+                'user_id' => 40145064455,
+            ], 200),
+            'https://aiograpi.nams.my.id/api/session/export*' => Http::response([
+                'session_name' => 'ig_uah9pbna',
+                'settings' => [
+                    'uuids' => ['uuid' => 'u-relogin'],
+                    'cookies' => ['sessionid' => 'new-cookie-999'],
+                ],
+            ], 200),
+            'https://aiograpi.nams.my.id/api/call/account_info' => Http::response([
+                'ok' => true,
+                'method' => 'account_info',
+                'result' => [
+                    'pk' => '40145064455',
+                    'username' => 'konveksibajuimlek',
+                    'full_name' => 'Konveksi Baju Imlek',
+                    'profile_pic_url' => 'https://cdn.example.com/imlek.jpg',
+                ],
+            ], 200),
+        ]);
+
+        $expectedReloginUrl = htmlspecialchars(
+            route('akun.index', ['connect' => 'instagram', 'relogin' => 'konveksibajuimlek']),
+            ENT_QUOTES,
+            'UTF-8'
+        );
+
+        // 1. Direct /akun?connect=instagram&relogin=konveksibajuimlek + sidebar & table relogin hooks
+        $this->get('/akun?connect=instagram&relogin=konveksibajuimlek')
+            ->assertOk()
+            ->assertSee('data-sidebar-relogin-ig="konveksibajuimlek"', false)
+            ->assertSee('data-relogin-ig-handle="konveksibajuimlek"', false)
+            ->assertSee('data-relogin-ig-session="ig_uah9pbna"', false)
+            ->assertSee('data-relogin-url="'.$expectedReloginUrl.'"', false)
+            ->assertSee('id="ig-relogin-banner"', false)
+            ->assertSee('window.__TEBAR_OPEN_IG_RELOGIN__', false);
+
+        // 2. /home and /logs badges also expose direct relogin URL & handle
+        $this->get('/')
+            ->assertOk()
+            ->assertSee('data-relogin-ig-handle="konveksibajuimlek"', false)
+            ->assertSee('data-relogin-url="'.$expectedReloginUrl.'"', false);
+
+        $this->get('/logs')
+            ->assertOk()
+            ->assertSee('data-relogin-ig-handle="konveksibajuimlek"', false)
+            ->assertSee('data-relogin-url="'.$expectedReloginUrl.'"', false);
+
+        // 3. Browser login ticket reuses existing session_name & saved proxy
+        $this->postJson('/api/instagram/browser-login/ticket', [
+            'workspace_id' => $ws->id,
+            'session_name' => 'ig_uah9pbna',
+        ])->assertOk()
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('session_name', 'ig_uah9pbna');
+
+        Http::assertSent(fn ($req) => str_ends_with($req->url(), '/api/auth/browser-login/ticket')
+            && $req['session_name'] === 'ig_uah9pbna'
+            && $req['proxy'] === 'http://proxy-saved:8080');
+
+        // 4. Re-connecting via sessionid updates existing row in place without duplication
+        $this->postJson('/api/instagram/connect', [
+            'mode' => 'sessionid',
+            'sessionid' => '40145064455%3Anewsecret%3A2',
+            'session_name' => 'ig_uah9pbna',
+            'workspace_id' => $ws->id,
+        ])->assertCreated()
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('session_name', 'ig_uah9pbna');
+
+        $this->assertSame(1, InstagramConnection::query()->where('workspace_id', $ws->id)->count());
+        $conn->refresh();
+        $this->assertSame('active', $conn->status);
+        $this->assertNull($conn->last_error);
+        $this->assertNull($conn->cooldown_until);
+        $this->assertSame('Konveksi Baju Imlek', $conn->display_name);
+        $this->assertSame('new-cookie-999', $conn->session_settings['cookies']['sessionid'] ?? null);
+    }
 }
