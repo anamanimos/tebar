@@ -121,7 +121,7 @@
             <span class="bulk-hud-label" style="color:#5b21b6;">Generate Gambar (Opsional)</span>
             <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-top:2px;">
               <strong class="bulk-hud-value" style="color:#4c1d95;margin-top:0;"><span id="bulk-hud-gemini-count">0</span> gambar</strong>
-              <a href="https://share.gemini.google/tRpSL2MK0UQl" target="_blank" rel="noopener noreferrer" style="font-size:11px;font-weight:700;color:#6d28d9;text-decoration:underline;white-space:nowrap;">Gemini Canvas &nearr;</a>
+              <a href="https://share.gemini.google/KDmZIiXytLbB" target="_blank" rel="noopener noreferrer" style="font-size:11px;font-weight:700;color:#6d28d9;text-decoration:underline;white-space:nowrap;">Gemini Canvas &nearr;</a>
             </div>
             <span style="display:block;font-size:10.5px;color:#5b21b6;margin-top:3px;line-height:1.35;">Download <code>.ZIP</code> di link ini lalu upload via <strong>Upload Gambar Bulk</strong>.</span>
           </div>
@@ -530,9 +530,9 @@
       <div id="bulk-step5-gemini-notice" style="padding:12px 20px;border-top:1px solid var(--border-subtle);background:#f8fafc;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;font-size:12px;color:#334155;">
         <div style="display:flex;align-items:center;gap:8px;min-width:0;flex:1;">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#6d28d9" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;"><path d="M12 3l1.9 4.7L18.6 9.6l-4.7 1.9L12 16.2l-1.9-4.7L5.4 9.6l4.7-1.9L12 3z"/><path d="M5 17l.9 2.1L8 20l-2.1.9L5 23l-.9-2.1L2 20l2.1-.9L5 17z"/></svg>
-          <span><strong>Info Gemini Canvas:</strong> Generate gambar (<strong id="bulk-step5-gemini-count">0</strong> gambar) dapat dilakukan di <a href="https://share.gemini.google/tRpSL2MK0UQl" target="_blank" rel="noopener noreferrer" style="font-weight:600;color:var(--primary);text-decoration:underline;">https://share.gemini.google/tRpSL2MK0UQl</a>, lalu <strong>Download Semua (.ZIP)</strong> dan upload lewat <strong>Upload Gambar Bulk (.ZIP / Foto)</strong> agar langsung diterapkan merata.</span>
+          <span><strong>Info Gemini Canvas:</strong> Generate gambar (<strong id="bulk-step5-gemini-count">0</strong> gambar) dapat dilakukan di <a href="https://share.gemini.google/KDmZIiXytLbB" target="_blank" rel="noopener noreferrer" style="font-weight:600;color:var(--primary);text-decoration:underline;">https://share.gemini.google/KDmZIiXytLbB</a>, lalu <strong>Download Semua (.ZIP)</strong> dan upload lewat <strong>Upload Gambar Bulk (.ZIP / Foto)</strong> agar langsung diterapkan merata.</span>
         </div>
-        <a href="https://share.gemini.google/tRpSL2MK0UQl" target="_blank" rel="noopener noreferrer" class="btn-secondary" style="height:30px;font-size:12px;white-space:nowrap;">Buka Gemini Canvas &nearr;</a>
+        <a href="https://share.gemini.google/KDmZIiXytLbB" target="_blank" rel="noopener noreferrer" class="btn-secondary" style="height:30px;font-size:12px;white-space:nowrap;">Buka Gemini Canvas &nearr;</a>
       </div>
     </section>
 
@@ -637,7 +637,7 @@
           <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
             <input type="text" id="bulk-canvas-share-url" class="field-control font-mono" readonly value="" style="flex:1;min-width:220px;height:36px;font-size:12px;background:#fff;" onclick="this.select()" />
             <button type="button" class="btn-primary" id="btn-bulk-canvas-copy-url" style="height:36px;padding:0 13px;font-size:12px;">Salin Link</button>
-            <a href="https://share.gemini.google/tRpSL2MK0UQl" target="_blank" rel="noopener noreferrer" class="btn-secondary" style="height:36px;padding:0 12px;font-size:12px;white-space:nowrap;">Buka Google Canvas &nearr;</a>
+            <a href="https://share.gemini.google/KDmZIiXytLbB" target="_blank" rel="noopener noreferrer" class="btn-secondary" style="height:36px;padding:0 12px;font-size:12px;white-space:nowrap;">Buka Google Canvas &nearr;</a>
           </div>
           <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
             <span style="font-size:11.5px;font-weight:600;color:#1e3a8a;min-width:96px;">Token Upload:</span>

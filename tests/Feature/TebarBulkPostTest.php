@@ -71,7 +71,7 @@ class TebarBulkPostTest extends TestCase
             ->assertSee('Tambahkan Gambar lewat Google Canvas')
             ->assertSee('id="bulk-google-canvas-modal"', false)
             ->assertSee('id="gallery-picker-modal"', false)
-            ->assertSee('https://share.gemini.google/tRpSL2MK0UQl')
+            ->assertSee('https://share.gemini.google/KDmZIiXytLbB')
             ->assertSee('id="bulk-hud-gemini-count"', false)
             ->assertSee('id="bulk-step5-gemini-count"', false)
             ->assertSee('accept="image/*,.zip,application/zip"', false)
