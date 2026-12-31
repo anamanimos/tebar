@@ -175,6 +175,20 @@ class TebarPostsTest extends TestCase
             ->assertJsonPath('posts.1.can_cancel', true)
             ->assertJsonPath('posts.1.permalink', null);
 
+        // Multi-select account filtering & account filter counts
+        $this->getJson('/api/posts?accounts=acc-2')
+            ->assertOk()
+            ->assertJsonCount(1, 'posts')
+            ->assertJsonPath('posts.0.account_id', 'acc-2')
+            ->assertJsonPath('filter_counts.accounts.acc-1', 1)
+            ->assertJsonPath('filter_counts.accounts.acc-2', 1);
+
+        $this->getJson('/api/posts?counts_only=1')
+            ->assertOk()
+            ->assertJsonPath('ok', true)
+            ->assertJsonPath('filter_counts.accounts.acc-1', 1)
+            ->assertJsonPath('filter_counts.account_meta.acc-2.key', 'acc-2');
+
         // Verify SSR HTML: no Platform column, avatar-platform-badge present, blank action header, dropdown triggers
         $html = $this->get('/posts')->assertOk()->getContent();
         $this->assertStringNotContainsString('data-post-sort="platform"', $html);

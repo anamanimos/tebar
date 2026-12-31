@@ -20,14 +20,14 @@
 
 <!-- Multiselect Filter Modal -->
 <div class="modal-backdrop" id="multiselect-filter-modal" role="dialog" aria-modal="true" aria-labelledby="filter-modal-title">
-  <div class="modal-card" style="max-width:500px;">
+  <div class="modal-card" style="max-width:560px;">
     <div class="modal-head">
       <h3 id="filter-modal-title">{{ $modalTitle ?? 'Filter Data' }}</h3>
       <button type="button" class="btn-icon" style="width:30px;height:30px;" id="btn-close-filter-modal" aria-label="Tutup">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
       </button>
     </div>
-    <div class="modal-body" id="filter-modal-sections"></div>
+    <div class="modal-body" id="filter-modal-sections" style="max-height:68vh;overflow-y:auto;"></div>
     <div class="modal-foot" style="justify-content:space-between;">
       <button type="button" class="btn-secondary" id="btn-reset-filters">Reset Filter</button>
       <div style="display:flex;gap:8px;">

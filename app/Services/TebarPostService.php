@@ -945,6 +945,7 @@ class TebarPostService
     private function hasActiveFilters(array $filters): bool
     {
         return ! empty($filters['platforms'])
+            || ! empty($filters['accounts'])
             || ! empty($filters['statuses'])
             || ! empty($filters['schedules'])
             || trim((string) ($filters['q'] ?? '')) !== '';
@@ -962,13 +963,17 @@ class TebarPostService
         }
 
         $platforms = array_values(array_filter(array_map('strval', (array) ($filters['platforms'] ?? []))));
+        $accounts = array_values(array_filter(array_map('strval', (array) ($filters['accounts'] ?? []))));
         $statuses = array_values(array_filter(array_map('strval', (array) ($filters['statuses'] ?? []))));
         $schedules = array_values(array_filter(array_map('strval', (array) ($filters['schedules'] ?? []))));
         $search = mb_strtolower(trim((string) ($filters['q'] ?? '')));
 
         $allRows = is_array($allResult['posts'] ?? null) ? $allResult['posts'] : [];
-        $filtered = array_values(array_filter($allRows, function (array $row) use ($platforms, $statuses, $schedules, $search): bool {
+        $filtered = array_values(array_filter($allRows, function (array $row) use ($platforms, $accounts, $statuses, $schedules, $search): bool {
             if ($platforms !== [] && ! in_array((string) ($row['platform'] ?? ''), $platforms, true)) {
+                return false;
+            }
+            if ($accounts !== [] && ! in_array((string) ($row['account_id'] ?? ''), $accounts, true)) {
                 return false;
             }
             if ($statuses !== [] && ! in_array((string) ($row['status'] ?? ''), $statuses, true)) {
@@ -1033,12 +1038,20 @@ class TebarPostService
 
     /**
      * @param  array<int, array<string, mixed>>  $rows
-     * @return array{platforms: array<string, int>, statuses: array<string, int>, schedules: array<string, int>}
+     * @return array{
+     *   platforms: array<string, int>,
+     *   accounts: array<string, int>,
+     *   account_meta: array<string, array{key: string, label: string, platform: string, platform_label: string}>,
+     *   statuses: array<string, int>,
+     *   schedules: array<string, int>
+     * }
      */
     private function computeFilterCounts(array $rows): array
     {
         $counts = [
             'platforms' => [],
+            'accounts' => [],
+            'account_meta' => [],
             'statuses' => [],
             'schedules' => ['scheduled' => 0, 'unscheduled' => 0],
         ];
@@ -1047,6 +1060,24 @@ class TebarPostService
             $plat = (string) ($row['platform'] ?? '');
             if ($plat !== '') {
                 $counts['platforms'][$plat] = ($counts['platforms'][$plat] ?? 0) + 1;
+            }
+            $accId = trim((string) ($row['account_id'] ?? ''));
+            if ($accId !== '') {
+                $counts['accounts'][$accId] = ($counts['accounts'][$accId] ?? 0) + 1;
+                if (! isset($counts['account_meta'][$accId])) {
+                    $uname = trim((string) ($row['username'] ?? ''));
+                    $dname = trim((string) ($row['display_name'] ?? ''));
+                    $platLabel = trim((string) ($row['platform_label'] ?? ''));
+                    $namePart = ($uname !== '' && $uname !== '—') ? $uname : $dname;
+                    $counts['account_meta'][$accId] = [
+                        'key' => $accId,
+                        'label' => $namePart !== ''
+                            ? ($platLabel !== '' ? "{$namePart} · {$platLabel}" : $namePart)
+                            : $accId,
+                        'platform' => $plat,
+                        'platform_label' => $platLabel,
+                    ];
+                }
             }
             $st = (string) ($row['status'] ?? '');
             if ($st !== '') {

@@ -76,6 +76,7 @@
   const postsState = {
     search: "",
     platforms: [],
+    accounts: [],
     statuses: initialStatus.slice(),
     schedules: [],
     sortKey: "scheduled_ts",
@@ -127,13 +128,19 @@
     if (!openBtn || !modal || !sectionsEl) return { syncIndicators: () => {}, refreshCounts: () => {} };
 
     let draft = {};
+    const groupSearchTerms = {};
+
+    function resolveGroupOptions(g) {
+      return typeof g.getOptions === "function" ? g.getOptions(draft) : (g.options || []);
+    }
 
     function syncIndicators() {
       const activeChips = [];
       config.groups.forEach((g) => {
+        const opts = resolveGroupOptions(g);
         const selected = config.state[g.stateKey] || [];
         selected.forEach((val) => {
-          const opt = g.options.find((o) => o.key === val);
+          const opt = opts.find((o) => o.key === val);
           activeChips.push({
             stateKey: g.stateKey,
             value: val,
@@ -182,34 +189,62 @@
       sectionsEl.innerHTML = config.groups
         .map((g) => {
           const selected = draft[g.stateKey] || [];
-          const optionsHtml = g.options
-            .map((opt) => {
-              const customCnt = typeof config.getCount === "function" ? config.getCount(g, opt, items) : null;
-              const cnt = customCnt !== null && customCnt !== undefined
-                ? customCnt
-                : items.filter((item) => item[g.itemField] === opt.key).length;
-              const isChecked = selected.includes(opt.key);
-              return `
-                <label class="filter-check-pill ${isChecked ? "checked" : ""}">
-                  <input type="checkbox" data-filter-group="${escapeHtml(g.stateKey)}" value="${escapeHtml(opt.key)}" ${isChecked ? "checked" : ""} />
-                  <span>${escapeHtml(opt.label)}</span>
-                  <span class="filter-check-count">${cnt}</span>
-                </label>
-              `;
-            })
-            .join("");
+          const opts = resolveGroupOptions(g);
+          const q = String(groupSearchTerms[g.stateKey] || "").trim().toLowerCase();
+          const filteredOpts = q
+            ? opts.filter((opt) => `${opt.label || ""} ${opt.searchText || ""}`.toLowerCase().includes(q))
+            : opts;
+          const optionsHtml = filteredOpts.length > 0
+            ? filteredOpts
+                .map((opt) => {
+                  const customCnt = typeof config.getCount === "function" ? config.getCount(g, opt, items) : null;
+                  const cnt = customCnt !== null && customCnt !== undefined
+                    ? customCnt
+                    : items.filter((item) => item[g.itemField] === opt.key).length;
+                  const isChecked = selected.includes(opt.key);
+                  return `
+                    <label class="filter-check-pill ${isChecked ? "checked" : ""}">
+                      <input type="checkbox" data-filter-group="${escapeHtml(g.stateKey)}" value="${escapeHtml(opt.key)}" ${isChecked ? "checked" : ""} />
+                      <span>${escapeHtml(opt.label)}</span>
+                      <span class="filter-check-count">${cnt}</span>
+                    </label>
+                  `;
+                })
+                .join("")
+            : `<span style="font-size:12px;color:var(--muted-text);padding:4px 0;">${escapeHtml(g.emptyText || "Tidak ada opsi tersedia.")}</span>`;
+
+          const showSearch = Boolean(g.searchable && opts.length > 5);
+          const searchHtml = showSearch
+            ? `<input type="search" class="filter-group-search" data-filter-group-search="${escapeHtml(g.stateKey)}" value="${escapeHtml(groupSearchTerms[g.stateKey] || "")}" placeholder="${escapeHtml(g.searchPlaceholder || "Cari...")}" autocomplete="off" />`
+            : "";
+          const scrollCls = opts.length > 8 ? " is-scrollable" : "";
 
           return `
             <div class="filter-modal-section">
               <div class="filter-section-head">
-                <span class="filter-section-title">${escapeHtml(g.title)}</span>
+                <span class="filter-section-title">${escapeHtml(g.title)}${opts.length > 0 ? ` (${opts.length})` : ""}</span>
                 <button type="button" class="filter-clear-link" data-clear-group="${escapeHtml(g.stateKey)}">Kosongkan</button>
               </div>
-              <div class="filter-options-grid">${optionsHtml}</div>
+              ${searchHtml}
+              <div class="filter-options-grid${scrollCls}" data-filter-grid="${escapeHtml(g.stateKey)}">${optionsHtml}</div>
             </div>
           `;
         })
         .join("");
+
+      sectionsEl.querySelectorAll("[data-filter-group-search]").forEach((inp) => {
+        inp.addEventListener("input", () => {
+          const gk = inp.getAttribute("data-filter-group-search");
+          const caretPos = inp.selectionStart;
+          groupSearchTerms[gk] = inp.value;
+          renderModalSections();
+          const refreshed = sectionsEl.querySelector(`[data-filter-group-search="${gk}"]`);
+          if (refreshed) {
+            refreshed.focus();
+            if (typeof caretPos === "number") refreshed.setSelectionRange(caretPos, caretPos);
+          }
+        });
+      });
 
       sectionsEl.querySelectorAll('input[type="checkbox"][data-filter-group]').forEach((cb) => {
         cb.addEventListener("change", () => {
@@ -1042,6 +1077,7 @@
     const q = postsState.search.trim().toLowerCase();
     const filtered = posts.filter((post) => {
       if (postsState.platforms.length > 0 && !postsState.platforms.includes(post.platform)) return false;
+      if (postsState.accounts.length > 0 && !postsState.accounts.includes(String(post.account_id || ""))) return false;
       if (postsState.statuses.length > 0 && !postsState.statuses.includes(post.status)) return false;
       if (postsState.schedules.length > 0 && !postsState.schedules.includes(post.schedule_state || "unscheduled")) return false;
       if (q) {
@@ -1414,21 +1450,86 @@
 
     const hasServerFilters = () =>
       postsState.platforms.length > 0 ||
+      postsState.accounts.length > 0 ||
       postsState.statuses.length > 0 ||
       postsState.schedules.length > 0 ||
       postsState.search.trim() !== "";
 
-    createMultiselectFilter({
+    function buildPostAccountOptions() {
+      const byId = new Map();
+      const upsert = (id, label, searchText, sortPlat) => {
+        const cleanId = String(id || "").trim();
+        if (!cleanId) return;
+        if (!byId.has(cleanId)) {
+          byId.set(cleanId, {
+            key: cleanId,
+            label: label || cleanId,
+            searchText: searchText || label || cleanId,
+            sortPlat: sortPlat || "",
+          });
+        }
+      };
+
+      const accList = Array.isArray(payload.accounts) ? payload.accounts : [];
+      accList.forEach((acc) => {
+        const id = String(acc?.id || "");
+        if (!id) return;
+        if (acc.has_tebar_connection === false && (id.startsWith("ig_priv:") || id.startsWith("wa:") || id.startsWith("wa_nl:"))) {
+          return;
+        }
+        const uname = String(acc.username || "").trim();
+        const dname = String(acc.display_name || "").trim();
+        const platLabel = String(acc.platform_label || acc.platform || "").trim();
+        const primary = uname && uname !== "—" ? uname : (dname || id);
+        const label = platLabel ? `${primary} · ${platLabel}` : primary;
+        upsert(id, label, `${primary} ${dname} ${platLabel}`, platLabel);
+      });
+
+      const metaMap = globalFilterCounts?.account_meta;
+      if (metaMap && typeof metaMap === "object") {
+        Object.values(metaMap).forEach((m) => {
+          if (m && m.key) upsert(m.key, m.label, `${m.label} ${m.platform_label || ""}`, m.platform_label || "");
+        });
+      }
+
+      posts.forEach((p) => {
+        const aid = String(p?.account_id || "").trim();
+        if (!aid) return;
+        const uname = String(p.username || "").trim();
+        const dname = String(p.display_name || "").trim();
+        const platLabel = String(p.platform_label || p.platform || "").trim();
+        const primary = uname && uname !== "—" ? uname : (dname || aid);
+        const label = platLabel ? `${primary} · ${platLabel}` : primary;
+        upsert(aid, label, `${primary} ${dname} ${platLabel}`, platLabel);
+      });
+
+      return Array.from(byId.values()).sort((a, b) => {
+        const pCmp = String(a.sortPlat).localeCompare(String(b.sortPlat), "id");
+        return pCmp !== 0 ? pCmp : String(a.label).localeCompare(String(b.label), "id");
+      });
+    }
+
+    const postsFilterCtrl = createMultiselectFilter({
       state: postsState,
       getItems: () => posts,
       groups: [
         { title: "Platform", stateKey: "platforms", itemField: "platform", options: ALL_PLATFORMS },
+        {
+          title: "Akun",
+          stateKey: "accounts",
+          itemField: "account_id",
+          searchable: true,
+          searchPlaceholder: "Cari username atau nama akun...",
+          emptyText: "Belum ada akun tersedia.",
+          getOptions: buildPostAccountOptions
+        },
         { title: "Status Post", stateKey: "statuses", itemField: "status", options: POST_STATUSES },
         { title: "Jadwal", stateKey: "schedules", itemField: "schedule_state", options: POST_SCHEDULES }
       ],
       getCount: (group, opt) => {
         if (!globalFilterCounts) return null;
         if (group.stateKey === "platforms") return Number(globalFilterCounts.platforms?.[opt.key] ?? 0);
+        if (group.stateKey === "accounts") return Number(globalFilterCounts.accounts?.[opt.key] ?? 0);
         if (group.stateKey === "statuses") return Number(globalFilterCounts.statuses?.[opt.key] ?? 0);
         if (group.stateKey === "schedules") return Number(globalFilterCounts.schedules?.[opt.key] ?? 0);
         return null;
@@ -1444,6 +1545,7 @@
             const json = await res.json();
             if (json.ok && json.filter_counts) {
               globalFilterCounts = json.filter_counts;
+              postsFilterCtrl.syncIndicators();
               rerenderModal();
             }
           }
@@ -1565,6 +1667,7 @@
         limit: String(currentLimit),
       });
       if (postsState.platforms.length > 0) params.set("platforms", postsState.platforms.join(","));
+      if (postsState.accounts.length > 0) params.set("accounts", postsState.accounts.join(","));
       if (postsState.statuses.length > 0) params.set("statuses", postsState.statuses.join(","));
       if (postsState.schedules.length > 0) params.set("schedules", postsState.schedules.join(","));
       if (postsState.search.trim() !== "") params.set("q", postsState.search.trim());

@@ -824,6 +824,7 @@ class PostController extends Controller
 
         $filters = [
             'platforms' => $splitParam('platforms'),
+            'accounts' => $splitParam('accounts'),
             'statuses' => $splitParam('statuses'),
             'schedules' => $splitParam('schedules'),
             'q' => trim((string) $request->query('q', '')),
