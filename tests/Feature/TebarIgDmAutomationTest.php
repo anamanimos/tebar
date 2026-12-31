@@ -1123,4 +1123,164 @@ class TebarIgDmAutomationTest extends TestCase
         $this->assertSame('skipped', $tPrivate->like_status);
         $this->assertSame(0, $tPrivate->liked_count);
     }
+
+    public function test_instagram_grouping_route_and_per_sender_deduplication_allows_other_accounts_sessions_or_workspaces(): void
+    {
+        $user = User::factory()->admin()->create();
+        $this->actingAs($user);
+
+        $ws1 = Workspace::query()->create(['id' => 'ws-dedup-1', 'owner_id' => $user->id, 'name' => 'WS Satu', 'is_default' => true]);
+        $ws2 = Workspace::query()->create(['id' => 'ws-dedup-2', 'owner_id' => $user->id, 'name' => 'WS Dua', 'is_default' => false]);
+        $this->session(['tebar_profile_id' => $ws1->id]);
+
+        config([
+            'services.tebar.api_key' => null,
+            'services.aiograpi.base_url' => 'https://aiograpi.nams.my.id',
+            'services.aiograpi.api_key' => 'aio_dedup_key',
+        ]);
+
+        $senderA = InstagramConnection::query()->create([
+            'user_id' => $user->id,
+            'workspace_id' => $ws1->id,
+            'session_name' => 'ig_sesi_a1',
+            'username' => 'toko_a1',
+            'ig_user_id' => '5101',
+            'status' => 'active',
+            'connected_at' => now(),
+        ]);
+        $senderB = InstagramConnection::query()->create([
+            'user_id' => $user->id,
+            'workspace_id' => $ws1->id,
+            'session_name' => 'ig_sesi_b1',
+            'username' => 'toko_b1',
+            'ig_user_id' => '5102',
+            'status' => 'active',
+            'connected_at' => now(),
+        ]);
+        $senderOtherWs = InstagramConnection::query()->create([
+            'user_id' => $user->id,
+            'workspace_id' => $ws2->id,
+            'session_name' => 'ig_sesi_a2',
+            'username' => 'toko_a1',
+            'ig_user_id' => '5101',
+            'status' => 'active',
+            'connected_at' => now(),
+        ]);
+
+        // Verify canonical /automations/instagram-grouping route and group detail route
+        $group = IgDmTargetGroup::query()->create([
+            'workspace_id' => $ws1->id,
+            'user_id' => $user->id,
+            'search_connection_id' => $senderA->id,
+            'name' => 'Grup IG Grouping',
+            'keyword' => 'seragam',
+            'search_source' => 'search_users',
+        ]);
+
+        $this->assertSame(url('/automations/instagram-grouping'), route('dm.targets.index'));
+        $this->assertSame(url('/automations/instagram-grouping/' . $group->id), route('dm.targets.show', $group));
+
+        $this->get('/automations/instagram-grouping')
+            ->assertOk()
+            ->assertSee('Grup IG Grouping');
+        $this->get('/automations/instagram-grouping/' . $group->id)
+            ->assertOk()
+            ->assertSee('Grup IG Grouping');
+
+        // Sender A already sent a DM to @calon_pembeli (9901) in WS1
+        $prevCampA = IgDmCampaign::query()->create([
+            'workspace_id' => $ws1->id,
+            'user_id' => $user->id,
+            'name' => 'Prev Camp A',
+            'sender_connection_id' => $senderA->id,
+            'status' => 'completed',
+        ]);
+        IgDmTarget::query()->create([
+            'campaign_id' => $prevCampA->id,
+            'workspace_id' => $ws1->id,
+            'sender_connection_id' => $senderA->id,
+            'ig_user_id' => '9901',
+            'username' => 'calon_pembeli',
+            'is_selected' => true,
+            'status' => 'sent',
+            'sent_at' => now()->subHour(),
+        ]);
+
+        Http::fake([
+            'https://aiograpi.nams.my.id/api/call/direct_send' => Http::response(['ok' => true, 'result' => ['id' => 'dm_dedup_ok']], 200),
+        ]);
+
+        $service = app(\App\Services\IgDmAutomationService::class);
+
+        // 1. Same sender account & session (Sender A) -> SKIPPED to prevent double DM from 1 account
+        $campSameA = IgDmCampaign::query()->create([
+            'workspace_id' => $ws1->id,
+            'user_id' => $user->id,
+            'name' => 'Repeat A',
+            'sender_connection_id' => $senderA->id,
+            'message_variants' => ['Halo ulang dari A'],
+            'skip_already_dmed' => true,
+            'status' => 'running',
+        ]);
+        $tRepeatA = IgDmTarget::query()->create([
+            'campaign_id' => $campSameA->id,
+            'workspace_id' => $ws1->id,
+            'sender_connection_id' => $senderA->id,
+            'ig_user_id' => '9901',
+            'username' => 'calon_pembeli',
+            'is_selected' => true,
+            'status' => 'queued',
+        ]);
+        $resA = $service->processSingleStep($campSameA, true);
+        $this->assertSame('completed', $resA['status']);
+        $this->assertSame(1, $resA['skipped']);
+        $this->assertSame(0, $resA['sent']);
+        $this->assertSame('skipped', $tRepeatA->fresh()->status);
+
+        // 2. Different account & session in SAME workspace (Sender B) -> ALLOWED to send
+        $campB = IgDmCampaign::query()->create([
+            'workspace_id' => $ws1->id,
+            'user_id' => $user->id,
+            'name' => 'Camp B Same WS',
+            'sender_connection_id' => $senderB->id,
+            'message_variants' => ['Halo dari akun B'],
+            'skip_already_dmed' => true,
+            'status' => 'running',
+        ]);
+        $tB = IgDmTarget::query()->create([
+            'campaign_id' => $campB->id,
+            'workspace_id' => $ws1->id,
+            'sender_connection_id' => $senderB->id,
+            'ig_user_id' => '9901',
+            'username' => 'calon_pembeli',
+            'is_selected' => true,
+            'status' => 'queued',
+        ]);
+        $resB = $service->processSingleStep($campB, true);
+        $this->assertSame('sent', $resB['status']);
+        $this->assertSame('sent', $tB->fresh()->status);
+
+        // 3. Different workspace & different session (Sender Other WS) -> ALLOWED to send
+        $campWs2 = IgDmCampaign::query()->create([
+            'workspace_id' => $ws2->id,
+            'user_id' => $user->id,
+            'name' => 'Camp WS 2',
+            'sender_connection_id' => $senderOtherWs->id,
+            'message_variants' => ['Halo dari workspace 2'],
+            'skip_already_dmed' => true,
+            'status' => 'running',
+        ]);
+        $tWs2 = IgDmTarget::query()->create([
+            'campaign_id' => $campWs2->id,
+            'workspace_id' => $ws2->id,
+            'sender_connection_id' => $senderOtherWs->id,
+            'ig_user_id' => '9901',
+            'username' => 'calon_pembeli',
+            'is_selected' => true,
+            'status' => 'queued',
+        ]);
+        $resWs2 = $service->processSingleStep($campWs2, true);
+        $this->assertSame('sent', $resWs2['status']);
+        $this->assertSame('sent', $tWs2->fresh()->status);
+    }
 }

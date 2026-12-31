@@ -951,7 +951,7 @@
               <div class="auto-action-head" style="padding-top:6px;border-top:1px solid var(--border-subtle);">
                 <div>
                   <div style="font-size:12.5px;font-weight:700;color:var(--heading);">Lewati akun yang sudah pernah di-DM</div>
-                  <div style="font-size:11px;color:var(--muted-text);">Tidak mengirim ulang jika sudah pernah dikirimi DM sebelumnya.</div>
+                  <div style="font-size:11px;color:var(--muted-text);">Tidak mengirim ulang jika akun/sesi pengirim ini sudah pernah DM target yang sama (beda akun/workspace/sesi tetap boleh).</div>
                 </div>
                 <label class="auto-switch">
                   <input type="checkbox" id="modal-fl-skip-dmed" checked />

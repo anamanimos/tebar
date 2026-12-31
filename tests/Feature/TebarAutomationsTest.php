@@ -110,6 +110,7 @@ class TebarAutomationsTest extends TestCase
             ->assertSee('Kelola Campaign DM Automation')
             ->assertSee(route('dm.index'), false)
             ->assertSee('Riset Keyword &amp; Grup Target DM', false)
+            ->assertSee('/automations/instagram-grouping', false)
             ->assertSee('@toko_auto')
             ->assertSee('id="ig-automation-modal"', false)
             ->assertSee('data-backdrop="static"', false)

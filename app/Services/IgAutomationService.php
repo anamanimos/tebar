@@ -290,8 +290,8 @@ class IgAutomationService
             return ['ok' => true, 'status' => 'skipped', 'reason' => 'opted_out'];
         }
 
-        if ($rule->skip_already_dmed && $this->wasAlreadyContacted($conn->workspace_id, $igUserId, $username)) {
-            $this->logExecution($rule, $conn, 'follower.new', null, $igUserId, $username, null, null, null, 'skipped', 'Sudah pernah di-DM sebelumnya.');
+        if ($rule->skip_already_dmed && $this->wasAlreadyContacted($conn, $igUserId, $username)) {
+            $this->logExecution($rule, $conn, 'follower.new', null, $igUserId, $username, null, null, null, 'skipped', 'Sudah pernah di-DM oleh akun/sesi ini sebelumnya.');
 
             return ['ok' => true, 'status' => 'skipped', 'reason' => 'already_dmed'];
         }
@@ -662,12 +662,14 @@ class IgAutomationService
             ->exists();
     }
 
-    private function wasAlreadyContacted(?string $workspaceId, string $igUserId, string $username): bool
+    private function wasAlreadyContacted(InstagramConnection $conn, string $igUserId, string $username): bool
     {
         $cleanUser = strtolower(ltrim(trim($username), '@'));
+        $workspaceId = $conn->workspace_id;
 
         if (IgAutomationLog::tableReady()) {
             $logged = IgAutomationLog::query()
+                ->where('instagram_connection_id', $conn->id)
                 ->when($workspaceId !== null && $workspaceId !== '', fn ($q) => $q->where('workspace_id', $workspaceId))
                 ->where('status', 'sent')
                 ->where(function ($q) use ($igUserId, $cleanUser): void {
@@ -686,6 +688,7 @@ class IgAutomationService
 
         if (IgDmTarget::tableReady()) {
             return IgDmTarget::query()
+                ->where('sender_connection_id', $conn->id)
                 ->when($workspaceId !== null && $workspaceId !== '', fn ($q) => $q->where('workspace_id', $workspaceId))
                 ->where('status', 'sent')
                 ->where(function ($q) use ($igUserId, $cleanUser): void {

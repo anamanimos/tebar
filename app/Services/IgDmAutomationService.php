@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\IgAutomationLog;
 use App\Models\IgDmCampaign;
 use App\Models\IgDmOptout;
 use App\Models\IgDmTarget;
@@ -320,11 +321,12 @@ class IgDmAutomationService
             }
         }
 
-        // Annotate previous DM history & opt-outs in this workspace
+        // Annotate previous DM history for this sender/session & opt-outs in this workspace
         $igIds = array_column($candidates, 'ig_user_id');
         $sentHistory = [];
         if ($igIds !== [] && IgDmTarget::tableReady()) {
             $rows = IgDmTarget::query()
+                ->where('sender_connection_id', $conn->id)
                 ->when($workspaceId !== null && $workspaceId !== '', fn ($q) => $q->where('workspace_id', $workspaceId))
                 ->whereIn('ig_user_id', $igIds)
                 ->where('status', 'sent')
@@ -333,6 +335,20 @@ class IgDmAutomationService
             foreach ($rows as $row) {
                 if (! isset($sentHistory[$row->ig_user_id])) {
                     $sentHistory[$row->ig_user_id] = optional($row->sent_at)?->setTimezone('Asia/Jakarta')->format('d M Y H:i').' WIB';
+                }
+            }
+        }
+        if ($igIds !== [] && IgAutomationLog::tableReady()) {
+            $logRows = IgAutomationLog::query()
+                ->where('instagram_connection_id', $conn->id)
+                ->where('event_type', 'follower.new')
+                ->where('status', 'sent')
+                ->whereIn('actor_ig_user_id', $igIds)
+                ->orderByDesc('executed_at')
+                ->get(['actor_ig_user_id', 'executed_at']);
+            foreach ($logRows as $row) {
+                if ($row->actor_ig_user_id && ! isset($sentHistory[$row->actor_ig_user_id])) {
+                    $sentHistory[$row->actor_ig_user_id] = optional($row->executed_at)?->setTimezone('Asia/Jakarta')->format('d M Y H:i').' WIB';
                 }
             }
         }
@@ -726,7 +742,7 @@ class IgDmAutomationService
             if ($this->shouldSkipTarget($campaign, $candidate)) {
                 $candidate->update([
                     'status' => 'skipped',
-                    'error_message' => 'Dilewati (sudah pernah di-DM atau ada di daftar abaikan).',
+                    'error_message' => 'Dilewati (sudah pernah di-DM oleh akun/sesi pengirim ini atau ada di daftar abaikan).',
                 ]);
                 $result['skipped']++;
                 continue;
@@ -807,7 +823,7 @@ class IgDmAutomationService
         if ($this->shouldSkipTarget($campaign, $target)) {
             $target->update([
                 'status' => 'skipped',
-                'error_message' => 'Dilewati (sudah pernah di-DM atau ada di daftar abaikan).',
+                'error_message' => 'Dilewati (sudah pernah di-DM oleh akun/sesi pengirim ini atau ada di daftar abaikan).',
             ]);
             $result['skipped']++;
             $remaining = $campaign->targets()
@@ -1393,17 +1409,45 @@ class IgDmAutomationService
         }
 
         if ($campaign->skip_already_dmed) {
-            return IgDmTarget::query()
+            $senderId = (int) ($campaign->sender_connection_id ?? 0);
+            if ($senderId <= 0) {
+                return false;
+            }
+
+            $sentInCampaigns = IgDmTarget::query()
+                ->where('sender_connection_id', $senderId)
                 ->when($campaign->workspace_id !== null && $campaign->workspace_id !== '', fn ($q) => $q->where('workspace_id', $campaign->workspace_id))
                 ->where('status', 'sent')
                 ->where('id', '!=', $target->id)
                 ->where(function ($q) use ($target, $cleanUser): void {
-                    $q->where('ig_user_id', $target->ig_user_id);
+                    if ($target->ig_user_id !== null && $target->ig_user_id !== '') {
+                        $q->where('ig_user_id', $target->ig_user_id);
+                    }
                     if ($cleanUser !== '') {
                         $q->orWhereRaw('LOWER(username) = ?', [$cleanUser]);
                     }
                 })
                 ->exists();
+
+            if ($sentInCampaigns) {
+                return true;
+            }
+
+            if (IgAutomationLog::tableReady()) {
+                return IgAutomationLog::query()
+                    ->where('instagram_connection_id', $senderId)
+                    ->where('event_type', 'follower.new')
+                    ->where('status', 'sent')
+                    ->where(function ($q) use ($target, $cleanUser): void {
+                        if ($target->ig_user_id !== null && $target->ig_user_id !== '') {
+                            $q->where('actor_ig_user_id', $target->ig_user_id);
+                        }
+                        if ($cleanUser !== '') {
+                            $q->orWhereRaw('LOWER(actor_username) = ?', [$cleanUser]);
+                        }
+                    })
+                    ->exists();
+            }
         }
 
         return false;

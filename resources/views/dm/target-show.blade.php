@@ -5,7 +5,9 @@
 @section('breadcrumb')
   <a href="{{ route('home') }}">Beranda</a>
   <span class="sep">&rsaquo;</span>
-  <a href="{{ route('dm.targets.index') }}">Grup Target</a>
+  <a href="{{ route('automations.index') }}">Automations</a>
+  <span class="sep">&rsaquo;</span>
+  <a href="{{ route('dm.targets.index') }}">Instagram Grouping</a>
   <span class="sep">&rsaquo;</span>
   <span class="current">{{ $group->name }}</span>
 @endsection

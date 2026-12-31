@@ -248,7 +248,7 @@
         <div style="display:flex;flex-direction:column;gap:10px;">
           <label style="display:inline-flex;align-items:center;gap:8px;font-size:12.5px;color:var(--body);cursor:pointer;">
             <input type="checkbox" id="dm-camp-skip-dmed" checked style="width:16px;height:16px;accent-color:var(--primary);" />
-            <span>Otomatis lewati akun yang sudah pernah di-DM sebelumnya di workspace ini</span>
+            <span>Otomatis lewati target yang sudah pernah di-DM oleh akun pengirim ini (beda akun / beda sesi / beda workspace tetap boleh)</span>
           </label>
 
           <div style="padding:11px 13px;border-radius:10px;border:1px solid var(--border);background:var(--surface-subtle);display:flex;flex-direction:column;gap:8px;">

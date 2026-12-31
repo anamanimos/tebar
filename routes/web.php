@@ -221,17 +221,19 @@ Route::middleware(['auth', 'active.user'])->group(function () {
     Route::post('/api/automations/instagram/rules', [AutomationController::class, 'saveInstagramRule'])->name('api.automations.ig.save');
     Route::post('/api/automations/instagram/rules/stop', [AutomationController::class, 'stopInstagramRule'])->name('api.automations.ig.stop');
 
-    // Instagram DM Automation (Aiograpi) — Standalone Pages inside /automations/dm
+    // Instagram Grouping (Target Groups & Riset Keyword) + DM Automation (Aiograpi) inside /automations
+    Route::get('/automations/instagram-grouping', [IgDmAutomationController::class, 'targetsIndex'])->name('dm.targets.index');
+    Route::get('/automations/instagram-grouping/{group}', [IgDmAutomationController::class, 'targetsShow'])->name('dm.targets.show');
     Route::get('/automations/dm', [IgDmAutomationController::class, 'index'])->name('dm.index');
-    Route::get('/automations/dm/targets', [IgDmAutomationController::class, 'targetsIndex'])->name('dm.targets.index');
-    Route::get('/automations/dm/targets/{group}', [IgDmAutomationController::class, 'targetsShow'])->name('dm.targets.show');
     Route::get('/automations/dm/campaigns/create', [IgDmAutomationController::class, 'createCampaign'])->name('dm.campaigns.create');
     Route::get('/automations/dm/campaigns/{campaign}', [IgDmAutomationController::class, 'campaignShow'])->name('dm.campaigns.show');
     Route::get('/automations/dm/results', [IgDmAutomationController::class, 'resultsIndex'])->name('dm.results');
     Route::get('/automations/dm/export', [IgDmAutomationController::class, 'exportCsv'])->name('dm.export');
     Route::get('/automations/dm/extension/download', [IgDmAutomationController::class, 'downloadExtensionZip'])->name('dm.extension.download');
 
-    // Backward-compatible /dm-automation* aliases
+    // Backward-compatible /automations/dm/targets* & /dm-automation* aliases
+    Route::get('/automations/dm/targets', [IgDmAutomationController::class, 'targetsIndex']);
+    Route::get('/automations/dm/targets/{group}', [IgDmAutomationController::class, 'targetsShow']);
     Route::get('/dm-automation', [IgDmAutomationController::class, 'index']);
     Route::get('/dm-automation/targets', [IgDmAutomationController::class, 'targetsIndex']);
     Route::get('/dm-automation/targets/{group}', [IgDmAutomationController::class, 'targetsShow']);

@@ -5,9 +5,11 @@
 @section('breadcrumb')
   <a href="{{ route('home') }}">Beranda</a>
   <span class="sep">&rsaquo;</span>
-  <a href="{{ route('dm.index') }}">DM Instagram</a>
+  <span>Interaksi</span>
   <span class="sep">&rsaquo;</span>
-  <span class="current">Grup Target</span>
+  <a href="{{ route('automations.index') }}">Automations</a>
+  <span class="sep">&rsaquo;</span>
+  <span class="current">Instagram Grouping (Grup Target)</span>
 @endsection
 
 @section('mobile-header')
