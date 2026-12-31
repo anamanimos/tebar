@@ -321,7 +321,7 @@
         <div id="ws-biz-ai-box" style="display:none;padding:12px 14px;border-radius:10px;border:1px solid var(--border-blue-tint);background:var(--surface-blue-tint);">
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;flex-wrap:wrap;">
             <strong style="font-size:12.5px;color:var(--primary);">&#10023; Saran Strategi &amp; Kata Kunci AI</strong>
-            <a href="{{ route('automations.index') }}" class="btn-primary" style="height:28px;padding:0 11px;font-size:11.5px;text-decoration:none;display:inline-flex;align-items:center;">Pakai di Automations &rarr;</a>
+            <a href="{{ route('automations.index') }}" id="btn-ws-biz-use-auto" class="btn-primary" style="height:28px;padding:0 11px;font-size:11.5px;text-decoration:none;display:inline-flex;align-items:center;">Pakai di Automations &rarr;</a>
           </div>
           <p id="ws-biz-ai-summary" style="margin:0 0 8px;font-size:12px;color:var(--heading);line-height:1.45;"></p>
           <div id="ws-biz-ai-keywords" style="display:flex;flex-wrap:wrap;gap:6px;"></div>
@@ -643,15 +643,23 @@
         bizModal.classList.add('open');
       }
 
+      const btnCloseWsBiz = document.getElementById('btn-close-ws-biz');
+      const btnCancelWsBiz = document.getElementById('btn-cancel-ws-biz');
+      const btnSaveOnly = document.getElementById('btn-ws-biz-save-only');
+      const btnSaveAi = document.getElementById('btn-ws-biz-save-ai');
+      const btnUseAuto = document.getElementById('btn-ws-biz-use-auto');
+      const bizInputIds = ['ws-biz-name', 'ws-biz-industry', 'ws-biz-desc', 'ws-biz-ideal', 'ws-biz-avoid', 'ws-biz-loc'];
+      let isSavingWsBiz = false;
+
       document.addEventListener('click', (e) => {
         const btn = e.target.closest('.js-ws-biz-open');
-        if (btn) openBizModal(btn.getAttribute('data-ws-id') || '');
+        if (btn && !isSavingWsBiz) openBizModal(btn.getAttribute('data-ws-id') || '');
       });
       document.addEventListener('tebar:open-ws-business', (e) => {
-        if (e.detail?.id) openBizModal(e.detail.id);
+        if (e.detail?.id && !isSavingWsBiz) openBizModal(e.detail.id);
       });
-      document.getElementById('btn-close-ws-biz')?.addEventListener('click', () => bizModal?.classList.remove('open'));
-      document.getElementById('btn-cancel-ws-biz')?.addEventListener('click', () => bizModal?.classList.remove('open'));
+      btnCloseWsBiz?.addEventListener('click', () => { if (!isSavingWsBiz) bizModal?.classList.remove('open'); });
+      btnCancelWsBiz?.addEventListener('click', () => { if (!isSavingWsBiz) bizModal?.classList.remove('open'); });
       bizModal?.addEventListener('click', (e) => {
         if (e.target === bizModal && bizCard) {
           bizCard.classList.remove('dm-static-nudge');
@@ -660,9 +668,34 @@
         }
       });
 
+      function setWsBizLoading(loading, generateAi) {
+        isSavingWsBiz = loading;
+        [btnSaveOnly, btnSaveAi, btnCancelWsBiz, btnCloseWsBiz].forEach((el) => {
+          if (el) el.disabled = loading;
+        });
+        bizInputIds.forEach((id) => {
+          const el = document.getElementById(id);
+          if (el) el.disabled = loading;
+        });
+        if (btnUseAuto) {
+          btnUseAuto.style.pointerEvents = loading ? 'none' : '';
+          btnUseAuto.style.opacity = loading ? '0.48' : '';
+          btnUseAuto.setAttribute('aria-disabled', loading ? 'true' : 'false');
+        }
+        if (btnSaveOnly) {
+          btnSaveOnly.innerHTML = loading && !generateAi
+            ? '<span class="tebar-inline-spinner" aria-hidden="true"></span><span>Menyimpan...</span>'
+            : 'Simpan Detail Saja';
+        }
+        if (btnSaveAi) {
+          btnSaveAi.innerHTML = loading && generateAi
+            ? '<span class="tebar-inline-spinner" aria-hidden="true"></span><span>Menganalisis AI...</span>'
+            : '&#10023; Simpan &amp; Minta Saran AI';
+        }
+      }
+
       async function saveWsBiz(generateAi) {
-        const btn = document.getElementById(generateAi ? 'btn-ws-biz-save-ai' : 'btn-ws-biz-save-only');
-        const orig = btn?.textContent || '';
+        if (isSavingWsBiz) return;
         const payload = {
           workspace_id: currentWsId,
           business_name: document.getElementById('ws-biz-name')?.value?.trim() || '',
@@ -673,10 +706,7 @@
           target_locations: document.getElementById('ws-biz-loc')?.value?.trim() || '',
           generate_ai: generateAi,
         };
-        if (btn) {
-          btn.disabled = true;
-          btn.textContent = generateAi ? 'Menganalisis AI...' : 'Menyimpan...';
-        }
+        setWsBizLoading(true, generateAi);
         try {
           const r = await fetch(saveUrl, {
             method: 'POST',
@@ -707,12 +737,12 @@
             Swal.fire({ icon: 'error', title: 'Gagal Menyimpan', text: err.message, buttonsStyling: false, customClass: swalClass });
           }
         } finally {
-          if (btn) { btn.disabled = false; btn.textContent = orig; }
+          setWsBizLoading(false, generateAi);
         }
       }
 
-      document.getElementById('btn-ws-biz-save-only')?.addEventListener('click', () => saveWsBiz(false));
-      document.getElementById('btn-ws-biz-save-ai')?.addEventListener('click', () => saveWsBiz(true));
+      btnSaveOnly?.addEventListener('click', () => saveWsBiz(false));
+      btnSaveAi?.addEventListener('click', () => saveWsBiz(true));
     })();
   </script>
 @endsection

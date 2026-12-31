@@ -626,6 +626,7 @@ class TebarAutomationsTest extends TestCase
         ]);
 
         // 2. Enable AI Auto-Follow & Auto-Like rule -> auto-creates Target Group
+        Carbon::setTestNow(Carbon::create(2026, 12, 31, 10, 0, 0, 'Asia/Jakarta')->utc());
         $saveRes = $this->postJson('/api/automations/instagram/rules', [
             'instagram_connection_id' => $ig->id,
             'type' => 'auto_growth',
@@ -652,7 +653,6 @@ class TebarAutomationsTest extends TestCase
         $this->assertGreaterThan(0, $groupId);
 
         // 3. Process ig-growth:process -> discovers, rejects blacklist/low-score, saves smamaju_1 to group, likes & follows
-        Carbon::setTestNow(Carbon::create(2026, 12, 31, 10, 0, 0, 'Asia/Jakarta')->utc());
         $this->artisan('ig-growth:process')->assertSuccessful();
 
         $this->assertDatabaseHas('ig_dm_target_group_items', [

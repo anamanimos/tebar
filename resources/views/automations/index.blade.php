@@ -1963,9 +1963,19 @@
       // Business Profile & AI Advisor Modal
       const bizModal = document.getElementById('workspace-business-modal');
       const bizCard = bizModal?.querySelector('.modal-card');
-      document.getElementById('btn-open-biz-profile-modal')?.addEventListener('click', () => bizModal?.classList.add('open'));
-      document.getElementById('btn-close-biz-modal')?.addEventListener('click', () => bizModal?.classList.remove('open'));
-      document.getElementById('btn-cancel-biz-modal')?.addEventListener('click', () => bizModal?.classList.remove('open'));
+      const btnCloseBizModal = document.getElementById('btn-close-biz-modal');
+      const btnCancelBizModal = document.getElementById('btn-cancel-biz-modal');
+      const btnSaveBizOnly = document.getElementById('btn-save-biz-only');
+      const btnSaveBizAi = document.getElementById('btn-save-biz-with-ai');
+      const btnApplyBizGrowth = document.getElementById('btn-biz-apply-to-growth');
+      const autoBizInputIds = ['biz-name', 'biz-industry', 'biz-desc', 'biz-ideal', 'biz-avoid', 'biz-loc'];
+      let isSavingBiz = false;
+
+      document.getElementById('btn-open-biz-profile-modal')?.addEventListener('click', () => {
+        if (!isSavingBiz) bizModal?.classList.add('open');
+      });
+      btnCloseBizModal?.addEventListener('click', () => { if (!isSavingBiz) bizModal?.classList.remove('open'); });
+      btnCancelBizModal?.addEventListener('click', () => { if (!isSavingBiz) bizModal?.classList.remove('open'); });
       bizModal?.addEventListener('click', (e) => {
         if (e.target === bizModal && bizCard) {
           bizCard.classList.remove('dm-static-nudge');
@@ -1974,9 +1984,29 @@
         }
       });
 
+      function setAutoBizLoading(loading, generateAi) {
+        isSavingBiz = loading;
+        [btnSaveBizOnly, btnSaveBizAi, btnCancelBizModal, btnCloseBizModal, btnApplyBizGrowth].forEach((el) => {
+          if (el) el.disabled = loading;
+        });
+        autoBizInputIds.forEach((id) => {
+          const el = document.getElementById(id);
+          if (el) el.disabled = loading;
+        });
+        if (btnSaveBizOnly) {
+          btnSaveBizOnly.innerHTML = loading && !generateAi
+            ? '<span class="tebar-inline-spinner" aria-hidden="true"></span><span>Menyimpan...</span>'
+            : 'Simpan Detail Saja';
+        }
+        if (btnSaveBizAi) {
+          btnSaveBizAi.innerHTML = loading && generateAi
+            ? '<span class="tebar-inline-spinner" aria-hidden="true"></span><span>Menganalisis AI...</span>'
+            : '&#10023; Simpan &amp; Minta Saran AI';
+        }
+      }
+
       async function saveBizProfile(generateAi) {
-        const btn = document.getElementById(generateAi ? 'btn-save-biz-with-ai' : 'btn-save-biz-only');
-        const origText = btn?.textContent || '';
+        if (isSavingBiz) return;
         const payload = {
           business_name: document.getElementById('biz-name')?.value?.trim() || '',
           industry: document.getElementById('biz-industry')?.value?.trim() || '',
@@ -1986,10 +2016,7 @@
           target_locations: document.getElementById('biz-loc')?.value?.trim() || '',
           generate_ai: generateAi,
         };
-        if (btn) {
-          btn.disabled = true;
-          btn.textContent = generateAi ? 'Menganalisis dengan AI...' : 'Menyimpan...';
-        }
+        setAutoBizLoading(true, generateAi);
         try {
           const r = await fetch(saveBizUrl, {
             method: 'POST',
@@ -2020,13 +2047,13 @@
         } catch (err) {
           Swal.fire({ icon: 'error', title: 'Gagal', text: err.message, buttonsStyling: false, customClass: swalClass });
         } finally {
-          if (btn) { btn.disabled = false; btn.textContent = origText; }
+          setAutoBizLoading(false, generateAi);
         }
       }
-      document.getElementById('btn-save-biz-only')?.addEventListener('click', () => saveBizProfile(false));
-      document.getElementById('btn-save-biz-with-ai')?.addEventListener('click', () => saveBizProfile(true));
-      document.getElementById('btn-biz-apply-to-growth')?.addEventListener('click', () => {
-        if (igAccounts.length === 0) return;
+      btnSaveBizOnly?.addEventListener('click', () => saveBizProfile(false));
+      btnSaveBizAi?.addEventListener('click', () => saveBizProfile(true));
+      btnApplyBizGrowth?.addEventListener('click', () => {
+        if (isSavingBiz || igAccounts.length === 0) return;
         bizModal?.classList.remove('open');
         activePresetKey = 'auto_growth';
         if (!activeConnId) activeConnId = igAccounts[0].id;
