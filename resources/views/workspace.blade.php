@@ -85,10 +85,13 @@
               $canManage = ! empty($ws['can_manage']);
               $accessRole = $ws['access_role'] ?? ($canManage ? 'owner' : 'employee');
               $membersCount = (int) ($ws['members_count'] ?? 0);
+              $bp = is_array($ws['business_profile'] ?? null) ? $ws['business_profile'] : null;
+              $hasBiz = $bp && (! empty($bp['business_description']) || ! empty($bp['ideal_audience']) || ! empty($bp['industry']));
+              $sugCount = is_array($bp['suggested_keywords'] ?? null) ? count($bp['suggested_keywords']) : 0;
             @endphp
             <tr>
               <td>
-                <div class="ws-row-identity">
+                <div class="ws-row-identity" style="flex-wrap:wrap;">
                   <span class="ws-row-initial">{{ $ws['initial'] }}</span>
                   <span class="ws-row-name">{{ $ws['name'] }}</span>
                   @if ($ws['is_default'])
@@ -99,6 +102,13 @@
                       <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></svg>
                       <span>Aktif</span>
                     </span>
+                  @endif
+                </div>
+                <div class="js-ws-biz-summary" data-ws-biz-summary="{{ $ws['id'] }}" style="padding-left:44px;margin-top:3px;font-size:11.5px;color:var(--muted-text);">
+                  @if ($hasBiz)
+                    <span>{{ $bp['industry'] ?: 'Bisnis diatur' }}{{ $sugCount > 0 ? " · {$sugCount} saran keyword AI" : '' }}</span>
+                  @else
+                    <span>Detail bisnis belum diatur</span>
                   @endif
                 </div>
               </td>
@@ -138,6 +148,12 @@
             </td>
             <td style="text-align:right;">
               <div class="ws-row-actions">
+                <button
+                  type="button"
+                  class="btn-secondary js-ws-biz-open"
+                  data-ws-id="{{ $ws['id'] }}"
+                  style="height:32px;padding:0 11px;font-size:12px;"
+                >Detail Bisnis</button>
                 @if ($canManage)
                   <button
                     type="button"
@@ -196,31 +212,128 @@
 
   <!-- Modal Edit Workspace -->
   <div class="modal-backdrop" id="edit-workspace-modal" role="dialog" aria-modal="true" aria-labelledby="edit-ws-modal-title">
-    <div class="modal-card">
-      <div class="modal-head">
-        <h3 id="edit-ws-modal-title">Edit Workspace</h3>
+    <div class="modal-card" style="max-width:620px;max-height:90vh;display:flex;flex-direction:column;">
+      <div class="modal-head" style="flex-shrink:0;">
+        <h3 id="edit-ws-modal-title">Edit Workspace &amp; Detail Bisnis</h3>
         <button type="button" class="btn-icon" style="width:30px;height:30px;" id="btn-close-edit-ws" aria-label="Tutup">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
         </button>
       </div>
-      <form method="POST" id="edit-workspace-form" action="">
+      <form method="POST" id="edit-workspace-form" action="" style="display:flex;flex-direction:column;min-height:0;">
         @csrf
         @method('PATCH')
-        <div class="modal-body">
-          <div class="field-group">
-            <label for="edit-ws-name">Nama Workspace</label>
-            <input type="text" id="edit-ws-name" name="name" class="field-control" required maxlength="100" />
+        <div class="modal-body" style="overflow-y:auto;gap:12px;">
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+            <div class="field-group">
+              <label for="edit-ws-name">Nama Workspace *</label>
+              <input type="text" id="edit-ws-name" name="name" class="field-control" required maxlength="100" />
+            </div>
+            <div class="field-group">
+              <label for="edit-ws-external">External ID (opsional)</label>
+              <input type="text" id="edit-ws-external" name="external_id" class="field-control" maxlength="128" />
+            </div>
           </div>
-          <div class="field-group">
-            <label for="edit-ws-external">External ID (opsional)</label>
-            <input type="text" id="edit-ws-external" name="external_id" class="field-control" maxlength="128" />
+
+          <div style="border-top:1px solid var(--border-subtle);padding-top:12px;margin-top:2px;">
+            <div style="font-size:12.5px;font-weight:700;color:var(--heading);margin-bottom:2px;">Detail Bisnis Workspace (Untuk Saran AI &amp; Filter Target IG)</div>
+            <p style="margin:0 0 10px;font-size:11.5px;color:var(--muted-text);">Opsional: isi profil usaha di workspace ini agar AI dapat menyarankan keyword Auto-Follow &amp; Auto-Like yang relevan.</p>
+            <div style="display:flex;flex-direction:column;gap:10px;">
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+                <div class="field-group">
+                  <label for="edit-ws-biz-name">Nama Bisnis / Brand</label>
+                  <input type="text" id="edit-ws-biz-name" name="business_name" class="field-control" maxlength="180" placeholder="cth: Seragam Malang" />
+                </div>
+                <div class="field-group">
+                  <label for="edit-ws-biz-industry">Bidang Usaha</label>
+                  <input type="text" id="edit-ws-biz-industry" name="industry" class="field-control" maxlength="120" placeholder="cth: Konveksi Seragam & Wearpack" />
+                </div>
+              </div>
+              <div class="field-group">
+                <label for="edit-ws-biz-desc">Deskripsi Produk / Jasa</label>
+                <textarea id="edit-ws-biz-desc" name="business_description" class="field-control" style="min-height:60px;padding:8px 10px;" placeholder="Jelaskan produk/jasa dan keunggulannya..."></textarea>
+              </div>
+              <div class="field-group">
+                <label for="edit-ws-biz-ideal">Target Audiens Ideal</label>
+                <textarea id="edit-ws-biz-ideal" name="ideal_audience" class="field-control" style="min-height:54px;padding:8px 10px;" placeholder="cth: Sekolah, pembina OSIS, HRD perusahaan, panitia acara"></textarea>
+              </div>
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+                <div class="field-group">
+                  <label for="edit-ws-biz-avoid">Pihak yang Ditolak / Blacklist</label>
+                  <input type="text" id="edit-ws-biz-avoid" name="avoid_audience" class="field-control" placeholder="cth: Sesama konveksi, toko kain, reseller" />
+                </div>
+                <div class="field-group">
+                  <label for="edit-ws-biz-loc">Area / Lokasi Fokus</label>
+                  <input type="text" id="edit-ws-biz-loc" name="target_locations" class="field-control" placeholder="cth: Malang, Jawa Timur" />
+                </div>
+              </div>
+            </div>
           </div>
         </div>
-        <div class="modal-foot">
+        <div class="modal-foot" style="flex-shrink:0;">
           <button type="button" class="btn-secondary" id="btn-cancel-edit-ws">Batal</button>
           <button type="submit" class="btn-primary">Simpan Perubahan</button>
         </div>
       </form>
+    </div>
+  </div>
+
+  <!-- Modal Detail Bisnis Workspace & Saran Keyword AI -->
+  <div class="modal-backdrop" id="ws-business-modal" role="dialog" aria-modal="true" aria-labelledby="ws-biz-modal-title" data-backdrop="static">
+    <div class="modal-card" style="max-width:720px;width:100%;max-height:90vh;display:flex;flex-direction:column;">
+      <div class="modal-head" style="flex-shrink:0;">
+        <div>
+          <div style="font-size:11.5px;font-weight:600;color:var(--muted-text);" id="ws-biz-modal-sub">Workspace</div>
+          <h3 id="ws-biz-modal-title" style="margin:2px 0 0;">Detail Bisnis Workspace &amp; Saran Kata Kunci AI</h3>
+        </div>
+        <button type="button" class="btn-icon" style="width:30px;height:30px;" id="btn-close-ws-biz" aria-label="Tutup">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <div class="modal-body" style="gap:12px;overflow-y:auto;">
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+          <div class="field-group">
+            <label for="ws-biz-name">Nama Bisnis / Brand *</label>
+            <input type="text" id="ws-biz-name" class="field-control" placeholder="cth: Seragam Malang" />
+          </div>
+          <div class="field-group">
+            <label for="ws-biz-industry">Bidang Usaha</label>
+            <input type="text" id="ws-biz-industry" class="field-control" placeholder="cth: Konveksi Seragam" />
+          </div>
+        </div>
+        <div class="field-group">
+          <label for="ws-biz-desc">Deskripsi Produk / Jasa &amp; Keunggulan *</label>
+          <textarea id="ws-biz-desc" class="field-control" style="min-height:68px;padding:8px 10px;" placeholder="Jelaskan apa yang dijual, minimal order, dan keunggulan utama..."></textarea>
+        </div>
+        <div class="field-group">
+          <label for="ws-biz-ideal">Target Audiens Ideal *</label>
+          <textarea id="ws-biz-ideal" class="field-control" style="min-height:58px;padding:8px 10px;" placeholder="cth: Sekolah, pembina OSIS, HRD perusahaan, panitia event"></textarea>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+          <div class="field-group">
+            <label for="ws-biz-avoid">Akun yang Harus Ditolak / Blacklist</label>
+            <input type="text" id="ws-biz-avoid" class="field-control" placeholder="cth: Sesama konveksi, toko kain, spam" />
+          </div>
+          <div class="field-group">
+            <label for="ws-biz-loc">Lokasi Fokus (Opsional)</label>
+            <input type="text" id="ws-biz-loc" class="field-control" placeholder="cth: Malang, Jawa Timur" />
+          </div>
+        </div>
+        <div id="ws-biz-ai-box" style="display:none;padding:12px 14px;border-radius:10px;border:1px solid var(--border-blue-tint);background:var(--surface-blue-tint);">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;flex-wrap:wrap;">
+            <strong style="font-size:12.5px;color:var(--primary);">&#10023; Saran Strategi &amp; Kata Kunci AI</strong>
+            <a href="{{ route('automations.index') }}" class="btn-primary" style="height:28px;padding:0 11px;font-size:11.5px;text-decoration:none;display:inline-flex;align-items:center;">Pakai di Automations &rarr;</a>
+          </div>
+          <p id="ws-biz-ai-summary" style="margin:0 0 8px;font-size:12px;color:var(--heading);line-height:1.45;"></p>
+          <div id="ws-biz-ai-keywords" style="display:flex;flex-wrap:wrap;gap:6px;"></div>
+        </div>
+      </div>
+      <div class="modal-foot" style="justify-content:space-between;flex-shrink:0;">
+        <button type="button" class="btn-secondary" id="btn-cancel-ws-biz">Tutup</button>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button type="button" class="btn-secondary" id="btn-ws-biz-save-only">Simpan Detail Saja</button>
+          <button type="button" class="btn-primary" id="btn-ws-biz-save-ai">&#10023; Simpan &amp; Minta Saran AI</button>
+        </div>
+      </div>
     </div>
   </div>
 
@@ -272,6 +385,7 @@
     window.__TEBAR_WORKSPACE_ACTIVE_ID__ = @json($activeId);
     window.__TEBAR_WORKSPACE_UPDATE_BASE__ = @json(url('/workspace'));
     window.__TEBAR_WORKSPACE_SWITCH_URL__ = @json(route('workspace.switch'));
+    window.__TEBAR_WORKSPACE_BIZ_SAVE_URL__ = @json(route('api.automations.business_profile.save'));
 
     (() => {
       const modal = document.getElementById('ws-members-modal');
@@ -476,6 +590,129 @@
           openMembersModal(window.__TEBAR_WORKSPACE_ACTIVE_ID__);
         }
       });
+    })();
+
+    (() => {
+      const bizModal = document.getElementById('ws-business-modal');
+      const bizCard = bizModal?.querySelector('.modal-card');
+      const subEl = document.getElementById('ws-biz-modal-sub');
+      const saveUrl = window.__TEBAR_WORKSPACE_BIZ_SAVE_URL__ || '/api/automations/workspace-profile';
+      const csrf = document.querySelector('meta[name="csrf-token"]')?.content || '';
+      const swalClass = { popup: 'tebar-swal-popup', title: 'tebar-swal-title', htmlContainer: 'tebar-swal-html', actions: 'tebar-swal-actions', confirmButton: 'btn-primary', cancelButton: 'btn-secondary' };
+      let currentWsId = '';
+
+      function esc(s) {
+        return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+      }
+
+      function findWorkspace(wsId) {
+        const list = window.__TEBAR_DATA__?.workspaces || [];
+        return list.find((w) => String(w.id) === String(wsId)) || null;
+      }
+
+      function renderAiBox(bp) {
+        const box = document.getElementById('ws-biz-ai-box');
+        const sumEl = document.getElementById('ws-biz-ai-summary');
+        const kwEl = document.getElementById('ws-biz-ai-keywords');
+        const kws = Array.isArray(bp?.suggested_keywords) ? bp.suggested_keywords : [];
+        if (!box || !sumEl || !kwEl) return;
+        if (kws.length === 0 && !bp?.ai_strategy_summary) {
+          box.style.display = 'none';
+          return;
+        }
+        box.style.display = 'block';
+        sumEl.textContent = bp?.ai_strategy_summary || '';
+        kwEl.innerHTML = kws.map((k) =>
+          `<span class="badge-type" style="background:#fff;font-size:11.5px;">${esc(k.keyword)} &middot; ${esc(k.source)} (${esc(k.recommended_action || 'follow_and_like')})</span>`
+        ).join('');
+      }
+
+      function openBizModal(wsId) {
+        const ws = findWorkspace(wsId);
+        if (!ws || !bizModal) return;
+        currentWsId = String(ws.id);
+        const bp = ws.business_profile || {};
+        if (subEl) subEl.textContent = `Workspace: ${ws.name}`;
+        document.getElementById('ws-biz-name').value = bp.business_name || ws.name || '';
+        document.getElementById('ws-biz-industry').value = bp.industry || '';
+        document.getElementById('ws-biz-desc').value = bp.business_description || '';
+        document.getElementById('ws-biz-ideal').value = bp.ideal_audience || '';
+        document.getElementById('ws-biz-avoid').value = bp.avoid_audience || '';
+        document.getElementById('ws-biz-loc').value = bp.target_locations || '';
+        renderAiBox(bp);
+        bizModal.classList.add('open');
+      }
+
+      document.addEventListener('click', (e) => {
+        const btn = e.target.closest('.js-ws-biz-open');
+        if (btn) openBizModal(btn.getAttribute('data-ws-id') || '');
+      });
+      document.addEventListener('tebar:open-ws-business', (e) => {
+        if (e.detail?.id) openBizModal(e.detail.id);
+      });
+      document.getElementById('btn-close-ws-biz')?.addEventListener('click', () => bizModal?.classList.remove('open'));
+      document.getElementById('btn-cancel-ws-biz')?.addEventListener('click', () => bizModal?.classList.remove('open'));
+      bizModal?.addEventListener('click', (e) => {
+        if (e.target === bizModal && bizCard) {
+          bizCard.classList.remove('dm-static-nudge');
+          void bizCard.offsetWidth;
+          bizCard.classList.add('dm-static-nudge');
+        }
+      });
+
+      async function saveWsBiz(generateAi) {
+        const btn = document.getElementById(generateAi ? 'btn-ws-biz-save-ai' : 'btn-ws-biz-save-only');
+        const orig = btn?.textContent || '';
+        const payload = {
+          workspace_id: currentWsId,
+          business_name: document.getElementById('ws-biz-name')?.value?.trim() || '',
+          industry: document.getElementById('ws-biz-industry')?.value?.trim() || '',
+          business_description: document.getElementById('ws-biz-desc')?.value?.trim() || '',
+          ideal_audience: document.getElementById('ws-biz-ideal')?.value?.trim() || '',
+          avoid_audience: document.getElementById('ws-biz-avoid')?.value?.trim() || '',
+          target_locations: document.getElementById('ws-biz-loc')?.value?.trim() || '',
+          generate_ai: generateAi,
+        };
+        if (btn) {
+          btn.disabled = true;
+          btn.textContent = generateAi ? 'Menganalisis AI...' : 'Menyimpan...';
+        }
+        try {
+          const r = await fetch(saveUrl, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-CSRF-TOKEN': csrf },
+            body: JSON.stringify(payload),
+          });
+          const d = await r.json().catch(() => ({}));
+          if (!r.ok || !d.ok) throw new Error(d.message || 'Gagal menyimpan detail bisnis.');
+
+          const ws = findWorkspace(currentWsId);
+          if (ws) ws.business_profile = d.profile;
+          renderAiBox(d.profile);
+          const sumRow = document.querySelector(`[data-ws-biz-summary="${CSS.escape(currentWsId)}"]`);
+          if (sumRow) {
+            const kLen = Array.isArray(d.profile?.suggested_keywords) ? d.profile.suggested_keywords.length : 0;
+            sumRow.textContent = `${d.profile?.industry || 'Bisnis diatur'}${kLen > 0 ? ` · ${kLen} saran keyword AI` : ''}`;
+          }
+
+          if (typeof Swal !== 'undefined') {
+            Swal.fire({
+              toast: true, position: 'top-end', backdrop: false, icon: 'success',
+              title: d.message || 'Detail bisnis tersimpan', showConfirmButton: false, timer: 2200, timerProgressBar: true,
+              buttonsStyling: false, customClass: { container: 'tebar-swal-toast-container', popup: 'tebar-swal-popup tebar-swal-toast', title: 'tebar-swal-title' },
+            });
+          }
+        } catch (err) {
+          if (typeof Swal !== 'undefined') {
+            Swal.fire({ icon: 'error', title: 'Gagal Menyimpan', text: err.message, buttonsStyling: false, customClass: swalClass });
+          }
+        } finally {
+          if (btn) { btn.disabled = false; btn.textContent = orig; }
+        }
+      }
+
+      document.getElementById('btn-ws-biz-save-only')?.addEventListener('click', () => saveWsBiz(false));
+      document.getElementById('btn-ws-biz-save-ai')?.addEventListener('click', () => saveWsBiz(true));
     })();
   </script>
 @endsection

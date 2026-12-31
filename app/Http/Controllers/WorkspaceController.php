@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\User;
 use App\Models\Workspace;
 use App\Services\TebarWorkspaceService;
+use App\Services\WorkspaceGrowthAdvisorService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -15,6 +16,7 @@ class WorkspaceController extends Controller
 {
     public function __construct(
         private readonly TebarWorkspaceService $workspaceService,
+        private readonly WorkspaceGrowthAdvisorService $growthAdvisor,
     ) {}
 
     /**
@@ -114,6 +116,13 @@ class WorkspaceController extends Controller
         $validated = $request->validate([
             'name' => ['required', 'string', 'min:1', 'max:100'],
             'external_id' => ['nullable', 'string', 'max:128'],
+            'business_name' => ['nullable', 'string', 'max:180'],
+            'industry' => ['nullable', 'string', 'max:120'],
+            'business_description' => ['nullable', 'string', 'max:2000'],
+            'ideal_audience' => ['nullable', 'string', 'max:1500'],
+            'avoid_audience' => ['nullable', 'string', 'max:1000'],
+            'target_locations' => ['nullable', 'string', 'max:255'],
+            'brand_tone' => ['nullable', 'string', 'max:120'],
         ]);
 
         $ws = Workspace::query()->find($id);
@@ -125,9 +134,27 @@ class WorkspaceController extends Controller
         $sessionKey = $request->session()->get('tebar_api_key');
         $overrideKey = is_string($sessionKey) && $sessionKey !== '' ? $sessionKey : null;
 
-        $res = $this->workspaceService->updateWorkspace($id, $validated, $overrideKey, $user);
+        $res = $this->workspaceService->updateWorkspace($id, [
+            'name' => $validated['name'],
+            'external_id' => $validated['external_id'] ?? null,
+        ], $overrideKey, $user);
         if (! $res['ok']) {
             return redirect()->back()->with('toast', $res['error']['message'] ?? 'Gagal memperbarui workspace.');
+        }
+
+        $hasBusinessInput = collect(['business_name', 'industry', 'business_description', 'ideal_audience', 'avoid_audience', 'target_locations', 'brand_tone'])
+            ->contains(fn ($k) => trim((string) ($validated[$k] ?? '')) !== '');
+
+        if ($hasBusinessInput) {
+            $this->growthAdvisor->saveProfile($user, $id, [
+                'business_name' => trim((string) ($validated['business_name'] ?? '')) ?: $validated['name'],
+                'industry' => $validated['industry'] ?? null,
+                'business_description' => $validated['business_description'] ?? null,
+                'ideal_audience' => $validated['ideal_audience'] ?? null,
+                'avoid_audience' => $validated['avoid_audience'] ?? null,
+                'target_locations' => $validated['target_locations'] ?? null,
+                'brand_tone' => $validated['brand_tone'] ?? null,
+            ]);
         }
 
         return redirect()->route('workspace.index', ['refresh' => 1])

@@ -242,6 +242,7 @@ class AutomationController extends Controller
     public function saveWorkspaceProfile(Request $request): JsonResponse
     {
         $validated = $request->validate([
+            'workspace_id' => ['nullable', 'string', 'max:120'],
             'business_name' => ['required', 'string', 'max:180'],
             'industry' => ['nullable', 'string', 'max:120'],
             'business_description' => ['required', 'string', 'max:2000'],
@@ -252,9 +253,16 @@ class AutomationController extends Controller
             'generate_ai' => ['nullable', 'boolean'],
         ]);
 
-        $workspaceId = $this->activeWorkspaceId($request);
+        $user = $request->user();
+        $requestedWs = trim((string) ($validated['workspace_id'] ?? ''));
+        $workspaceId = $requestedWs !== '' ? $requestedWs : $this->activeWorkspaceId($request);
+
         if (! $workspaceId) {
             return response()->json(['ok' => false, 'message' => 'Pilih workspace aktif terlebih dahulu.'], 422);
+        }
+
+        if ($user && ! $user->isAdmin() && ! $user->canAccessWorkspaceId($workspaceId)) {
+            return response()->json(['ok' => false, 'message' => 'Anda tidak memiliki hak akses ke workspace tersebut.'], 403);
         }
 
         try {

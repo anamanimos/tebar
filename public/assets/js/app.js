@@ -4415,6 +4415,17 @@
       editForm.action = `${window.__TEBAR_WORKSPACE_UPDATE_BASE__}/${encodeURIComponent(ws.id)}`;
       document.getElementById("edit-ws-name").value = ws.name || "";
       document.getElementById("edit-ws-external").value = ws.external_id || "";
+      const bp = ws.business_profile || {};
+      const setVal = (id, v) => {
+        const el = document.getElementById(id);
+        if (el) el.value = v || "";
+      };
+      setVal("edit-ws-biz-name", bp.business_name || ws.name || "");
+      setVal("edit-ws-biz-industry", bp.industry || "");
+      setVal("edit-ws-biz-desc", bp.business_description || "");
+      setVal("edit-ws-biz-ideal", bp.ideal_audience || "");
+      setVal("edit-ws-biz-avoid", bp.avoid_audience || "");
+      setVal("edit-ws-biz-loc", bp.target_locations || "");
       editModal.classList.add("open");
       document.getElementById("edit-ws-name")?.focus();
     };
@@ -4506,6 +4517,11 @@
            </button>`
         : "";
 
+      const bizBtn = `<button type="button" class="action-dropdown-item" role="menuitem" data-ws-biz="${escapeHtml(ws.id)}">
+           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 4.5L18.5 9l-4.6 1.5L12 15l-1.9-4.5L5.5 9l4.6-1.5L12 3z"/></svg>
+           <span>Detail Bisnis &amp; Saran AI</span>
+         </button>`;
+
       const editBtn = ws.can_manage
         ? `<button type="button" class="action-dropdown-item" role="menuitem" data-ws-edit="${escapeHtml(ws.id)}">
              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
@@ -4520,7 +4536,7 @@
            </button>`
         : "";
 
-      menu.innerHTML = activateBtn + membersBtn + editBtn + deleteBtn;
+      menu.innerHTML = activateBtn + bizBtn + membersBtn + editBtn + deleteBtn;
       if (!menu.innerHTML.trim()) return;
       menu.classList.add("open");
 
@@ -4547,6 +4563,11 @@
       menu.querySelector("[data-ws-members]")?.addEventListener("click", () => {
         closeWsDropdown();
         document.dispatchEvent(new CustomEvent("tebar:open-ws-members", { detail: { id: ws.id } }));
+      });
+
+      menu.querySelector("[data-ws-biz]")?.addEventListener("click", () => {
+        closeWsDropdown();
+        document.dispatchEvent(new CustomEvent("tebar:open-ws-business", { detail: { id: ws.id } }));
       });
 
       menu.querySelector("[data-ws-edit]")?.addEventListener("click", () => {
@@ -4629,6 +4650,15 @@
         ? `<button type="button" class="btn-secondary js-ws-members-open" data-ws-id="${escapeHtml(ws.id)}" style="height:32px;padding:0 11px;font-size:12px;">Anggota (${membersCount})</button>`
         : "";
 
+      const bizActionBtn = `<button type="button" class="btn-secondary js-ws-biz-open" data-ws-id="${escapeHtml(ws.id)}" style="height:32px;padding:0 11px;font-size:12px;">Detail Bisnis</button>`;
+
+      const bp = ws.business_profile || null;
+      const hasBiz = bp && (bp.business_description || bp.ideal_audience || bp.industry);
+      const sugLen = Array.isArray(bp?.suggested_keywords) ? bp.suggested_keywords.length : 0;
+      const bizSummary = hasBiz
+        ? `${escapeHtml(bp.industry || "Bisnis diatur")}${sugLen > 0 ? ` · ${sugLen} saran keyword AI` : ""}`
+        : "Detail bisnis belum diatur";
+
       const dotsBtn = ws.can_manage || !ws.is_active
         ? `<button
              type="button"
@@ -4645,17 +4675,19 @@
       return `
         <tr>
           <td>
-            <div class="ws-row-identity">
+            <div class="ws-row-identity" style="flex-wrap:wrap;">
               <span class="ws-row-initial">${escapeHtml(ws.initial)}</span>
               <span class="ws-row-name">${escapeHtml(ws.name)}</span>
               ${defaultPill}
               ${activePill}
             </div>
+            <div class="js-ws-biz-summary" data-ws-biz-summary="${escapeHtml(ws.id)}" style="padding-left:44px;margin-top:3px;font-size:11.5px;color:var(--muted-text);">${bizSummary}</div>
           </td>
           <td>${accessHtml}</td>
           <td>${accountsHtml}</td>
           <td style="text-align:right;">
             <div class="ws-row-actions">
+              ${bizActionBtn}
               ${manageMembersBtn}
               <form method="POST" action="${escapeHtml(window.__TEBAR_WORKSPACE_SWITCH_URL__)}" style="display:inline;">
                 <input type="hidden" name="_token" value="${escapeHtml(csrfToken())}" />

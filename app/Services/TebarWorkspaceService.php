@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\Setting;
 use App\Models\User;
 use App\Models\Workspace;
+use App\Models\WorkspaceBusinessProfile;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -94,6 +95,15 @@ class TebarWorkspaceService
             ];
         }
 
+        $profilesByWs = collect();
+        if (WorkspaceBusinessProfile::tableReady() && $dbWorkspaces->isNotEmpty()) {
+            $wsIds = $dbWorkspaces->pluck('id')->map(fn ($id) => (string) $id)->all();
+            $profilesByWs = WorkspaceBusinessProfile::query()
+                ->whereIn('workspace_id', $wsIds)
+                ->get()
+                ->keyBy('workspace_id');
+        }
+
         $accountsCacheByKey = [];
         $workspaces = [];
 
@@ -133,6 +143,8 @@ class TebarWorkspaceService
                 ])->values()->all()
                 : [];
 
+            $bp = $profilesByWs->get($id);
+
             $workspaces[] = [
                 'id' => $id,
                 'name' => $name,
@@ -146,6 +158,17 @@ class TebarWorkspaceService
                 'can_manage' => $canManage,
                 'members_count' => count($members),
                 'members' => $members,
+                'business_profile' => $bp ? [
+                    'business_name' => (string) ($bp->business_name ?? $name),
+                    'industry' => (string) ($bp->industry ?? ''),
+                    'business_description' => (string) ($bp->business_description ?? ''),
+                    'ideal_audience' => (string) ($bp->ideal_audience ?? ''),
+                    'avoid_audience' => (string) ($bp->avoid_audience ?? ''),
+                    'target_locations' => (string) ($bp->target_locations ?? ''),
+                    'brand_tone' => (string) ($bp->brand_tone ?? ''),
+                    'suggested_keywords' => is_array($bp->suggested_keywords) ? $bp->suggested_keywords : [],
+                    'ai_strategy_summary' => (string) ($bp->ai_strategy_summary ?? ''),
+                ] : null,
                 'created_at_formatted' => $createdFormatted,
                 'accounts' => $linkedAccounts,
                 'accounts_count' => count($linkedAccounts),

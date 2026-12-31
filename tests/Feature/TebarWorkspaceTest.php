@@ -491,4 +491,59 @@ class TebarWorkspaceTest extends TestCase
             ->assertOk()
             ->assertSee(route('settings.index'), false);
     }
+
+    public function test_workspace_page_exposes_and_updates_workspace_business_details(): void
+    {
+        config(['services.tebar.api_key' => null]);
+
+        $ws = Workspace::query()->create([
+            'id' => 'ws-biz-ui',
+            'name' => 'Seragam Malang',
+            'is_default' => true,
+        ]);
+
+        // /workspace renders Detail Bisnis button, dedicated modal, and business fields inside Edit modal
+        $this->get('/workspace')
+            ->assertOk()
+            ->assertSee('Detail Bisnis')
+            ->assertSee('id="ws-business-modal"', false)
+            ->assertSee('id="edit-ws-biz-industry"', false)
+            ->assertSee('id="ws-biz-desc"', false);
+
+        // Editing workspace via PATCH /workspace/{id} can also update business profile details
+        $this->patch('/workspace/'.$ws->id, [
+            'name' => 'Seragam Malang Utama',
+            'business_name' => 'Seragam Malang 1994',
+            'industry' => 'Konveksi Seragam',
+            'business_description' => 'Produksi seragam kantor, sekolah, dan wearpack.',
+            'ideal_audience' => 'Sekolah, HRD perusahaan, panitia acara',
+            'avoid_audience' => 'Sesama konveksi',
+            'target_locations' => 'Malang',
+        ])->assertRedirect();
+
+        $this->assertDatabaseHas('workspaces', [
+            'id' => $ws->id,
+            'name' => 'Seragam Malang Utama',
+        ]);
+        $this->assertDatabaseHas('workspace_business_profiles', [
+            'workspace_id' => $ws->id,
+            'business_name' => 'Seragam Malang 1994',
+            'industry' => 'Konveksi Seragam',
+            'target_locations' => 'Malang',
+        ]);
+
+        // Saving via /api/automations/workspace-profile with explicit workspace_id updates that specific workspace
+        $ws2 = Workspace::query()->create(['id' => 'ws-biz-other', 'name' => 'Brand Kedua', 'is_default' => false]);
+        $this->withSession(['tebar_profile_id' => $ws->id])
+            ->postJson('/api/automations/workspace-profile', [
+                'workspace_id' => $ws2->id,
+                'business_name' => 'Brand Kedua Store',
+                'industry' => 'Retail Apparel',
+                'business_description' => 'Menjual kaos polo perusahaan.',
+                'ideal_audience' => 'Komunitas dan kantor',
+                'generate_ai' => false,
+            ])->assertOk()
+            ->assertJsonPath('profile.workspace_id', $ws2->id)
+            ->assertJsonPath('profile.business_name', 'Brand Kedua Store');
+    }
 }
